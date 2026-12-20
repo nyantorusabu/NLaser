@@ -8,7 +8,6 @@ export const PAUSE_COLORS = {
   light: '#aaccff',
   white: '#ffffff',
   gray: '#aaaaaa',
-  ink: '#373a97',
   passed: '#4d4d70',
   veil: '#000000b8',
 };
@@ -101,7 +100,7 @@ export function pauseOptionCenter(layout, id) {
 export function drawPauseStage(ctx, w, h, {mode = 'scratch', chart = null, focus = 0} = {}) {
   const L = pauseStageLayout(w, h, mode);
   setStageTextMode(ctx, mode);
-  const {blue, light, white, gray, ink, veil} = PAUSE_COLORS;
+  const {blue, light, white, gray, veil} = PAUSE_COLORS;
   ctx.save();
   ctx.fillStyle = veil;
   ctx.fillRect(0, 0, w, h);
@@ -125,15 +124,8 @@ export function drawPauseStage(ctx, w, h, {mode = 'scratch', chart = null, focus
     ctx.beginPath();
     ctx.arc(shifted, row.y, row.radius, 0, Math.PI * 2);
     ctx.fill();
-    if (active) {
-      // Picker/MENU focus outline, kept inside the capsule.
-      ctx.save();
-      ctx.strokeStyle = ink;
-      ctx.lineWidth = 2;
-      const barLeft = shifted - row.radius;
-      ctx.strokeRect(barLeft + 2, row.y - row.radius + 2, row.right - barLeft - 4, row.radius * 2 - 4);
-      ctx.restore();
-    }
+    // Focus/hover follows the picker's selected-row style: active blue fill
+    // with a leftward shift, without an extra rectangular outline.
     drawStageText(ctx, row.label, (shifted - row.radius + row.right) / 2, row.y, 15, 220, 'center', white);
   });
   ctx.restore();

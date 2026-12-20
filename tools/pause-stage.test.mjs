@@ -78,7 +78,7 @@ test('Pause button and menu draw the original blue/white/ink palette without HTM
   const styles=rects.map(r=>r.style||r.stroke);
   assert.ok(styles.includes(PAUSE_COLORS.blue),'PAUSED header and focused capsule use active blue');
   assert.ok(styles.includes(PAUSE_COLORS.light),'idle capsules use light blue');
-  assert.ok(styles.includes(PAUSE_COLORS.ink),'focus outline uses the authored ink');
+  assert.equal(rects.some(r=>r.stroke),false,'no rectangular HTML-like focus box around the pill');
   assert.ok(texts.join('').includes('PAUSED'));
   assert.ok(texts.join('').includes('RETRY'));
   rects.length=0;texts.length=0;
