@@ -1,0 +1,504 @@
+From 17a2fff03f68dcfaae405c2c78e4100b14d808c6 Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Mon, 21 Dec 2026 03:09:33 +0900
+Subject: [PATCH 1/2] Draw export in the editor Canvas toolbar and palette
+
+---
+ web/editor-export-ui.mjs | 48 ++++++++++++++++++++++++++++++++++------
+ web/editor-stage.mjs     | 29 +++++++++++++++++-------
+ web/index.html           |  3 ++-
+ web/style.css            | 17 +++++++-------
+ 4 files changed, 73 insertions(+), 24 deletions(-)
+
+diff --git a/web/editor-export-ui.mjs b/web/editor-export-ui.mjs
+index 59618a7..54de2b8 100644
+--- a/web/editor-export-ui.mjs
++++ b/web/editor-export-ui.mjs
+@@ -1,14 +1,45 @@
++import {drawStageText} from './glyph-stage.mjs';
+ // The editor's transport choice, independent from canvas size and touch mapping.
+ export function mountEditorExport(root,{run,report}){
+  const menu=root.querySelector('[data-editor-export]'),template=menu.querySelector('input[type=file]'),
+   beforeScratch=menu.querySelector('[data-export-scratch]'),approval=menu.querySelector('[data-template-rights]');
+- const title=menu.querySelector('summary'),nativeButton=menu.querySelector('[data-export-native]'),
++ const title=menu.querySelector('summary'),panel=menu.querySelector('.editor-export-menu'),canvas=panel.querySelector('canvas'),
++  nativeButton=menu.querySelector('[data-export-native]'),
+   scratchButton=menu.querySelector('[data-export-download]');
+- let generation=0,busy=false;
++ const actions=[nativeButton,beforeScratch,scratchButton];
++ let generation=0,busy=false,palette=null;
++ const draw=()=>{
++  if(!menu.open||!palette)return;
++  const width=panel.clientWidth,height=panel.scrollHeight;
++  if(!width||!height)return;
++  const ratio=Math.min(2,globalThis.devicePixelRatio||1);
++  const w=Math.ceil(width*ratio),h=Math.ceil(height*ratio);
++  if(canvas.width!==w)canvas.width=w;
++  if(canvas.height!==h)canvas.height=h;
++  canvas.style.height=height+'px';
++  const ctx=canvas.getContext('2d');if(!ctx)return;
++  ctx.setTransform(w/width,0,0,h/height,0,0);ctx.clearRect(0,0,width,height);
++  const origin=panel.getBoundingClientRect();
++  for(const button of actions){
++   if(!button.getClientRects().length)continue;
++   const rect=button.getBoundingClientRect(),x=rect.left-origin.left-panel.clientLeft,y=rect.top-origin.top-panel.clientTop+panel.scrollTop;
++   const active=button.matches(':hover,:focus-visible')&&!button.disabled;
++   ctx.fillStyle=active?palette.accent:palette.panel;
++   ctx.fillRect(x,y,rect.width,rect.height);
++   if(button.matches(':focus-visible')){
++    ctx.strokeStyle=palette.accent;ctx.lineWidth=2;ctx.strokeRect(x+1,y+1,rect.width-2,rect.height-2);
++   }
++   drawStageText(ctx,button.textContent,x+rect.width/2,y+rect.height/2,12,rect.width-14,'center',button.disabled?palette.soft:active?'#fff':palette.accent);
++  }
++ };
++ const close=()=>{
++  if(!menu.open)return;
++  menu.open=false;title.focus({preventScroll:true});
++ };
+  function update(){
+   nativeButton.disabled=busy;
+   beforeScratch.disabled=busy;
+-  scratchButton.disabled=busy||!template.files?.length||!approval.checked;
++  scratchButton.disabled=busy||!template.files?.length||!approval.checked;draw();
+  }
+  async function save(format){
+   if(busy)return;
+@@ -16,22 +47,25 @@ export function mountEditorExport(root,{run,report}){
+   try{
+    busy=true;update();report('書き出し中…');
+    await run(format,{template:template.files?.[0],approveTemplateArt:approval.checked});
+-   if(token===generation){report('');menu.open=false;title.focus({preventScroll:true});}
++   if(token===generation){report('');close();}
+   }catch(error){if(token===generation)report(error.message||'書き出せませんでした。');}
+   finally{if(token===generation){busy=false;update();}}
+  }
+  nativeButton.addEventListener('click',()=>void save('rlmap'));
+  beforeScratch.addEventListener('click',()=>{
+   const section=menu.querySelector('[data-export-template]');
+-  section.hidden=false;template.focus();
++  section.hidden=false;template.focus();draw();
+  });
+  scratchButton.addEventListener('click',()=>void save('sb3'));
+  template.addEventListener('change',update);
+  approval.addEventListener('change',update);
+  menu.addEventListener('keydown',e=>{
+-  if(e.key==='Escape'&&menu.open){e.preventDefault();e.stopPropagation();menu.open=false;title.focus();}
++   if(e.key==='Escape'&&menu.open){e.preventDefault();e.stopPropagation();close();}
+  });
+- return {reset(){
++ for(const e of ['focusin','focusout','pointerover','pointerout'])panel.addEventListener(e,()=>queueMicrotask(draw));
++ const resize=new ResizeObserver(draw);resize.observe(panel);
++ menu.addEventListener('toggle',draw);
++ return {close,paint(next){palette=next;panel.style.setProperty('--editor-export-bg',next.background);panel.style.setProperty('--editor-export-ink',next.accent);panel.style.setProperty('--editor-export-border',next.subgrid);draw();},reset(){
+   generation++;busy=false;menu.open=false;template.value='';approval.checked=false;
+   menu.querySelector('[data-export-template]').hidden=true;update();
+  }};
+diff --git a/web/editor-stage.mjs b/web/editor-stage.mjs
+index 19f12e2..3540d9f 100644
+--- a/web/editor-stage.mjs
++++ b/web/editor-stage.mjs
+@@ -11,7 +11,7 @@ const grid=EDIT_GRID;
+ const authored=Object.freeze({background:'#fff',panel:'#eee',accent:'#6666ff',soft:'#aaa',subgrid:'#ddd',head:'#8888dd',chosen:'#2222aa',ghost:'#6666ff25',graph:false});
+ const node=Object.freeze({background:'#f7f8fa',panel:'#e6e9ee',accent:'#155677',soft:'#5d6977',subgrid:'#d1d7de',head:'#1e6d76',chosen:'#5e2ba5',ghost:'#15567725',graph:true});
+ const stylePalette=style=>style==='nodenote'?node:authored;
+-const originalDock={back:[10,10,40,40],save:[50,10,40,40],move:[90,10,40,40],recording:[132,10,40,40],mods:[176,10,40,40],
++const originalDock={back:[10,10,40,40],save:[50,10,40,40],move:[90,10,40,40],recording:[132,10,34,40],mods:[168,10,30,40],
+  note:[10,315,40,40],earlier:[445,284,34,34],later:[445,322,34,34],
+  selectNotes:[10,190,44,40],copyNotes:[54,190,48,40],pasteNotes:[102,190,48,40],editStyle:[10,234,142,40],
+  undo:[10,145,40,40],redo:[50,145,40,40],snap:[90,145,62,40],grid:[240,0,200,360],outside:[0,0,480,360],discard:[160,145,70,70],confirm:[250,145,70,70]};
+@@ -29,7 +29,7 @@ export function editorViewport(w,h,screenMode,editStyle='ne013'){
+   sx:stage.sx,sy:stage.sy,dock:editStyle==='re013'?classicDock:originalDock,
+   grid:field,
+   title:[14,79,212],difficulty:[14,102,212],status:[10,294,214],recordingLabel:[14,126,212],
+-  tools:[0,10,editStyle==='re013'?134:220,40],history:[0,145,154,40],clipboard:[0,190,158,40],noteBox:[0,315,143,40],dialog:[115,105,250,150],exportBox:[156,144,74,40],
++  tools:[0,10,editStyle==='re013'?174:239,40],history:[0,145,154,40],clipboard:[0,190,158,40],noteBox:[0,315,143,40],dialog:[115,105,250,150],exportBox:editStyle==='re013'?[132,10,40,40]:[200,10,40,40],
+  };
+  }
+  // Uniform scaling retains icon proportions. Native reflows the tools around
+@@ -91,7 +91,7 @@ const color=(ctx,text,x,y,size,max,fill='#fff',align='left')=>glyph(ctx,text,x,y
+ export function mountChartEditor(root){
+  const canvas=root.querySelector('canvas'),ctx=canvas.getContext('2d',{alpha:false});
+  const heading=root.querySelector('h2'),live=root.querySelector('[role=status]'),modal=root.querySelector('[role=dialog]');
+- const exportDetails=root.querySelector('[data-editor-export]');
++ const exportDetails=root.querySelector('[data-editor-export]'),exportTrigger=exportDetails.querySelector('summary');
+  const recordingInput=root.querySelector('#chart-editor-recording-file'),recordingName=root.querySelector('#chart-editor-recording-name');
+  const buttons=Object.fromEntries([...root.querySelectorAll('[data-tool]')].map(el=>[el.dataset.tool,el]));
+  let working=null,settings=null,geometry=null,view=null,dragging=null,keyboardMove=null,current=null;
+@@ -153,11 +153,13 @@ export function mountChartEditor(root){
+   if(!working||root.hidden||!ctx)return;
+   layout();if(!geometry)return;
+   modal.hidden=!confirming;
+-  const hideExport=confirming||modPanel.visible||!settings.export;
++  const hideExport=confirming||saving||Boolean(recordingJob)||modPanel.visible||!settings.export;
+   if(hideExport&&!exportDetails.hidden)exportDetails.open=false;
+   exportDetails.hidden=hideExport;
+-  for(const id of ['back','save','move','note','earlier','later','grid','mods'])buttons[id].disabled=confirming||saving||modPanel.visible;
+-  buttons.recording.disabled=confirming||saving||modPanel.visible||!settings.validateRecording;
++  const exportOpen=exportDetails.open;
++  exportUi.paint(palette);
++  for(const id of ['back','save','move','note','earlier','later','grid','mods'])buttons[id].disabled=confirming||saving||modPanel.visible||exportOpen;
++  buttons.recording.disabled=confirming||saving||modPanel.visible||exportOpen||!settings.validateRecording;
+   buttons.save.disabled||=Boolean(recordingJob);
+   for(const id of ['outside','discard','confirm'])buttons[id].disabled=saving;
+   buttons.confirm.disabled||=Boolean(recordingJob);
+@@ -268,6 +270,16 @@ export function mountChartEditor(root){
+    color(ctx,'Edit Style',x+w/2,y+h*.30,7,w-4,grey,'center');
+    color(ctx,styleSelect.selectedOptions[0]?.textContent??'',x+w/2,y+h*.67,w<56?7:9,w-4,blue,'center');
+   }
++  if(!hideExport){
++   const [x,y,w,h]=geometry.exportBox,cx=x+w/2,cy=y+h/2;
++   const active=exportOpen||exportTrigger.matches(':hover,:focus-visible');
++   ctx.fillStyle=active?blue:palette.panel;ctx.fillRect(x+1,y+1,w-2,h-2);
++   ctx.strokeStyle=active?'#fff':blue;ctx.lineWidth=1.7;ctx.lineJoin='round';ctx.lineCap='round';
++   ctx.beginPath();ctx.moveTo(cx-7,cy+2);ctx.lineTo(cx-7,cy+6);ctx.lineTo(cx+7,cy+6);
++   ctx.lineTo(cx+7,cy+2);ctx.moveTo(cx,cy+2);ctx.lineTo(cx,cy-7);ctx.moveTo(cx-3.5,cy-3.5);
++   ctx.lineTo(cx,cy-7);ctx.lineTo(cx+3.5,cy-3.5);ctx.stroke();
++   if(exportTrigger.matches(':focus-visible')){ctx.strokeStyle=blue;ctx.strokeRect(x+.5,y+.5,w-1,h-1);}
++  }
+   color(ctx,view.title,title[0],title[1],12,title[2],blue);
+   color(ctx,view.difficulty,difficulty[0],difficulty[1],10,difficulty[2],grey);
+   for(const [id,char] of [['earlier','▲'],['later','▼']]){
+@@ -461,11 +473,11 @@ export function mountChartEditor(root){
+  });
+  for(const type of ['pointercancel','lostpointercapture'])field.addEventListener(type,e=>{if(dragging?.id===e.pointerId){dragging=null;current=null;paint();}});
+  root.addEventListener('wheel',e=>{
+-  if(working&&!confirming&&!modPanel.visible&&!exportDetails.contains(e.target)){e.preventDefault();shift(Math.sign(e.deltaY));}
++  if(working&&!confirming&&!modPanel.visible&&!exportDetails.open&&!exportDetails.contains(e.target)){e.preventDefault();shift(Math.sign(e.deltaY));}
+  },{passive:false});
+  root.addEventListener('keydown',e=>{
+   if(!working||e.isComposing||modPanel.visible||exportDetails.contains(e.target)||e.target.closest('select'))return;
+-  if(e.key==='Escape'){e.preventDefault();e.stopPropagation();askBack();return;}
++  if(e.key==='Escape'){e.preventDefault();e.stopPropagation();if(exportDetails.open)exportUi.close();else askBack();return;}
+   if(confirming&&e.key==='Tab'){
+    e.preventDefault();
+    if(!saving)(document.activeElement===buttons.confirm?buttons.discard:buttons.confirm).focus({preventScroll:true});
+@@ -499,6 +511,7 @@ export function mountChartEditor(root){
+   paint();
+  });
+  exportDetails.addEventListener('toggle',paint);
++ for(const e of ['focus','blur','pointerenter','pointerleave'])exportTrigger.addEventListener(e,()=>queueMicrotask(paint));
+  for(const event of ['focusin','focusout'])root.addEventListener(event,paint);
+  new ResizeObserver(paint).observe(root);
+  return {
+diff --git a/web/index.html b/web/index.html
+index 66170bb..ae6bea3 100644
+--- a/web/index.html
++++ b/web/index.html
+@@ -90,8 +90,9 @@
+    <button type="button" data-tool="confirm" aria-label="変更を保存して編集を続ける"></button>
+   </div>
+   <details data-editor-export>
+-   <summary>書き出し</summary>
++   <summary title="書き出し">書き出し</summary>
+    <div class="editor-export-menu">
++    <canvas aria-hidden="true"></canvas>
+     <button type="button" data-export-native>Ne:Laser (.rlmap)</button>
+     <button type="button" data-export-scratch>Scratch (.sb3)</button>
+     <div data-export-template hidden>
+diff --git a/web/style.css b/web/style.css
+index 1055cde..d70aef4 100644
+--- a/web/style.css
++++ b/web/style.css
+@@ -144,14 +144,15 @@ body[data-screen-mode=scratch] #chart-editor{height:100%;min-height:0}
+ #chart-editor .editor-mod-scroll :is(h4,button){position:relative;display:block;width:100%;min-height:44px;opacity:0;margin:0;touch-action:pan-y}
+ #chart-editor .editor-mod-scroll h4{min-height:32px;padding-top:8px}
+ 
+-#chart-editor [data-editor-export]{position:absolute;z-index:1;color:#332b62}
+-#chart-editor [data-editor-export] summary{box-sizing:border-box;cursor:pointer;height:100%;display:grid;place-items:center;background:#eee;border:1px solid #aaa;border-radius:3px;padding:0 2px;list-style:none;font:inherit;font-size:clamp(.65rem,2.6vw,.87rem)}
+-#chart-editor .editor-export-menu{position:absolute;top:100%;left:min(0px,calc(var(--export-right-space,272px) - min(17rem,calc(100vw - 12px))));width:min(17rem,calc(100vw - 12px));max-height:var(--export-below-space,240px);overflow:auto;overscroll-behavior:contain;background:#fff;border:1px solid #aaccff;padding:.35rem;display:grid;gap:.25rem}
+-#chart-editor .editor-export-menu button{position:static;min-height:44px;min-width:0;opacity:1;background:#e6efff;color:#232064;border:1px solid #aaccff;font:inherit}
+-#chart-editor .editor-export-menu button:disabled{opacity:.45}
+-#chart-editor .editor-export-menu label{display:block;padding:.3rem}
+-#chart-editor .editor-export-menu input[type=file]{display:block;max-width:100%}
+-#chart-editor [data-editor-export] summary:focus-visible,#chart-editor .editor-export-menu button:focus-visible{outline:2px solid #6666ff}
++#chart-editor [data-editor-export]{position:absolute;z-index:1}
++#chart-editor [data-editor-export] summary{box-sizing:border-box;cursor:pointer;height:100%;list-style:none;opacity:0;touch-action:manipulation}
++#chart-editor [data-editor-export] summary::-webkit-details-marker{display:none}
++#chart-editor .editor-export-menu{position:absolute;top:100%;left:min(0px,calc(var(--export-right-space,272px) - min(17rem,calc(100vw - 12px))));width:min(17rem,calc(100vw - 12px));max-height:var(--export-below-space,240px);overflow:auto;overscroll-behavior:contain;color:var(--editor-export-ink,#6666ff);background:var(--editor-export-bg,#fff);border:1px solid var(--editor-export-border,#ddd);padding:.35rem;display:grid;gap:.25rem}
++#chart-editor .editor-export-menu canvas{inset:0 0 auto;max-width:none;max-height:none}
++#chart-editor .editor-export-menu button{position:relative;display:block;width:100%;min-height:44px;opacity:0}
++#chart-editor .editor-export-menu label{position:relative;display:block;padding:.3rem}
++#chart-editor .editor-export-menu input[type=file]{display:block;max-width:100%;color:inherit}
++#chart-editor .editor-export-menu input{accent-color:var(--editor-export-ink,#6666ff)}
+ #picker-filter-dialog{border:0;padding:0;width:min(440px,calc(100vw - 28px));max-height:min(92dvh,650px);color:#26235d;background:#fff}
+ #picker-filter-dialog::backdrop{background:#15113277}
+ #picker-filter-dialog form{display:flex;flex-direction:column;max-height:min(92dvh,650px);margin:0}
+-- 
+2.56.1
+
+
+From 05fbdc4b7668503e361b1624b501c634016abdc5 Mon Sep 17 00:00:00 2001
+From: Codex <codex@openai.com>
+Date: Mon, 21 Dec 2026 03:15:11 +0900
+Subject: [PATCH 2/2] Use original beat spacing and division sliders in the
+ editor
+
+---
+ web/editor-model.mjs |  2 +-
+ web/editor-stage.mjs | 88 ++++++++++++++++++++++++++------------------
+ web/index.html       |  5 +--
+ web/style.css        |  5 ++-
+ 4 files changed, 60 insertions(+), 40 deletions(-)
+
+diff --git a/web/editor-model.mjs b/web/editor-model.mjs
+index bc883ac..e0c6efc 100644
+--- a/web/editor-model.mjs
++++ b/web/editor-model.mjs
+@@ -3,7 +3,7 @@ import {validateModSourceSet} from './mod-sources.mjs';
+ // Re:LASER EDITOR.draw.addNotes (ao+) and editor geometry.
+ // Working copy only: note objects keep stable identity until indices are emitted.
+ export const EDIT_GRID=Object.freeze({x:240,y:330,pitch:50,distance:90,divide:4});
+-export const EDIT_DIVISIONS=Object.freeze([4,8,12,16]);
++export const EDIT_DIVISIONS=Object.freeze(Array.from({length:16},(_,i)=>i+1));
+ export const snapBeat=(value,divide=EDIT_GRID.divide)=>Math.round(value*divide)/divide;
+ const valid=(beat,lane)=>Number.isFinite(beat)&&Math.abs(beat)<=10000&&Number.isInteger(lane)&&lane>=1&&lane<=4;
+ export function editorCell(x,y,base=0,divide=EDIT_GRID.divide){
+diff --git a/web/editor-stage.mjs b/web/editor-stage.mjs
+index 3540d9f..67c1e44 100644
+--- a/web/editor-stage.mjs
++++ b/web/editor-stage.mjs
+@@ -7,29 +7,34 @@ import {glyph,stageViewport} from './picker-stage.mjs';
+ import {createStylePreferences} from './style-preferences.mjs';
+ 
+ const grid=EDIT_GRID;
++// Original left panel (main/apF): distance slider m@ is sqrt(10)..sqrt(1000),
++// stores its square (bs,), and shows distance / 90 (bs#). div (ap@) is integer 1..16.
++const MIN_ZOOM=10,MAX_ZOOM=1000;
++const boundedDistance=value=>Number.isFinite(value)?Math.max(MIN_ZOOM,Math.min(MAX_ZOOM,value)):grid.distance;
+ 
+ const authored=Object.freeze({background:'#fff',panel:'#eee',accent:'#6666ff',soft:'#aaa',subgrid:'#ddd',head:'#8888dd',chosen:'#2222aa',ghost:'#6666ff25',graph:false});
+ const node=Object.freeze({background:'#f7f8fa',panel:'#e6e9ee',accent:'#155677',soft:'#5d6977',subgrid:'#d1d7de',head:'#1e6d76',chosen:'#5e2ba5',ghost:'#15567725',graph:true});
+ const stylePalette=style=>style==='nodenote'?node:authored;
+ const originalDock={back:[10,10,40,40],save:[50,10,40,40],move:[90,10,40,40],recording:[132,10,34,40],mods:[168,10,30,40],
+  note:[10,315,40,40],earlier:[445,284,34,34],later:[445,322,34,34],
+- selectNotes:[10,190,44,40],copyNotes:[54,190,48,40],pasteNotes:[102,190,48,40],editStyle:[10,234,142,40],
+- undo:[10,145,40,40],redo:[50,145,40,40],snap:[90,145,62,40],grid:[240,0,200,360],outside:[0,0,480,360],discard:[160,145,70,70],confirm:[250,145,70,70]};
++ selectNotes:[10,190,44,40],copyNotes:[54,190,48,40],pasteNotes:[102,190,48,40],editStyle:[165,234,68,40],
++ zoom:[40,230,120,28],snap:[40,258,120,28],
++ undo:[10,145,40,40],redo:[50,145,40,40],grid:[240,0,200,360],outside:[0,0,480,360],discard:[160,145,70,70],confirm:[250,145,70,70]};
+ // Preserve the three authored tools at the original top-left anchors. Later
+ // additions are still available in an auxiliary strip, not competing with them.
+-const classicDock={...originalDock,recording:[10,234,40,40],mods:[54,234,40,40],editStyle:[98,234,130,40]};
++const classicDock={...originalDock,recording:[10,275,40,40],mods:[54,275,40,40],editStyle:[98,275,130,40],
++ selectNotes:[92,145,42,40],copyNotes:[134,145,42,40],pasteNotes:[176,145,50,40],zoom:[40,210,120,28],snap:[40,240,120,28]};
+ // One layout drives the canvas, its real controls and pointer coordinates.
+-export function editorViewport(w,h,screenMode,editStyle='ne013'){
+- const stage=stageViewport(w,h,screenMode);
++export function editorViewport(w,h,screenMode,editStyle='ne013',distance=grid.distance){
++ const stage=stageViewport(w,h,screenMode),zoom=boundedDistance(distance),graph=editStyle==='nodenote',classic=editStyle==='re013';
+  if(screenMode!=='native'||editStyle==='re013'){
+-  const field={...grid,top:0,height:360};
+-  if(editStyle==='nodenote')field.distance=field.pitch*4*180/350;
++  const field={...grid,top:0,height:360,distance:graph?grid.pitch*4*180/350*zoom/grid.distance:zoom};
+   return {
+   width:480,height:360,px:(w-480*stage.sx)/2,py:(h-360*stage.sy)/2,
+   sx:stage.sx,sy:stage.sy,dock:editStyle==='re013'?classicDock:originalDock,
+   grid:field,
+-  title:[14,79,212],difficulty:[14,102,212],status:[10,294,214],recordingLabel:[14,126,212],
+-  tools:[0,10,editStyle==='re013'?174:239,40],history:[0,145,154,40],clipboard:[0,190,158,40],noteBox:[0,315,143,40],dialog:[115,105,250,150],exportBox:editStyle==='re013'?[132,10,40,40]:[200,10,40,40],
++  title:[14,79,212],difficulty:[14,102,212],status:classic?[10,65,214]:[10,300,214],recordingLabel:[14,126,212],
++  tools:[0,10,editStyle==='re013'?174:239,40],history:[0,145,classic?230:94,40],clipboard:classic?null:[0,190,158,40],timingPanel:classic?[25,165,150,140]:null,noteBox:[0,315,143,40],dialog:[115,105,250,150],exportBox:editStyle==='re013'?[132,10,40,40]:[200,10,40,40],
+  };
+  }
+  // Uniform scaling retains icon proportions. Native reflows the tools around
+@@ -38,14 +43,14 @@ export function editorViewport(w,h,screenMode,editStyle='ne013'){
+  const portrait=w<h||h<245||(h<300&&width<638),pad=8,touch=44,rail=52;
+  const left=portrait?34:Math.max(152,Math.min(width*.32,220));
+  const columns=Math.max(1,Math.min(8,Math.floor((width-pad*2)/touch)));
+- const primaryRows=Math.ceil(8/columns),secondaryRows=Math.ceil(6/columns);
++ const primaryRows=Math.ceil(8/columns),secondaryRows=Math.ceil(5/columns);
+  const toolbarExtra=(primaryRows+secondaryRows-1)*touch+4;
+  const toolbarSlot=n=>[pad+n%columns*touch,pad+Math.floor(n/columns)*touch,touch,touch];
+  const activitySlot=(n,y)=>[pad+(n%3)*touch,y+Math.floor(n/3)*touch,touch,touch];
+  const secondarySlot=n=>portrait?
+   [pad+n%columns*touch,pad+primaryRows*touch+4+Math.floor(n/columns)*touch,touch,touch]:
+   activitySlot(n,pad+touch+4);
+- const top=portrait?130+toolbarExtra:0,bottom=height;
++ const top=portrait?174+toolbarExtra:52,bottom=height;
+  const wideTools=left>=204;
+  const infoY=wideTools?(height<270?[150,162,174]:[161,182,204]):[202,214,226];
+  const pitch=Math.max(1,(width-left-rail)/4);
+@@ -56,8 +61,10 @@ export function editorViewport(w,h,screenMode,editStyle='ne013'){
+   recording:portrait?toolbarSlot(4):[pad+touch,height-touch-pad,touch,touch],
+   mods:portrait?toolbarSlot(5):[pad+touch*2,height-touch-pad,touch,touch],
+   note:portrait?toolbarSlot(3):[pad,height-touch-pad,touch,touch],
+-  undo:secondarySlot(0),redo:secondarySlot(1),snap:secondarySlot(2),
+-  selectNotes:secondarySlot(3),copyNotes:secondarySlot(4),pasteNotes:secondarySlot(5),
++  undo:secondarySlot(0),redo:secondarySlot(1),
++  selectNotes:secondarySlot(portrait?2:3),copyNotes:secondarySlot(portrait?3:4),pasteNotes:secondarySlot(portrait?4:5),
++  zoom:portrait?[pad,130+toolbarExtra,(width-pad*3)/2,touch]:[left+pad,4,(pitch*4-pad*3)/2,touch],
++  snap:portrait?[(width+pad)/2,130+toolbarExtra,(width-pad*3)/2,touch]:[left+(pitch*4+pad)/2,4,(pitch*4-pad*3)/2,touch],
+   editStyle:portrait?toolbarSlot(7):wideTools?[140,pad+touch+4,56,touch]:[80,148,64,touch],
+   earlier:[width-touch-pad,height-touch*2-pad,touch,touch],
+   later:[width-touch-pad,height-touch-pad,touch,touch],
+@@ -68,7 +75,7 @@ export function editorViewport(w,h,screenMode,editStyle='ne013'){
+  Object.assign(dock,{discard:[width/2-80,dialogY+40,70,70],confirm:[width/2+10,dialogY+40,70,70]});
+  return {
+   width,height,px:0,py:0,sx,sy:sx,dock,grid:{...grid,x:left,y:bottom-30,pitch,top,height:bottom-top,
+-   distance:editStyle==='nodenote'?pitch*4*180/350:grid.distance},
++   distance:graph?pitch*4*180/350*zoom/grid.distance:zoom},
+   title:portrait?[pad,74+toolbarExtra,width-pad*2]:[pad,infoY[0],left-pad*2],
+   difficulty:portrait?[pad,96+toolbarExtra,width-pad*2]:[pad,infoY[1],left-pad*2],
+   recordingLabel:portrait?[pad,113+toolbarExtra,width-pad*2]:[pad,infoY[2],left-pad*2],
+@@ -95,8 +102,9 @@ export function mountChartEditor(root){
+  const recordingInput=root.querySelector('#chart-editor-recording-file'),recordingName=root.querySelector('#chart-editor-recording-name');
+  const buttons=Object.fromEntries([...root.querySelectorAll('[data-tool]')].map(el=>[el.dataset.tool,el]));
+  let working=null,settings=null,geometry=null,view=null,dragging=null,keyboardMove=null,current=null;
+- let base=0,divide=grid.divide,mode='note',confirming=false,saving=false,changed=false;
+- const snap=buttons.snap,styleSelect=buttons.editStyle,prefs=createStylePreferences();
++ let base=0,divide=grid.divide,distance=grid.distance,mode='note',confirming=false,saving=false,changed=false;
++ const snap=buttons.snap,zoom=buttons.zoom,styleSelect=buttons.editStyle,prefs=createStylePreferences();
++ zoom.min=String(Math.sqrt(MIN_ZOOM));zoom.max=String(Math.sqrt(MAX_ZOOM));
+  let palette=stylePalette(prefs.edit),blue=palette.accent,grey=palette.soft;
+  const selected=new Set();
+  let localClipboard=null,localOnly=false;
+@@ -140,11 +148,12 @@ export function mountChartEditor(root){
+   const screenMode=document.body.dataset.screenMode;
+   const dpr=Math.min(devicePixelRatio||1,2),dw=Math.round(w*dpr),dh=Math.round(h*dpr);
+   if(canvas.width!==dw||canvas.height!==dh){canvas.width=dw;canvas.height=dh;}
+-  geometry=editorViewport(w,h,screenMode,prefs.edit);
++  geometry=editorViewport(w,h,screenMode,prefs.edit,distance);
+   const {px,py,sx,sy,dock}=geometry;
+   ctx.setTransform(dw/w,0,0,dh/h,0,0);ctx.fillStyle=palette.background;ctx.fillRect(0,0,w,h);
+   ctx.translate(px,py);ctx.scale(sx,sy);
+   for(const [tool,r] of Object.entries(dock))position(buttons[tool],r);
++  for(const range of [snap,zoom])range.style.setProperty('--range-handle',14*sx+'px');
+   position(exportDetails,geometry.exportBox);
+   exportDetails.style.setProperty('--export-right-space',w-px-geometry.exportBox[0]*sx-4+'px');
+   exportDetails.style.setProperty('--export-below-space',Math.max(44,h-py-(geometry.exportBox[1]+geometry.exportBox[3])*sy-4)+'px');
+@@ -165,18 +174,18 @@ export function mountChartEditor(root){
+   buttons.confirm.disabled||=Boolean(recordingJob);
+   buttons.undo.disabled=confirming||saving||modPanel.visible||exportDetails.open||!working.canUndo;
+   buttons.redo.disabled=confirming||saving||modPanel.visible||exportDetails.open||!working.canRedo;
+-  snap.disabled=styleSelect.disabled=confirming||saving||modPanel.visible||exportDetails.open;
++  zoom.disabled=snap.disabled=styleSelect.disabled=confirming||saving||modPanel.visible||exportDetails.open;
+   buttons.selectNotes.disabled=buttons.pasteNotes.disabled=confirming||saving||modPanel.visible||exportDetails.open;
+   buttons.copyNotes.disabled=confirming||saving||modPanel.visible||exportDetails.open||!selected.size;
+   buttons.selectNotes.setAttribute('aria-pressed',String(mode==='select'));
+   buttons.note.setAttribute('aria-pressed',String(mode==='note'));
+   buttons.move.setAttribute('aria-pressed',String(mode==='move'));
+-  const {width,height,grid:fieldGrid,dock,title,difficulty,status,tools,history,clipboard,noteBox,dialog}=geometry;
++  const {width,height,grid:fieldGrid,dock,title,difficulty,status,tools,history,clipboard,timingPanel,noteBox,dialog}=geometry;
+   const {x:left,top,pitch,distance}=fieldGrid;
+   ctx.save();
+   ctx.beginPath();ctx.rect(0,0,width,height);ctx.clip();
+   const yAt=beat=>fieldGrid.y-(beat-base)*distance;
+-  ctx.fillStyle=palette.panel;ctx.fillRect(...tools);if(history)ctx.fillRect(...history);if(clipboard)ctx.fillRect(...clipboard);if(noteBox)ctx.fillRect(...noteBox);
++  ctx.fillStyle=palette.panel;if(timingPanel)ctx.fillRect(...timingPanel);ctx.fillRect(...tools);if(history)ctx.fillRect(...history);if(clipboard)ctx.fillRect(...clipboard);if(noteBox)ctx.fillRect(...noteBox);
+   for(let i=0;i<=4;i++){
+    const lineWidth=palette.graph?1:2;
+    ctx.fillStyle=palette.graph?palette.subgrid:grey;
+@@ -240,23 +249,25 @@ export function mountChartEditor(root){
+    const [x,y,w,h]=dock.mods;
+    color(ctx,'Mod',x+w/2,y+h/2,10,w,buttons.mods.matches(':focus-visible')?blue:grey,'center');
+   }
+-  for(const id of ['undo','redo','snap']){
++  for(const id of ['undo','redo']){
+    const [x,y,w,h]=dock[id],el=buttons[id],tint=el.disabled?'#aaa':blue;
+    const cx=x+w/2,cy=y+h/2;
+-   if(id==='snap'){
+-    color(ctx,'1/'+divide,cx-3,cy,9,w-16,tint,'center');
+-    ctx.strokeStyle=tint;ctx.lineWidth=1.5;ctx.beginPath();
+-    ctx.moveTo(x+w-13,cy-2);ctx.lineTo(x+w-10,cy+1);ctx.lineTo(x+w-7,cy-2);ctx.stroke();
+-   }else{
+-    ctx.save();ctx.translate(cx,cy);if(id==='redo')ctx.scale(-1,1);
+-    ctx.strokeStyle=tint;ctx.lineWidth=2;ctx.beginPath();
+-    ctx.moveTo(-9,0);ctx.lineTo(-3,-6);ctx.moveTo(-9,0);ctx.lineTo(-3,6);
+-    ctx.moveTo(-8,0);ctx.lineTo(1,0);ctx.quadraticCurveTo(9,0,9,8);ctx.stroke();ctx.restore();
+-   }
++   ctx.save();ctx.translate(cx,cy);if(id==='redo')ctx.scale(-1,1);
++   ctx.strokeStyle=tint;ctx.lineWidth=2;ctx.beginPath();
++   ctx.moveTo(-9,0);ctx.lineTo(-3,-6);ctx.moveTo(-9,0);ctx.lineTo(-3,6);
++   ctx.moveTo(-8,0);ctx.lineTo(1,0);ctx.quadraticCurveTo(9,0,9,8);ctx.stroke();ctx.restore();
+    if(el.matches(':focus-visible')){
+     ctx.strokeStyle=blue;ctx.lineWidth=2;ctx.strokeRect(x+2,y+2,w-4,h-4);
+    }
+   }
++  for(const [id,label] of [['zoom','DIS ×'+Number((distance/grid.distance).toFixed(3))],['snap','DIV '+divide]]){
++   const [x,y,w,h]=dock[id],el=buttons[id],tint=el.disabled?grey:blue;
++   const fraction=(+el.value-(+el.min))/(+el.max-(+el.min)),left=x+7,right=x+w-7,cy=y+h*.68;
++   color(ctx,label,x+2,y+h*.20,9,w-4,tint);
++   ctx.fillStyle=grey;ctx.fillRect(left,cy-1,right-left,2);
++   ctx.fillStyle=tint;ctx.beginPath();ctx.arc(left+fraction*(right-left),cy,4,0,Math.PI*2);ctx.fill();
++   if(el.matches(':focus-visible')){ctx.strokeStyle=tint;ctx.lineWidth=2;ctx.strokeRect(x+1,y+1,w-2,h-2);}
++  }
+   for(const [id,label] of [['selectNotes','選択'],['copyNotes','コピー'],['pasteNotes','貼付']]){
+    const [x,y,w,h]=dock[id],el=buttons[id];
+    if(id==='selectNotes'&&mode==='select'){ctx.fillStyle='#dde';ctx.fillRect(x+2,y+2,w-4,h-4);}
+@@ -382,14 +393,19 @@ export function mountChartEditor(root){
+  }
+  buttons.undo.onclick=()=>historyAction('undo');
+  buttons.redo.onclick=()=>historyAction('redo');
+- snap.onchange=()=>{
++ snap.oninput=()=>{
+   const next=+snap.value;if(!EDIT_DIVISIONS.includes(next))return;
+-  divide=next;
++  divide=next;snap.setAttribute('aria-valuetext','1/'+divide+' 拍');
+   if(current)current={...current,beat:snapBeat(current.beat,divide)};
+   dragging=null;
+   paint();
+  };
+  // Native AT can activate the focused grid without synthesizing a pointer.
++ zoom.oninput=()=>{
++  distance=boundedDistance(Number(zoom.value)**2);
++  zoom.setAttribute('aria-valuetext',Number((distance/grid.distance).toFixed(3))+' 倍');
++  paint();
++ };
+  const field=buttons.grid;
+  const gridClipboard=e=>e.isTrusted&&e.target===field&&document.activeElement===field&&canClipboard()&&e.clipboardData;
+  field.addEventListener('copy',e=>{
+@@ -473,7 +489,7 @@ export function mountChartEditor(root){
+  });
+  for(const type of ['pointercancel','lostpointercapture'])field.addEventListener(type,e=>{if(dragging?.id===e.pointerId){dragging=null;current=null;paint();}});
+  root.addEventListener('wheel',e=>{
+-  if(working&&!confirming&&!modPanel.visible&&!exportDetails.open&&!exportDetails.contains(e.target)){e.preventDefault();shift(Math.sign(e.deltaY));}
++  if(working&&!confirming&&!modPanel.visible&&!exportDetails.open&&!exportDetails.contains(e.target)&&!e.target.closest('input[type=range]')){e.preventDefault();shift(Math.sign(e.deltaY));}
+  },{passive:false});
+  root.addEventListener('keydown',e=>{
+   if(!working||e.isComposing||modPanel.visible||exportDetails.contains(e.target)||e.target.closest('select'))return;
+@@ -517,7 +533,9 @@ export function mountChartEditor(root){
+  return {
+   open(chart,callbacks){
+    root.dataset.editStyle=styleSelect.value=prefs.edit;
+-   exportUi.reset();working=openChartEdit(chart);view=chart;settings=callbacks;changed=false;base=0;divide=grid.divide;snap.value=String(divide);mode='note';
++   exportUi.reset();working=openChartEdit(chart);view=chart;settings=callbacks;changed=false;base=0;divide=grid.divide;distance=grid.distance;
++   snap.value=String(divide);snap.setAttribute('aria-valuetext','1/'+divide+' 拍');
++   zoom.value=String(Math.sqrt(distance));zoom.setAttribute('aria-valuetext','1 倍');mode='note';
+    confirming=false;saving=false;current=null;dragging=null;keyboardMove=null;selected.clear();localClipboard=null;localOnly=false;setStatus('');
+    field.setAttribute('aria-label','4レーンのMapグリッド');
+    selectedRecording=null;recordingJob=null;activeRecordingName=settings.recordingName??'';
+diff --git a/web/index.html b/web/index.html
+index ae6bea3..d58cc4a 100644
+--- a/web/index.html
++++ b/web/index.html
+@@ -81,9 +81,8 @@
+   <select data-tool="editStyle" aria-label="Edit Style">
+    <option value="re013">Re:013</option><option value="ne013" selected>Ne:013</option><option value="nodenote">NODENOTE</option>
+   </select>
+-  <select data-tool="snap" aria-label="拍の分割">
+-   <option value="4">1/4 拍</option><option value="8">1/8 拍</option><option value="12">1/12 拍</option><option value="16">1/16 拍</option>
+-  </select>
++  <input type="range" data-tool="zoom" aria-label="拍の表示間隔" step="any">
++  <input type="range" data-tool="snap" aria-label="拍の分割" min="1" max="16" step="1" value="4">
+   <div role="dialog" aria-modal="true" aria-label="未保存の変更" hidden>
+    <button type="button" data-tool="outside" aria-label="編集を続ける"></button>
+    <button type="button" data-tool="discard" aria-label="保存せずに戻る"></button>
+diff --git a/web/style.css b/web/style.css
+index d70aef4..0560131 100644
+--- a/web/style.css
++++ b/web/style.css
+@@ -134,7 +134,10 @@ body[data-phase=editor] :is(.entry,.field,.song-picker,#status,.keys){display:no
+ #chart-editor{position:relative;width:100%;height:100dvh;overflow:hidden;background:#fff}
+ body[data-screen-mode=scratch] #chart-editor{height:100%;min-height:0}
+ #chart-editor canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;aspect-ratio:auto}
+-#chart-editor :is(button,select[data-tool]){position:absolute;margin:0;padding:0;border:0;min-width:0;min-height:0;opacity:0;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
++#chart-editor :is(button,select[data-tool],input[type=range][data-tool]){position:absolute;margin:0;padding:0;border:0;min-width:0;min-height:0;opacity:0;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
++#chart-editor input[type=range][data-tool]{appearance:none;background:transparent}
++#chart-editor input[type=range][data-tool]::-webkit-slider-thumb{appearance:none;width:var(--range-handle,14px);height:14px}
++#chart-editor input[type=range][data-tool]::-moz-range-thumb{width:var(--range-handle,14px);height:14px;border:0}
+ #chart-editor [data-tool=grid]{touch-action:none}
+ #chart-editor [role=dialog]{position:absolute;inset:0;z-index:1}
+ 
+-- 
+2.56.1
+

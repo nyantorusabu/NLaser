@@ -1,0 +1,516 @@
+diff --git a/build.sh b/build.sh
+index e6235d2..837ea36 100755
+--- a/build.sh
++++ b/build.sh
+@@ -3,7 +3,7 @@ set -eu
+ cd "$(dirname "$0")"
+ cargo build --locked --release --target wasm32-unknown-unknown
+ mkdir -p web-dist
+-cp web/index.html web/style.css web/nyaddon.css web/nyaddon-stage.mjs web/app.mjs web/play-records.mjs web/main.mjs web/play-mod-layer.mjs web/mod-renderer.mjs web/charts.mjs web/studio.mjs web/original-audio.mjs web/download-cache.mjs web/prepared-assets.mjs web/camera-events.mjs web/color-events.mjs web/chart-guides.mjs web/playfield.mjs web/result-stage.mjs web/picker-stage.mjs web/original-art.mjs web/title-stage.mjs web/title-audio.mjs web/title-music.mjs web/menu-preview.mjs web/audio-preferences.mjs web/sfx.mjs web/original-glyphs.mjs web/glyph-stage.mjs web/settings-stage.mjs web/playback-clock.mjs web/pack-library.mjs web/editor-model.mjs web/editor-stage.mjs web/editor-mod-stage.mjs web/mod-sources.mjs web/beatmap-archive.mjs web/native-map.mjs web/editor-export-ui.mjs web/beatmap-export.mjs web/menu-pixel.woff2 web/menu-pixel-OFL.txt web/misaki-gothic.woff2 web/misaki-license.txt web-dist/
++cp web/index.html web/style.css web/nyaddon.css web/nyaddon-stage.mjs web/app.mjs web/play-records.mjs web/main.mjs web/play-mod-layer.mjs web/mod-renderer.mjs web/charts.mjs web/studio.mjs web/original-audio.mjs web/download-cache.mjs web/prepared-assets.mjs web/camera-events.mjs web/color-events.mjs web/chart-guides.mjs web/playfield.mjs web/result-stage.mjs web/picker-stage.mjs web/original-art.mjs web/title-stage.mjs web/title-audio.mjs web/title-music.mjs web/menu-preview.mjs web/audio-preferences.mjs web/sfx.mjs web/original-glyphs.mjs web/glyph-stage.mjs web/settings-stage.mjs web/nyaitter-account.mjs web/playback-clock.mjs web/pack-library.mjs web/editor-model.mjs web/editor-stage.mjs web/editor-mod-stage.mjs web/mod-sources.mjs web/beatmap-archive.mjs web/native-map.mjs web/editor-export-ui.mjs web/beatmap-export.mjs web/menu-pixel.woff2 web/menu-pixel-OFL.txt web/misaki-gothic.woff2 web/misaki-license.txt web-dist/
+ cp target/wasm32-unknown-unknown/release/rustlaser.wasm web-dist/
+ 
+ mkdir -p web-dist/original-art
+diff --git a/docs/nyaitter-account-link.md b/docs/nyaitter-account-link.md
+new file mode 100644
+index 0000000..3b0474b
+--- /dev/null
++++ b/docs/nyaitter-account-link.md
+@@ -0,0 +1,14 @@
++# Nyaitter account linking
++
++The Account panel uses the same-origin `/api/account/nyaitter` endpoints. With no verified host configuration, `GET /session` returns unavailable and no account can be linked. The finish URL is a navigation hint; the panel reads `GET /session` to show an actual link.
++
++## Server setup
++
++- Register a dedicated Nyaitter app and the exact HTTPS callback: `https://<game-host>/api/account/nyaitter/callback`. The issuer API and approval page are separate validated server settings. Only pass the app credential from the host's secret store. Never put it into the canvas or JavaScript sent to browsers.
++- Pass the verified host actor resolver (for example, Sites' trusted, site-scoped authenticated user ID on its own boundary) and a private, atomic store to `createNyaitterAccountLink`. It is not a replacement for the host sign-in service. Never trust an identity asserted by a browser or only a public display ID.
++- Store one five-minute attempt per actor. `begin(actor,{state,verifier,expiresAt})` replaces it; `claim(actor,state,now)` must atomically verify owner and expiry, mark used, and remove the persisted verifier; `finish(actor,state,profile,now)` succeeds only for the still-current unexpired claimant and atomically stores the profile; `clear(actor,state)` applies only to that attempt. `unlink(actor)` removes the local profile and invalidates outstanding work atomically; it does not delete the authorization record from Nyaitter Settings. Retire expired attempts and profile data on account deletion. The synthetic test's in-memory implementation is not a production store.
++- Keep raw callback query values out of logs and metrics. Never give the browser the app secret or store in browser storage. The only saved data after success are the verified identifier, display name, and handle for the host actor. Do not use the Nyaitter numeric display ID as the authoritative host account identity or as permission to access any other user data.
++
++Server contract: `/nyaitter-auth/initiate` receives the existing S256 fields and `/nyaitter-auth/token` receives the matching verifier, both with app ID and app credential. The only requested scope is `profile:read`. Current Server provides the profile on exchange and issues no access token without `continuous_access`, so the link does not call `userinfo`, request continuous access, or store a token.
++
++This implementation needs a real registration, callback allowlist, credentials, and host actor/atomic storage wiring to be enabled. The packaged test build does not enable any of them.
+diff --git a/tools/nyaitter-account-link.test.mjs b/tools/nyaitter-account-link.test.mjs
+new file mode 100644
+index 0000000..8ddd7bd
+--- /dev/null
++++ b/tools/nyaitter-account-link.test.mjs
+@@ -0,0 +1,204 @@
++import test from 'node:test';
++import assert from 'node:assert/strict';
++import {createApp} from '../worker/server.mjs';
++import {createNyaitterAccountLink} from '../worker/nyaitter-account-link.mjs';
++import {createNyaitterAccountClient,consumeNyaitterLinkOutcome} from '../web/nyaitter-account.mjs';
++
++const origin='https://ne-laser.test';
++const base='/api/account/nyaitter';
++const approved='authcode_'+'a'.repeat(64);
++const requestId='req_'+'b'.repeat(48);
++const authPage='https://provider.test/';
++const goodAuth=authPage+'#nyaitter-auth?request_id='+requestId;
++const profile={id:314,name:'Fixture player',handle:'sample#0314'};
++const config={gameOrigin:origin,nyaitterApiBase:'https://provider-api.test/server',
++ nyaitterAuthorizePage:authPage,appId:'ne-laser-fixture',appName:'Fixture Ne:Laser',apiToken:'synthetic-secret-never-send-to-ui',
++ callback:origin+base+'/callback'};
++
++function fixture({customConfig=config,initiate,exchange,resolveActor}={}){
++ const pending=new Map(),profiles=new Map(),calls=[];
++ let currentTime=500000;
++ const handler=createNyaitterAccountLink({
++  config:customConfig,now:()=>currentTime,resolveActor:resolveActor??(req=>req.headers.get('fixture-actor')),
++  store:{
++   async getProfile(actor){return profiles.get(actor);},
++   async begin(actor,p){pending.set(actor,{...p,claimed:false});},
++   async claim(actor,state,now){
++    const p=pending.get(actor);
++    if(!p||p.state!==state||p.claimed||p.expiresAt<=now)return null;
++    const verifier=p.verifier;
++    pending.set(actor,{state,expiresAt:p.expiresAt,claimed:true});
++    return {verifier};
++   },
++   async finish(actor,state,safeProfile,now){
++    const p=pending.get(actor);
++    if(!p||p.state!==state||!p.claimed||p.expiresAt<=now)return false;
++    pending.delete(actor);profiles.set(actor,safeProfile);
++    return true;
++   },
++   async clear(actor,state){if(pending.get(actor)?.state===state)pending.delete(actor);},
++   async unlink(actor){pending.delete(actor);profiles.delete(actor);},
++  },
++  fetchImpl:async(url,options)=>{
++   assert.equal(options.method,'POST');assert.equal(options.redirect,'error');assert.equal(options.credentials,'omit');
++   assert.equal(options.headers['content-type'],'application/json');
++   assert.equal(new URL(url).origin,'https://provider-api.test');
++   const body=JSON.parse(options.body);
++   calls.push({url,body});
++   if(url.endsWith('/initiate'))return initiate?await initiate(body):
++    Response.json({success:true,request_id:requestId,auth_url:goodAuth});
++   assert.equal(url,'https://provider-api.test/server/nyaitter-auth/token');
++   return exchange?await exchange(body):Response.json({success:true,granted_scopes:['profile:read'],
++    user:{...profile,scid:'hidden',me:'extra',icon_data:'https://example.test/private'}});
++  },
++ });
++ const app=createApp({}, {accountLink:handler});
++ const send=(route,{actor='actor-A',method='GET',site=origin,bodyType='application/json'}={})=>{
++  const headers=new Headers();
++  if(actor)headers.set('fixture-actor',actor);
++  if(site)headers.set('origin',site);
++  if(bodyType)headers.set('content-type',bodyType);
++  return app.fetch(new Request(origin+base+route,{method,headers}));
++ };
++ const start=(opts={})=>send('/start',{method:'POST',...opts});
++ const callback=(state,query='code='+approved+'&token='+approved,opts={})=>
++  send('/callback?state='+state+'&'+query,opts);
++ const advance=(delta)=>{currentTime+=delta;};
++ return {pending,profiles,calls,send,start,callback,advance,handler};
++}
++
++test('missing or non-canonical registration stays genuinely unavailable; routing remains isolated',async()=>{
++ const handler=createNyaitterAccountLink();
++ const f=fixture({customConfig:{...config,callback:'https://wrong.test/cb'}});
++ for(const response of [await handler(new Request(origin+base+'/session')),await f.send('/session')]){
++  assert.equal(response.headers.get('cache-control'),'private, no-store');
++  assert.deepEqual(await response.json(),{available:false,linked:false});
++ }
++ assert.equal((await f.start()).status,503);
++ assert.equal(await handler(new Request(origin+'/index.html')),null);
++ assert.equal(f.calls.length,0);
++});
++
++test('requires an authenticated host actor and same-origin POST; no request-supplied viewer or return URL',async()=>{
++ const f=fixture();
++ assert.equal((await f.send('/session',{actor:null})).status,401);
++ assert.equal((await f.start({actor:null})).status,401);
++ assert.equal((await f.start({site:'https://other.test'})).status,403);
++ assert.equal((await f.start({site:null})).status,403);
++ assert.equal((await f.start({bodyType:'text/plain'})).status,403);
++ assert.equal((await f.send('/start')).status,405);
++ assert.equal((await f.send('/unlink',{method:'POST',site:'https://other.test'})).status,403);
++ assert.equal(f.calls.length,0);
++});
++
++test('actual Worker route delegates the tight documented wire, records only the verified profile, rejects replay',async()=>{
++ const f=fixture();
++ const response=await f.start();
++ assert.equal(response.status,200);
++ assert.deepEqual(await response.json(),{authorizationUrl:goodAuth});
++ const b=f.calls[0].body;
++ const saved=f.pending.get('actor-A');
++ assert.deepEqual(Object.keys(b).sort(),
++  ['api_token','app_id','code_challenge','code_challenge_method','name','redirect_uri','scopes','state']);
++ const expected=Buffer.from(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(saved.verifier))).toString('base64url');
++ assert.equal(b.code_challenge,expected);
++ assert.equal(b.code_challenge_method,'S256');
++ assert.equal(b.state,saved.state);
++ assert.equal(b.redirect_uri,config.callback);
++ assert.notEqual(b.code_challenge,saved.verifier);
++ assert.deepEqual(b.scopes,['profile:read']);
++ assert.equal((await f.callback(b.state,undefined,{actor:'actor-B'})).headers.get('location'),origin+'/?nyaitter-link=failed');
++ assert.equal(f.calls.length,1);
++ const returned=await f.callback(b.state);
++ assert.equal(returned.status,303);
++ assert.equal(returned.headers.get('referrer-policy'),'no-referrer');
++ assert.equal(returned.headers.get('location'),origin+'/?nyaitter-link=linked');
++ assert.deepEqual(f.calls[1].body,{
++  app_id:config.appId,api_token:config.apiToken,code:approved,code_verifier:saved.verifier,
++ });
++ assert.deepEqual(f.profiles.get('actor-A'),profile);
++ assert.equal(f.pending.size,0);
++ assert.deepEqual(await (await f.send('/session')).json(),{available:true,linked:true,profile});
++ assert.deepEqual(await (await f.send('/session',{actor:'actor-B'})).json(),{available:true,linked:false});
++ assert.equal((await f.callback(b.state)).headers.get('location'),origin+'/?nyaitter-link=failed');
++ assert.equal(f.calls.length,2);
++ assert.deepEqual(await (await f.send('/unlink',{method:'POST'})).json(),{available:true,linked:false});
++ assert.equal(f.profiles.size,0);
++});
++
++test('rejects invalid callback, expired state, and upstream redirects/result scope without creating fake links',async()=>{
++ const cases=[
++  ['missing code','',0,'failed'],
++  ['duplicate code','code='+approved+'&code='+approved,0,'failed'],
++  ['different token alias','code='+approved+'&token=not-the-code',0,'failed'],
++  ['provider denial','error=access_denied',0,'denied'],
++  ['provider denial with code','error=access_denied&code='+approved,0,'failed'],
++ ];
++ for(const [name,query,exchanges,outcome] of cases){
++  const f=fixture();await f.start();
++  const {state}=f.pending.get('actor-A');
++  assert.equal((await f.callback(state,query)).headers.get('location'),origin+'/?nyaitter-link='+outcome,name);
++  assert.equal(f.calls.length,1+exchanges);
++  assert.equal(f.profiles.size,0);
++ }
++ const expired=fixture();await expired.start();const {state}=expired.pending.get('actor-A');
++ expired.advance(5*60*1000+1);
++ assert.equal((await expired.callback(state)).headers.get('location'),origin+'/?nyaitter-link=failed');
++ assert.equal(expired.calls.length,1);
++ const redirect=fixture({initiate:()=>Response.json({
++  success:true,request_id:requestId,auth_url:'https://not-the-provider.test/#nyaitter-auth?request_id='+requestId,
++ })});
++ assert.equal((await redirect.start()).status,502);
++ assert.equal(redirect.pending.size,0);
++ for(const answer of [
++  {success:true,user:profile,granted_scopes:['profile:read','continuous_access']},
++  {success:true,user:profile,granted_scopes:['profile:read'],access_token:'fixture-must-not-persist'},
++  {success:true,user:{id:profile.id,name:''},granted_scopes:['profile:read']},
++  {success:false,user:profile,granted_scopes:['profile:read']},
++ ]){
++  const f=fixture({exchange:()=>Response.json(answer)});await f.start();
++  assert.equal((await f.callback(f.pending.get('actor-A').state)).headers.get('location'),origin+'/?nyaitter-link=failed');
++  assert.equal(f.profiles.size,0);
++ }
++});
++
++test('an unlink or a newer initiation invalidates a callback that was already exchanging',async()=>{
++ for(const action of ['unlink','start']){
++  let reached,release;
++  const entered=new Promise(r=>{reached=r;});
++  const answer=new Promise(r=>{release=r;});
++  const f=fixture({exchange:()=>{reached();return answer;}});
++  await f.start();
++  const first=f.pending.get('actor-A').state;
++  const callback=f.callback(first);
++  await entered;
++  await f.send('/'+action,{method:'POST'});
++  release(Response.json({success:true,user:profile,granted_scopes:['profile:read']}));
++  assert.equal((await callback).headers.get('location'),origin+'/?nyaitter-link=failed');
++  assert.equal(f.profiles.size,0);
++  if(action==='start')assert.notEqual(f.pending.get('actor-A').state,first);
++ }
++});
++
++test('browser client uses only same-origin API and never treats the callback URL as linked proof',async()=>{
++ const options=[];
++ const client=createNyaitterAccountClient({fetchImpl:async(path,request)=>{
++  options.push({path,request});
++  if(path.endsWith('/start'))return Response.json({authorizationUrl:goodAuth});
++  return Response.json({available:true,linked:false});
++ }});
++ const modified=[];
++ const fakeHistory={state:{active:true},replaceState(...args){modified.push(args);}};
++ assert.equal(consumeNyaitterLinkOutcome({href:origin+'/?debug=open&nyaitter-link=linked#settings'},fakeHistory),'linked');
++ assert.deepEqual(modified,[[fakeHistory.state,'','/?debug=open#settings']]);
++ assert.deepEqual(await client.session(),{available:true,linked:false});
++ assert.deepEqual(await client.start(),{authorizationUrl:goodAuth});
++ assert.deepEqual(await client.unlink(),{available:true,linked:false});
++ assert.ok(options.every(({path,request})=>path.startsWith(base+'/')&&request.credentials==='same-origin'&&request.cache==='no-store'));
++ assert.deepEqual(options.map(({request})=>request.method),['GET','POST','POST']);
++ assert.ok(options.every(({request})=>request.body===undefined||request.body==='{}'));
++ const unsafe=createNyaitterAccountClient({fetchImpl:()=>Response.json({authorizationUrl:'javascript:alert(1)'})});
++ await assert.rejects(unsafe.start());
++ const missing=createNyaitterAccountClient({fetchImpl:()=>new Response(null,{status:404})});
++ assert.deepEqual(await missing.session(),{available:false,linked:false});
++});
+diff --git a/tools/package.mjs b/tools/package.mjs
+index 6ee2d29..e5e0136 100644
+--- a/tools/package.mjs
++++ b/tools/package.mjs
+@@ -1,6 +1,6 @@
+ import {readFileSync,writeFileSync,mkdirSync,copyFileSync,readdirSync} from 'node:fs';
+ const assets={};
+-for(const [file,type] of [['index.html','text/html; charset=utf-8'],['style.css','text/css; charset=utf-8'],['nyaddon.css','text/css; charset=utf-8'],['nyaddon-stage.mjs','text/javascript; charset=utf-8'],['charts.mjs','text/javascript; charset=utf-8'],['studio.mjs','text/javascript; charset=utf-8'],['original-audio.mjs','text/javascript; charset=utf-8'],['download-cache.mjs','text/javascript; charset=utf-8'],['prepared-assets.mjs','text/javascript; charset=utf-8'],['app.mjs','text/javascript; charset=utf-8'],['play-records.mjs','text/javascript; charset=utf-8'],['main.mjs','text/javascript; charset=utf-8'],['mod-renderer.mjs','text/javascript; charset=utf-8'],['play-mod-layer.mjs','text/javascript; charset=utf-8'],['camera-events.mjs','text/javascript; charset=utf-8'],['color-events.mjs','text/javascript; charset=utf-8'],['chart-guides.mjs','text/javascript; charset=utf-8'],['playfield.mjs','text/javascript; charset=utf-8'],['result-stage.mjs','text/javascript; charset=utf-8'],['picker-stage.mjs','text/javascript; charset=utf-8'],['original-art.mjs','text/javascript; charset=utf-8'],['title-stage.mjs','text/javascript; charset=utf-8'],['title-audio.mjs','text/javascript; charset=utf-8'],['title-music.mjs','text/javascript; charset=utf-8'],['menu-preview.mjs','text/javascript; charset=utf-8'],['audio-preferences.mjs','text/javascript; charset=utf-8'],['sfx.mjs','text/javascript; charset=utf-8'],['original-glyphs.mjs','text/javascript; charset=utf-8'],['glyph-stage.mjs','text/javascript; charset=utf-8'],['settings-stage.mjs','text/javascript; charset=utf-8'],['playback-clock.mjs','text/javascript; charset=utf-8'],['editor-model.mjs','text/javascript; charset=utf-8'],['editor-stage.mjs','text/javascript; charset=utf-8'],['editor-mod-stage.mjs','text/javascript; charset=utf-8'],['mod-sources.mjs','text/javascript; charset=utf-8'],['beatmap-archive.mjs','text/javascript; charset=utf-8'],['native-map.mjs','text/javascript; charset=utf-8'],['editor-export-ui.mjs','text/javascript; charset=utf-8'],['beatmap-export.mjs','text/javascript; charset=utf-8'],['pack-library.mjs','text/javascript; charset=utf-8'],['menu-pixel.woff2','font/woff2'],['menu-pixel-OFL.txt','text/plain; charset=utf-8'],['misaki-gothic.woff2','font/woff2'],['misaki-license.txt','text/plain; charset=utf-8'],['rustlaser.wasm','application/wasm']]){
++for(const [file,type] of [['index.html','text/html; charset=utf-8'],['style.css','text/css; charset=utf-8'],['nyaddon.css','text/css; charset=utf-8'],['nyaddon-stage.mjs','text/javascript; charset=utf-8'],['charts.mjs','text/javascript; charset=utf-8'],['studio.mjs','text/javascript; charset=utf-8'],['original-audio.mjs','text/javascript; charset=utf-8'],['download-cache.mjs','text/javascript; charset=utf-8'],['prepared-assets.mjs','text/javascript; charset=utf-8'],['app.mjs','text/javascript; charset=utf-8'],['play-records.mjs','text/javascript; charset=utf-8'],['main.mjs','text/javascript; charset=utf-8'],['mod-renderer.mjs','text/javascript; charset=utf-8'],['play-mod-layer.mjs','text/javascript; charset=utf-8'],['camera-events.mjs','text/javascript; charset=utf-8'],['color-events.mjs','text/javascript; charset=utf-8'],['chart-guides.mjs','text/javascript; charset=utf-8'],['playfield.mjs','text/javascript; charset=utf-8'],['result-stage.mjs','text/javascript; charset=utf-8'],['picker-stage.mjs','text/javascript; charset=utf-8'],['original-art.mjs','text/javascript; charset=utf-8'],['title-stage.mjs','text/javascript; charset=utf-8'],['title-audio.mjs','text/javascript; charset=utf-8'],['title-music.mjs','text/javascript; charset=utf-8'],['menu-preview.mjs','text/javascript; charset=utf-8'],['audio-preferences.mjs','text/javascript; charset=utf-8'],['sfx.mjs','text/javascript; charset=utf-8'],['original-glyphs.mjs','text/javascript; charset=utf-8'],['glyph-stage.mjs','text/javascript; charset=utf-8'],['settings-stage.mjs','text/javascript; charset=utf-8'],['nyaitter-account.mjs','text/javascript; charset=utf-8'],['playback-clock.mjs','text/javascript; charset=utf-8'],['editor-model.mjs','text/javascript; charset=utf-8'],['editor-stage.mjs','text/javascript; charset=utf-8'],['editor-mod-stage.mjs','text/javascript; charset=utf-8'],['mod-sources.mjs','text/javascript; charset=utf-8'],['beatmap-archive.mjs','text/javascript; charset=utf-8'],['native-map.mjs','text/javascript; charset=utf-8'],['editor-export-ui.mjs','text/javascript; charset=utf-8'],['beatmap-export.mjs','text/javascript; charset=utf-8'],['pack-library.mjs','text/javascript; charset=utf-8'],['menu-pixel.woff2','font/woff2'],['menu-pixel-OFL.txt','text/plain; charset=utf-8'],['misaki-gothic.woff2','font/woff2'],['misaki-license.txt','text/plain; charset=utf-8'],['rustlaser.wasm','application/wasm']]){
+  const binary=/\.(?:wasm|woff2)$/.test(file);
+  assets['/'+file]=[type,readFileSync('web-dist/'+file,binary?'base64':'utf8'),binary];
+ }
+@@ -18,7 +18,8 @@ for(const file of readdirSync('web-dist/original-charts')){
+ }
+ 
+ const worker=readFileSync('worker/server.mjs','utf8');
++const accountLink=readFileSync('worker/nyaitter-account-link.mjs','utf8');
+ mkdirSync('dist/server',{recursive:true});
+ mkdirSync('dist/.openai',{recursive:true});
+-writeFileSync('dist/server/index.js',worker+'\nconst ASSETS = '+JSON.stringify(assets)+';\nexport default createApp(ASSETS);\n');
++writeFileSync('dist/server/index.js',worker+'\n'+accountLink+'\nconst ASSETS = '+JSON.stringify(assets)+';\nexport default createApp(ASSETS,{accountLink:createNyaitterAccountLink()});\n');
+ if(process.argv.includes('--sites'))copyFileSync('.openai/hosting.json','dist/.openai/hosting.json');
+diff --git a/web/nyaitter-account.mjs b/web/nyaitter-account.mjs
+new file mode 100644
+index 0000000..08fa265
+--- /dev/null
++++ b/web/nyaitter-account.mjs
+@@ -0,0 +1,47 @@
++const BASE='/api/account/nyaitter';
++const unavailable=Object.freeze({available:false,linked:false});
++
++function readSession(value){
++ if(value?.available===false&&value.linked===false)return unavailable;
++ if(value?.available===true&&value.linked===false)return {available:true,linked:false};
++ const p=value?.profile;
++ if(value?.available===true&&value.linked===true&&
++    Number.isSafeInteger(p?.id)&&p.id>0&&typeof p.name==='string'&&
++    (p.handle===null||typeof p.handle==='string')){
++  return {available:true,linked:true,profile:{id:p.id,name:p.name,handle:p.handle}};
++ }
++ throw new Error('Invalid account state');
++}
++
++export function createNyaitterAccountClient({fetchImpl=globalThis.fetch}={}){
++ const call=async(route,method='GET')=>{
++  const response=await fetchImpl(BASE+route,{
++   method,credentials:'same-origin',cache:'no-store',redirect:'error',
++   ...(method==='POST'&&{headers:{'content-type':'application/json'},body:'{}'}),
++  });
++  if(route==='/session'&&response.status===404)return unavailable;
++  if(!response.ok)throw new Error('Account request failed');
++  return response.json();
++ };
++ return Object.freeze({
++  async session(){return readSession(await call('/session'));},
++  async start(){
++   const {authorizationUrl}=await call('/start','POST');
++   const url=new URL(authorizationUrl);
++   if(url.protocol!=='https:'||url.username||url.password||url.search||
++      !/^#nyaitter-auth\?request_id=req_[0-9a-f]{48}$/.test(url.hash))throw new Error('Invalid authorization URL');
++   return {authorizationUrl:url.href};
++  },
++  async unlink(){return readSession(await call('/unlink','POST'));},
++ });
++}
++
++// A navigation hint only. Account status always comes from the private session endpoint.
++export function consumeNyaitterLinkOutcome(location=globalThis.location, history=globalThis.history){
++ const url=new URL(location.href);
++ if(!url.searchParams.has('nyaitter-link'))return null;
++ const values=url.searchParams.getAll('nyaitter-link');
++ url.searchParams.delete('nyaitter-link');
++ history.replaceState(history.state,'',url.pathname+url.search+url.hash);
++ return values.length===1&&['linked','denied','failed'].includes(values[0])?values[0]:null;
++}
+diff --git a/worker/nyaitter-account-link.mjs b/worker/nyaitter-account-link.mjs
+new file mode 100644
+index 0000000..f12a9f2
+--- /dev/null
++++ b/worker/nyaitter-account-link.mjs
+@@ -0,0 +1,172 @@
++const ACCOUNT_BASE='/api/account/nyaitter';
++const ACCOUNT_CALLBACK=ACCOUNT_BASE+'/callback';
++const ACCOUNT_HEADERS=Object.freeze({
++ 'cache-control':'private, no-store',
++ 'referrer-policy':'no-referrer',
++ 'x-content-type-options':'nosniff',
++});
++const ACCOUNT_SCOPE='profile:read';
++const ACCOUNT_PENDING_MS=5*60*1000;
++const ACCOUNT_STATE=/^[A-Za-z0-9_-]{43}$/;
++const ACCOUNT_CODE=/^authcode_[0-9a-f]{64}$/;
++const ACCOUNT_REQUEST=/^req_[0-9a-f]{48}$/;
++const ACCOUNT_MAX_JSON=16*1024;
++const accountUnavailable=Object.freeze({available:false,linked:false});
++const accountUnlinked=Object.freeze({available:true,linked:false});
++
++function accountUrl(value){
++ if(typeof value!=='string'||value.length>2048)return null;
++ try{
++  const url=new URL(value);
++  return url.protocol==='https:'&&!url.username&&!url.password&&url.href===value?url:null;
++ }catch{return null;}
++}
++function accountConfig(config){
++ const game=accountUrl(config?.gameOrigin+'/');
++ const api=accountUrl(config?.nyaitterApiBase);
++ const page=accountUrl(config?.nyaitterAuthorizePage);
++ if(!game||game.pathname!=='/'||game.search||game.hash||game.origin!==config.gameOrigin||
++    !api||api.search||api.hash||!/^\/(?:api|server)$/.test(api.pathname)||
++    !page||page.search||page.hash||!page.pathname.endsWith('/')||
++    game.origin===api.origin||game.origin===page.origin||
++    typeof config.appId!=='string'||!/^[A-Za-z0-9_.-]{1,128}$/.test(config.appId)||
++    typeof config.appName!=='string'||!config.appName.trim()||config.appName.length>100||
++    typeof config.apiToken!=='string'||!/^[!-~]{1,512}$/.test(config.apiToken))return null;
++ const callback=game.origin+ACCOUNT_CALLBACK;
++ if(config.callback!==callback)return null;
++ return {gameOrigin:game.origin, apiBase:api.href, page:page.href, appId:config.appId,
++  appName:config.appName, apiToken:config.apiToken, callback};
++}
++function accountJson(value,status=200,extra){
++ return Response.json(value,{status,headers:{...ACCOUNT_HEADERS,...extra}});
++}
++function accountReturn(gameOrigin,outcome){
++ return new Response(null,{status:303,headers:{
++  ...ACCOUNT_HEADERS,location:gameOrigin+'/?nyaitter-link='+outcome,
++ }});
++}
++function accountSingleParam(params,key){
++ const values=params.getAll(key);
++ return values.length===1?values[0]:null;
++}
++function accountPublicProfile(user){
++ if(!Number.isSafeInteger(user?.id)||user.id<=0||typeof user.name!=='string'||!user.name.trim()||user.name.length>100||
++    (user.handle!=null&&(typeof user.handle!=='string'||user.handle.length>100)))return null;
++ return {id:user.id,name:user.name,handle:user.handle??null};
++}
++function accountBase64Url(bytes){
++ return btoa(String.fromCharCode(...bytes)).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
++}
++async function accountJsonBody(response){
++ if(!response.ok||response.headers.get('content-type')?.split(';')[0].trim()!=='application/json'||!response.body)return null;
++ const reader=response.body.getReader();
++ const decoder=new TextDecoder('utf-8',{fatal:true});
++ let size=0,text='';
++ try{
++  for(;;){
++   const part=await reader.read();
++   if(part.done)return JSON.parse(text+decoder.decode());
++   size+=part.value.length;
++   if(size>ACCOUNT_MAX_JSON){void reader.cancel();return null;}
++   text+=decoder.decode(part.value,{stream:true});
++  }
++ }finally{reader.releaseLock();}
++}
++function accountAuthorizationUrl(value,requestId,config){
++ const url=accountUrl(value);
++ return url&&ACCOUNT_REQUEST.test(requestId)&&
++  url.href===config.page+'#nyaitter-auth?request_id='+requestId?url.href:null;
++}
++
++/**
++ * resolveActor uses the host's authenticated identity, never browser-supplied user IDs.
++ * store atomically owns one pending attempt/actor:
++ * begin replaces it; claim is one-use and clears the verifier; finish only commits a
++ * claimed, current, unexpired attempt; clear is state-conditional; unlink also cancels.
++ * Only display profile data is retained. No Nyaitter credential is saved to the store.
++ */
++export function createNyaitterAccountLink({
++ config, resolveActor, store, fetchImpl=globalThis.fetch, now=Date.now,
++}={}){
++ const confirmed=accountConfig(config);
++ const configured=Boolean(confirmed&&typeof resolveActor==='function'&&
++  ['getProfile','begin','claim','finish','clear','unlink'].every(key=>typeof store?.[key]==='function'));
++ const remote=(route,body)=>fetchImpl(confirmed.apiBase+'/nyaitter-auth/'+route,{
++  method:'POST',redirect:'error',credentials:'omit',
++  headers:{'content-type':'application/json',accept:'application/json'},
++  body:JSON.stringify(body),signal:AbortSignal.timeout(8000),
++ }).then(accountJsonBody);
++
++ return async function handleNyaitterAccount(request){
++  const url=new URL(request.url);
++  const route=url.pathname.slice(ACCOUNT_BASE.length);
++  if(!url.pathname.startsWith(ACCOUNT_BASE+'/')||!['/session','/start','/callback','/unlink'].includes(route))return null;
++  const method=route==='/start'||route==='/unlink'?'POST':'GET';
++  if(request.method!==method)return accountJson({error:'method_not_allowed'},405,{allow:method});
++  if(!configured)return route==='/session'?accountJson(accountUnavailable):accountJson({error:'unavailable'},503);
++  if(url.origin!==confirmed.gameOrigin)return accountJson({error:'unavailable'},503);
++  if(method==='POST'&&(request.headers.get('origin')!==confirmed.gameOrigin||
++     request.headers.get('content-type')?.split(';')[0].trim()!=='application/json')){
++   return accountJson({error:'forbidden'},403);
++  }
++
++  try{
++   const actor=await resolveActor(request);
++   if(typeof actor!=='string'||actor.length===0||actor.length>256)return accountJson({error:'sign_in_required'},401);
++   if(route==='/session'){
++    const saved=await store.getProfile(actor);
++    const profile=accountPublicProfile(saved);
++    return accountJson(profile?{available:true,linked:true,profile}:accountUnlinked);
++   }
++   if(route==='/unlink'){
++    await store.unlink(actor);
++    return accountJson(accountUnlinked);
++   }
++   if(route==='/start'){
++    const state=accountBase64Url(crypto.getRandomValues(new Uint8Array(32)));
++    const verifier=accountBase64Url(crypto.getRandomValues(new Uint8Array(32)));
++    const challenge=accountBase64Url(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(verifier))));
++    await store.begin(actor,{state,verifier,expiresAt:now()+ACCOUNT_PENDING_MS});
++    let authUrl;
++    try{
++     const pending=await remote('initiate',{
++      app_id:confirmed.appId,api_token:confirmed.apiToken,name:confirmed.appName,
++      redirect_uri:confirmed.callback,scopes:[ACCOUNT_SCOPE],state,
++      code_challenge:challenge,code_challenge_method:'S256',
++     });
++     if(pending?.success===true)authUrl=accountAuthorizationUrl(pending.auth_url,pending.request_id,confirmed);
++    }finally{
++     if(!authUrl)await store.clear(actor,state);
++    }
++    return authUrl?accountJson({authorizationUrl:authUrl}):accountJson({error:'authorization_failed'},502);
++   }
++
++   const state=accountSingleParam(url.searchParams,'state');
++   if(!state||!ACCOUNT_STATE.test(state))return accountReturn(confirmed.gameOrigin,'failed');
++   const pending=await store.claim(actor,state,now());
++   if(!pending||!ACCOUNT_STATE.test(pending.verifier))return accountReturn(confirmed.gameOrigin,'failed');
++   let outcome='failed';
++   try{
++    const denial=accountSingleParam(url.searchParams,'error')==='access_denied';
++    const code=accountSingleParam(url.searchParams,'code');
++    const tokenAlias=accountSingleParam(url.searchParams,'token');
++    if(denial&&!url.searchParams.has('code')&&!url.searchParams.has('token'))outcome='denied';
++    else if(code&&ACCOUNT_CODE.test(code)&&!url.searchParams.has('error')&&
++          (!url.searchParams.has('token')||tokenAlias===code)){
++     const answer=await remote('token',{
++      app_id:confirmed.appId,api_token:confirmed.apiToken,code,code_verifier:pending.verifier,
++     });
++     const profile=accountPublicProfile(answer?.user);
++     if(answer?.success===true&&profile&&!Object.hasOwn(answer,'access_token')&&
++        Array.isArray(answer.granted_scopes)&&answer.granted_scopes.length===1&&
++        answer.granted_scopes[0]===ACCOUNT_SCOPE&&await store.finish(actor,state,profile,now()))outcome='linked';
++    }
++   }finally{
++    if(outcome!=='linked')await store.clear(actor,state);
++   }
++   return accountReturn(confirmed.gameOrigin,outcome);
++  }catch{
++   return route==='/callback'?accountReturn(confirmed.gameOrigin,'failed'):accountJson({error:'authorization_failed'},502);
++  }
++ };
++}
+diff --git a/worker/server.mjs b/worker/server.mjs
+index 2865858..409df9f 100644
+--- a/worker/server.mjs
++++ b/worker/server.mjs
+@@ -1,10 +1,14 @@
+ const headers={'content-security-policy':"default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob: https://trampoline.turbowarp.org/thumbnails/ https://trampoline.turbowarp.org/avatars/; connect-src 'self' https://trampoline.turbowarp.org https://projects.scratch.mit.edu https://assets.scratch.mit.edu; object-src 'none'; base-uri 'none'; frame-ancestors 'self'",'x-content-type-options':'nosniff'};
+ function b64bytes(encoded){const raw=atob(encoded),bytes=new Uint8Array(raw.length);for(let i=0;i<raw.length;i++)bytes[i]=raw.charCodeAt(i);return bytes;}
+-export function createApp(assets) {
++export function createApp(assets, {accountLink}={}) {
+   // Append the original compiler output verbatim; request IDs cannot add entries.
+   let catalogue;
+   return {async fetch(request) {
+     const {pathname}=new URL(request.url);
++    if(accountLink&&pathname.startsWith('/api/account/nyaitter/')){
++     const auth=await accountLink(request);
++     if(auth)return auth;
++    }
+     if(request.method!=='GET'&&request.method!=='HEAD')return new Response('Method not allowed',{status:405,headers});
+     if(pathname==='/api/original-catalogue'){
+      catalogue??='['+Object.keys(assets).filter(path=>/^\/api\/original-chart\/\d+$/.test(path))

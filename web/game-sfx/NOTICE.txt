@@ -1,0 +1,31 @@
+RustLaser in-game sound effects
+===============================
+
+Re:LASER by こむぎ湖 (ZVA6):
+https://scratch.mit.edu/projects/388537072/
+
+The Re:LASER project credits its sound effects to these two providers:
+* 魔王魂 / 森田交一: https://maou.audio/
+  Game use: https://maou.audio/rule/
+* 効果音ラボ / Sound Effect Lab: https://soundeffect-lab.info/
+  Game use: https://soundeffect-lab.info/agreement/
+  Game/GitHub integration FAQ: https://soundeffect-lab.info/faq/
+
+The original credits do not map individual files. We verified each archived
+WAV byte for byte against the current project's asset ID, then matched two
+waveforms to the original provider's published samples. The hitnotes
+provider is not individually verified; its credit follows the original
+project's shared 魔王魂 / 効果音ラボ credit. No substitute sound is included.
+
+Game cue    | Original Asset ID                | Use
+hitnotes    | 72fb62c0fcbeef346412e506238c2a42.wav | Chart-timed note cue
+button_over | f2c295e1d62ca8d6afbf006a5602f02a.wav | Newly hovered game control
+  Sound Effect Lab: カーソル移動8 (cursor8 on https://soundeffect-lab.info/sound/button/)
+button_push | c6ccf794ecc8744372c32f404d75cb80.wav | Activated game control
+  Sound Effect Lab: 決定ボタンを押す31 (decision31 on https://soundeffect-lab.info/sound/button/)
+
+Historical source:
+https://github.com/nyantorusabu/Re-013/tree/5fe9b39ad834e6523a94b5be71705691604f77bb
+These three samples are packed as one game asset, not a downloadable sound
+library. The providers' terms remain in effect; the original project artwork
+notice does not grant a CC licence for these effects.

@@ -1,0 +1,124 @@
+import {wav} from './scratch-audio-fixture.mjs';
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {createServer} from 'node:http';
+import {once} from 'node:events';
+import {join} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {parseProject,groupSongs} from '../web/charts.mjs';
+import {pickerLayout,nextPickerSortType,pickerSongRows,pickerDifficultyRows,songPlayExit} from '../web/picker-stage.mjs';
+import {fixtureOriginal,indexModule,withBootFixtureAudio} from './original-pack.mjs';
+
+const raw=['#Zulu/120/0','*Zenith/9','1/1/0/1/null','*Beta/2','1/2/0/1/null',
+ '#Alpha/120/0','*Alpha/4','1/3/0/1/null','#Kappa/120/0','*Zero/1','1/4/0/1/null'];
+const parsed=withBootFixtureAudio(parseProject({targets:[{isStage:true,lists:{a:['譜面データ/charts',raw]}}]}));
+const songs=groupSongs(parsed.charts);
+const songSort=(type,order)=>pickerSongRows(songs,{type,order}).map(r=>[r.song.title,r.entry?.difficulty]);
+
+test('original song and difficulty sort types, stable rows, and right-rail anchors',()=>{
+ assert.deepEqual(['ID','level','name'].map(x=>nextPickerSortType('songs',x)),['level','name','ID']);
+ assert.deepEqual(['ID','level','name'].map(x=>nextPickerSortType('difficulty',x)),['name','ID','level']);
+ assert.deepEqual(songSort('ID','min').map(x=>x[0]),['Zulu','Alpha','Kappa']);
+ assert.deepEqual(songSort('name','min').map(x=>x[0]),['Alpha','Kappa','Zulu']);
+ assert.deepEqual(songSort('level','min'),[['Kappa','Zero'],['Zulu','Beta'],['Alpha','Alpha'],['Zulu','Zenith']]);
+ assert.deepEqual(songSort('level','max'),[['Zulu','Zenith'],['Alpha','Alpha'],['Zulu','Beta'],['Kappa','Zero']]);
+ const ties=[{title:'Z',charts:[{level:'2'}]},{title:'A',charts:[{level:'2'}]}];
+ for(const order of ['min','max'])assert.deepEqual(pickerSongRows(ties,{type:'level',order}).map(x=>x.song.title),['Z','A']);
+ assert.deepEqual(pickerDifficultyRows(songs[0],{type:'name',order:'min'}).map(x=>x.difficulty),['Beta','Zenith']);
+ const l=pickerLayout(480,360,'scratch','songs');
+ assert.deepEqual(l.controls['picker-sort-type'],[425,10,30,20]);
+ assert.deepEqual(l.controls['picker-sort-order'],[455,10,20,20]);
+ assert.equal(pickerLayout(480,360,'scratch','packs').controls['picker-sort-type'],undefined);
+ assert.deepEqual(songPlayExit(150),{rows:45,selectedRows:0,top:0,left:-9,right:9});
+});
+
+test('name order uses original formatted fields without showing markup or requesting details',()=>{
+ const formatted=parseProject({targets:[{isStage:true,lists:{a:['譜面データ/charts',[
+  '#:#ffee55:★:#:Zulu/120/0','*Normal/1','1/1/0/1/null','*:#f0f::r::#:Zenith/2','1/2/0/1/null',
+  '#Alpha/120/0','*Normal/1','1/3/0/1/null',
+ ]]}}]});
+ const grouped=groupSongs(formatted.charts);
+ assert.deepEqual(pickerSongRows(grouped,{type:'name',order:'min'}).map(row=>row.song.title),['Zulu','Alpha']);
+ assert.deepEqual(pickerDifficultyRows(grouped[0],{type:'name',order:'min'}).map(row=>row.difficulty),['Zenith','Normal']);
+ const index=JSON.parse(indexModule(formatted.charts).split(';')[0].slice('export default '.length));
+ assert.equal(index[0].sortTitle,':#ffee55:★:#:Zulu');
+ assert.equal(index[1].sortDifficulty,':#f0f::r::#:Zenith');
+ assert.equal(index[1].difficulty,'Zenith');
+});
+
+const deps=process.env.RELASER_BROWSER_DEPS,webkitPath=process.env.RELASER_WEBKIT_PATH;
+for(const engine of ['Chromium','WPE WebKit'])test(engine+' keeps picker sort separate and launches a Level row directly',
+ {skip:!deps||(engine==='WPE WebKit'&&!webkitPath),timeout:85000},async t=>{
+  const {default:bundle}=await import('../dist/server/index.js');
+  const fetched=[];
+  const server=createServer(async(req,res)=>{
+   try{
+    const url=new URL(req.url,'http://127.0.0.1'),fixture=fixtureOriginal(parsed,url);
+    if(fixture){
+     if(url.pathname==='/api/original-catalogue'||url.pathname.startsWith('/api/original-chart/'))fetched.push(url.pathname);
+     res.setHeader('content-type',fixture[1]);res.end(fixture[0]);return;
+    }
+    const reply=await bundle.fetch(new Request(url));
+    res.writeHead(reply.status,Object.fromEntries(reply.headers));res.end(Buffer.from(await reply.arrayBuffer()));
+   }catch(error){res.writeHead(500);res.end(String(error));}
+  }).listen(0,'127.0.0.1');
+  t.after(()=>server.close());await once(server,'listening');
+  const {chromium,webkit}=await import(pathToFileURL(join(deps,'playwright-core/index.mjs')));
+  const {default:chrome}=await import(pathToFileURL(join(deps,'@sparticuz/chromium/build/index.js')));
+  const browser=engine==='Chromium'?await chromium.launch({executablePath:await chrome.executablePath(),args:chrome.args})
+   :await webkit.launch({executablePath:webkitPath});
+  t.after(()=>browser.close());
+  const page=await browser.newPage({viewport:{width:480,height:360},reducedMotion:'reduce',hasTouch:true});
+  await page.addInitScript(()=>{
+   localStorage.setItem('rustlaser-screen-mode','scratch');
+   Object.defineProperty(window,'AudioContext',{value:class{
+    get currentTime(){return 0;}
+    async resume(){}
+    async decodeAudioData(){return {duration:40};}
+    createGain(){return {gain:{value:0},connect(){}};}
+    createBufferSource(){return {connect(){},start(){},stop(){}};}
+   }});
+  });
+  const phase=s=>page.waitForFunction(s=>document.body.dataset.phase===s,s,{polling:25,timeout:13000});
+  const tap=name=>page.getByRole('button',{name,exact:typeof name==='string'}).tap();
+  const type=page.locator('#picker-sort-type'),order=page.locator('#picker-sort-order');
+  const labels=()=>page.locator('#pick-list button').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('aria-label')));
+  const expect=async (typeValue,orderValue,rows)=>{
+   assert.equal(await type.textContent(),typeValue);
+   assert.equal(await order.textContent(),orderValue);
+   assert.deepEqual(await labels(),rows);
+  };
+  await page.route('https://assets.scratch.mit.edu/**',r=>r.fulfill({body:wav,contentType:'audio/wav',headers:{'Access-Control-Allow-Origin':'*'}}));
+  await page.goto('http://127.0.0.1:'+server.address().port);
+  await page.waitForFunction(()=>!document.querySelector('#start').disabled,null,{polling:25,timeout:20000});
+  await tap('PRESS START');await phase('packs');
+  assert.equal(await type.isVisible(),false);
+  assert.equal(await order.isVisible(),false);
+  await tap('Re:LASER');await phase('songs');
+  await expect('ID','↑',['Zulu','Alpha','Kappa']);
+  const prepared=fetched.slice();
+  await tap('Zulu');await phase('difficulty');
+  await expect('ID','↑',['Zenith 9','Beta 2']);
+  await type.tap();await expect('name','↑',['Beta 2','Zenith 9']);
+  await type.tap();await expect('Lv','↑',['Beta 2','Zenith 9']);
+  await order.tap();await expect('Lv','↓',['Zenith 9','Beta 2']);
+  assert.deepEqual(fetched,prepared,'sorting creates no score downloads');
+  await page.locator('#pick-back').tap();await phase('songs');
+  await expect('ID','↑',['Zulu','Alpha','Kappa']);
+  await type.tap();await expect('Lv','↑',['Kappa Zero 1','Zulu Beta 2','Alpha Alpha 4','Zulu Zenith 9']);
+  await order.tap();await expect('Lv','↓',['Zulu Zenith 9','Alpha Alpha 4','Zulu Beta 2','Kappa Zero 1']);
+  await type.tap();await expect('name','↓',['Zulu','Kappa','Alpha']);
+  await type.tap();await expect('ID','↓',['Kappa','Alpha','Zulu']);
+  await order.tap();await type.tap();await expect('Lv','↑',['Kappa Zero 1','Zulu Beta 2','Alpha Alpha 4','Zulu Zenith 9']);
+  await page.evaluate(()=>{
+   window.pickerPhases=[];
+   new MutationObserver(()=>pickerPhases.push(document.body.dataset.phase))
+     .observe(document.body,{attributes:true,attributeFilter:['data-phase']});
+  });
+  await tap('Zulu Beta 2');await phase('playing');
+  assert.equal(await page.locator('#play-title').textContent(),'Zulu / Beta');
+  assert.deepEqual(fetched,['/api/original-catalogue'],'play uses its already prepared score');
+  assert.ok(!(await page.evaluate(()=>pickerPhases)).includes('difficulty'));
+  await page.locator('#stop').tap();await phase('difficulty');
+  await expect('Lv','↓',['Zenith 9','Beta 2']);
+ });

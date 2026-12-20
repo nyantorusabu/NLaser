@@ -1,0 +1,22 @@
+{
+  "kind": "rustlaser-map",
+  "version": 1,
+  "title": "Offset Grid",
+  "project": {
+    "targets": [
+      {
+        "isStage": true,
+        "lists": {
+          "charts": ["譜面データ/charts", [
+            "#Offset Grid/120/0",
+            "*EASY/1",
+            "1/1/0/1/null",
+            "2/2/0/1/null",
+            "3/3/0/1/null",
+            "4/4/0/1/null"
+          ]]
+        }
+      }
+    ]
+  }
+}

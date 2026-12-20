@@ -1,0 +1,425 @@
+mod camera_events;
+mod links;
+mod menu_motion;
+mod menu_music;
+mod result_motion;
+mod result_offset;
+mod score;
+mod settings_motion;
+mod title;
+use links::{Links,Progress};
+use result_offset::OffsetAverage;
+use std::cell::RefCell;
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
+const JUST: f64 = 66.;
+const FAR: f64 = 100.;
+const MISS: f64 = 133.;
+const HOLD: f64 = 200.;
+#[derive(Clone, Copy, Debug)]
+struct Note { beat: f64, time: f64, z: f64, lane: f64, width: f64, head: bool, state: u8, handled: bool }
+#[derive(Clone, Copy, Debug)]
+struct Marker { at: f64, value: f64, base: f64 }
+#[derive(Clone, Copy, Debug)]
+struct Feedback { kind: u8, from: usize, to: usize, fraction: f64 }
+
+fn clock(markers: &[Marker], at: f64) -> f64 {
+    let i = markers.partition_point(|m| m.at <= at).saturating_sub(1);
+    let m = markers[i];
+    m.base + (at - m.at) * m.value
+}
+fn prepare(markers: &mut [Marker]) {
+    markers.sort_by(|a, b| a.at.total_cmp(&b.at));
+    for i in 1..markers.len() {
+        let p = markers[i-1];
+        markers[i].base = p.base + (markers[i].at - p.at) * p.value;
+    }
+    let origin = clock(markers, 0.);
+    for m in markers { m.base -= origin; }
+}
+#[derive(Default)]
+struct Engine {
+    notes: Vec<Note>, order: Vec<usize>, tempo: Vec<Marker>, speed: Vec<Marker>,
+    offset: f64, cursor: usize, just: u32, far: u32, miss: u32,
+    combo: u32, best: u32, last: u8, delta: f64, input: u8,
+    pairs: Vec<(usize,usize)>, links: Links, progress: Vec<Progress>,
+    incoming_open: Vec<usize>, active: Vec<usize>, last_time: Option<f64>,
+    order_position: Vec<usize>, expired_unblocked: BinaryHeap<Reverse<usize>>,
+    deferred_unblocked: BinaryHeap<Reverse<usize>>, revisiting: Option<usize>,
+    judgments: Vec<(usize,u8,usize)>,
+    feedback: Vec<Feedback>,
+    offset_average: OffsetAverage,
+}
+impl Engine {
+    fn configure(&mut self, bpm: f64, offset: f64) {
+        *self = Self { offset, ..Self::default() };
+        self.tempo.push(Marker{at:-1e6,value:60_000./bpm,base:0.});
+        self.speed.push(Marker{at:-1e6,value:1.,base:0.});
+    }
+    fn compile(&mut self) {
+        prepare(&mut self.tempo);
+        for m in &mut self.speed {
+            if m.at > -1e6 { m.at = clock(&self.tempo,m.at); }
+        }
+        prepare(&mut self.speed);
+        for n in &mut self.notes {
+            n.time = self.offset + clock(&self.tempo,n.beat);
+            n.z = clock(&self.speed,n.time-self.offset);
+        }
+        self.order = (0..self.notes.len()).collect();
+        self.order.sort_by(|&a,&b| self.notes[a].time.total_cmp(&self.notes[b].time));
+        self.order_position.resize(self.notes.len(),0);
+        for (position,&index) in self.order.iter().enumerate() {self.order_position[index]=position;}
+        self.links=Links::build(self.notes.len(),self.pairs.iter().copied());
+        self.reset();
+    }
+    fn reset(&mut self) {
+        self.cursor=0; self.just=0; self.far=0; self.miss=0;
+        self.combo=0; self.best=0; self.last=0; self.delta=0.; self.input=0;
+        self.last_time=None; self.judgments.clear(); self.feedback.clear();
+        self.offset_average=OffsetAverage::default();
+        for n in &mut self.notes { n.state=0; n.handled=false; }
+        self.active.clear();
+        self.expired_unblocked.clear();
+        self.deferred_unblocked.clear();
+        self.revisiting=None;
+        self.progress.resize(self.links.edges.len(),Progress::Pending);
+        self.progress.fill(Progress::Pending);
+        self.incoming_open.clear();
+        self.incoming_open.extend(self.links.incoming.iter().map(Vec::len));
+    }
+    fn score(&mut self, note: usize, kind: u8, delta: f64, log_note: usize) {
+        self.judgments.push((note,kind,log_note));
+        if kind!=4 {self.feedback.push(Feedback{kind,from:note,to:note,fraction:0.});}
+        self.last=kind; self.delta=delta;
+        match kind {
+            1 => {self.just+=1; self.combo+=1;}
+            2|3 => {self.far+=1; self.combo+=1;}
+            _ => {self.miss+=1; self.combo=0;}
+        }
+        self.best=self.best.max(self.combo);
+    }
+    fn lane_hits(mask:u8, center:f64, width:f64)->bool {
+        (0..4).any(|k| mask&(1<<k)!=0 && (center-(k as f64+1.)).abs() < (width.max(0.12)+1.)/2.-0.00001)
+    }
+    fn start_links(&mut self, from:usize, covered:f64) {
+        for &i in &self.links.outgoing[from] {
+            if self.progress[i]==Progress::Pending {
+                self.progress[i]=Progress::Active(covered);
+                self.active.push(i);
+            }
+        }
+    }
+    fn finish_link(&mut self, i:usize, kind:u8, t:f64, continuation_coverage:f64, log_note:Option<usize>) {
+        self.progress[i]=Progress::Done;
+        let to=self.links.edges[i].to;
+        self.incoming_open[to]-=1;
+        self.score(to,kind,t-self.notes[to].time,log_note.unwrap_or(to));
+        if kind==1 && !self.notes[to].handled {
+            self.notes[to].handled=true;
+            self.notes[to].state=1;
+            self.start_links(to,continuation_coverage);
+        } else if self.incoming_open[to]==0 && !self.notes[to].handled {
+            if self.links.outgoing[to].is_empty() {
+                self.notes[to].handled=true;
+                self.notes[to].state=4;
+            } else if self.order_position[to]<self.cursor {
+                let position=self.order_position[to];
+                if self.revisiting.is_some_and(|current|position>current) {
+                    self.expired_unblocked.push(Reverse(position));
+                } else {
+                    self.deferred_unblocked.push(Reverse(position));
+                }
+            }
+        }
+    }
+    fn miss_note(&mut self, from:usize, t:f64) {
+        self.notes[from].handled=true;
+        self.notes[from].state=4;
+        self.feedback.push(Feedback{kind:4,from,to:from,fraction:0.});
+        // A missed independent note counts once. Its immediate links each miss
+        // separately; a downstream joint can still be picked up without a head hit.
+        if self.links.incoming[from].is_empty() {self.score(from,4,t-self.notes[from].time,from);}
+        for j in 0..self.links.outgoing[from].len() {
+            let i=self.links.outgoing[from][j];
+            if self.progress[i]==Progress::Pending {
+                // An unstarted link scores at its target but is logged at its missed head.
+                self.finish_link(i,4,t,t,Some(from));
+            }
+        }
+    }
+    fn link_fraction(&self,i:usize,t:f64)->f64 {
+        let edge=self.links.edges[i];
+        let p=self.notes[edge.from]; let n=self.notes[edge.to];
+        let duration=n.time-p.time;
+        if duration==0. {if t<n.time {0.} else {1.}}
+        else {((t-p.time)/duration).clamp(0.,1.)}
+    }
+    fn link_geometry(&self,i:usize,t:f64)->(f64,f64) {
+        let edge=self.links.edges[i];
+        let p=self.notes[edge.from]; let n=self.notes[edge.to];
+        let f=self.link_fraction(i,t);
+        (p.lane+(n.lane-p.lane)*f,p.width+(n.width-p.width)*f)
+    }
+    fn miss_unblocked(&mut self,t:f64) {
+        // Scratch sweeps the remaining rows in order once per frame: releasing
+        // an already-visited row does not rewind that sweep. Revisit just those
+        // rows, in order, before advancing through the normal cursor again.
+        std::mem::swap(&mut self.expired_unblocked,&mut self.deferred_unblocked);
+        while let Some(Reverse(position))=self.expired_unblocked.pop() {
+            let i=self.order[position];
+            self.revisiting=Some(position);
+            if !self.notes[i].handled {self.miss_note(i,t);}
+        }
+        self.revisiting=None;
+    }
+    fn moving_lanes(&self,t:f64)->u8 {
+        let mut mask=0;
+        for &i in &self.active {
+            let edge=self.links.edges[i];
+            if (self.notes[edge.from].lane-self.notes[edge.to].lane).abs()<0.001 {continue}
+            let (lane,width)=self.link_geometry(i,t);
+            for k in 0..4 {
+                if Self::lane_hits(1<<k,lane,width) {mask|=1<<k;}
+            }
+        }
+        mask
+    }
+    fn update_links(&mut self,t:f64,held:u8,half_frame:f64) {
+        let (mut read,mut written)=(0,0);
+        // New outgoing links are appended in source order. Equal-time joints
+        // can pass through a chain this frame, but each edge is processed once.
+        while let Some(&i)=self.active.get(read) {
+            read+=1;
+            let Progress::Active(last_covered)=self.progress[i] else {continue};
+            let to=self.links.edges[i].to;
+            let (lane,width)=self.link_geometry(i,t);
+            let covered=Self::lane_hits(held,lane,width);
+            if self.notes[to].time-t<half_frame || self.notes[to].time<=t {
+                self.finish_link(i,1,t,if covered {t} else {last_covered},None);
+            } else if covered {
+                self.progress[i]=Progress::Active(t);
+                self.active[written]=i;
+                written+=1;
+            } else if t-last_covered>HOLD {
+                let edge=self.links.edges[i];
+                self.feedback.push(Feedback{kind:4,from:edge.from,to,fraction:self.link_fraction(i,t)});
+                self.finish_link(i,4,t,last_covered,None);
+            } else {
+                self.active[written]=i;
+                written+=1;
+            }
+        }
+        self.active.truncate(written);
+    }
+    fn judge_frame(&mut self,t:f64,held:u8,pressed:u8) {
+        self.judgments.clear();
+        self.feedback.clear();
+        self.input=held;
+        let half_frame=self.last_time.map_or(0.,|previous|(t-previous).max(0.)*0.5);
+        self.last_time=Some(t);
+        let moving=if pressed==0 {0} else {self.moving_lanes(t)};
+        let mut ceiling=[f64::INFINITY;4];
+        self.miss_unblocked(t);
+        for j in self.cursor..self.order.len() {
+            let i=self.order[j]; let n=self.notes[i];
+            if n.time>t+MISS {break}
+            if n.time<t-MISS {self.cursor=j+1;}
+            if n.handled || self.incoming_open[i]>0 {continue}
+            let dt=t-n.time;
+            if dt>MISS {
+                self.miss_note(i,t);
+                continue;
+            }
+            if !self.links.incoming[i].is_empty() {
+                if n.time-t<half_frame && Self::lane_hits(held,n.lane,n.width) {
+                    self.notes[i].handled=true;
+                    self.notes[i].state=1;
+                    self.start_links(i,t);
+                }
+                continue;
+            }
+            for (k,limit) in ceiling.iter_mut().enumerate() {
+                let bit=1<<k;
+                if pressed&bit==0 || n.time>*limit || !Self::lane_hits(bit,n.lane,n.width) {continue}
+                let on_moving_link=moving&bit!=0;
+                if on_moving_link && dt.abs()>FAR {continue}
+                *limit=n.time;
+                let head=n.head||!self.links.outgoing[i].is_empty();
+                let kind=if dt.abs()>FAR {4}
+                    else if head||on_moving_link||dt.abs()<=JUST {1}
+                    else if dt<0. {2} else {3};
+                if kind==4 {
+                    self.miss_note(i,t);
+                } else {
+                    self.notes[i].state=kind;
+                    self.notes[i].handled=true;
+                    // @z/@C/@G/@U: an actual manual JUST/FAR or a linked head.
+                    // Score and link continuation do not consume the calibration.
+                    self.offset_average.observe_manual_hit(n.time-self.offset, t-self.offset);
+                    self.score(i,kind,dt,i);
+                    if head {self.start_links(i,t);}
+                }
+                break;
+            }
+        }
+        self.update_links(t,held,half_frame);
+    }
+    fn press(&mut self,k:u8,t:f64) {
+        if k<4 {self.judge_frame(t,self.input|1<<k,1<<k);}
+    }
+}
+thread_local! { static ENGINE: RefCell<Engine> = RefCell::new(Engine::default()); }
+macro_rules! state { ($name:ident,$($body:tt)*)=>{ ENGINE.with(|e| {let mut borrow=e.borrow_mut();let $name=&mut *borrow;$($body)*}) }; }
+#[no_mangle] pub extern "C" fn configure(bpm:f64,offset:f64) {state!(e,e.configure(bpm,offset))}
+#[no_mangle] pub extern "C" fn tempo(beat:f64,bpm:f64) {state!(e,e.tempo.push(Marker{at:beat,value:60_000./bpm,base:0.}))}
+#[no_mangle] pub extern "C" fn speed(beat:f64,mul:f64) {state!(e,e.speed.push(Marker{at:beat,value:mul,base:0.}))}
+#[no_mangle] pub extern "C" fn note(beat:f64,lane:f64,width:f64) {state!(e,e.notes.push(Note{beat,time:0.,z:0.,lane,width,head:false,state:0,handled:false}))}
+#[no_mangle] pub extern "C" fn link(from:usize,to:usize) {state!(e,e.pairs.push((from,to)))}
+#[no_mangle] pub extern "C" fn recommended_offset_delta()->f64 {
+    state!(e,e.offset_average.delta())
+}
+#[no_mangle] pub extern "C" fn chart_combo()->u32 {state!(e,e.links.chart_combo)}
+#[no_mangle] pub extern "C" fn score_points(minus: bool)->f64 {
+    state!(e,score::points(e.just,e.far,e.miss,e.links.chart_combo,minus) as f64)
+}
+#[no_mangle] pub extern "C" fn score_rank(minus: bool)->u8 {
+    state!(e,score::rank_index(score::points(e.just,e.far,e.miss,e.links.chart_combo,minus)))
+}
+#[no_mangle] pub extern "C" fn link_done(i:usize)->bool {state!(e,e.progress.get(i)==Some(&Progress::Done))}
+#[no_mangle] pub extern "C" fn active_link_count()->usize {state!(e,e.active.len())}
+#[no_mangle] pub extern "C" fn active_link_index(i:usize)->usize {state!(e,e.active[i])}
+#[no_mangle] pub extern "C" fn mark_head(index:usize) {state!(e, if let Some(n)=e.notes.get_mut(index){n.head=true})}
+#[no_mangle] pub extern "C" fn compile() {state!(e,e.compile())}
+#[no_mangle] pub extern "C" fn reset() {state!(e,e.reset())}
+#[no_mangle] pub extern "C" fn tick(t:f64,mask:u8) {state!(e,e.judge_frame(t,mask,0))}
+#[no_mangle] pub extern "C" fn press(k:u8,t:f64) {state!(e,e.press(k,t))}
+#[no_mangle] pub extern "C" fn judge_frame(t:f64,held:u8,pressed:u8) {state!(e,e.judge_frame(t,held,pressed))}
+#[no_mangle] pub extern "C" fn stat(k:u8)->u32 {state!(e,match k {0=>e.just,1=>e.far,2=>e.miss,3=>e.combo,4=>e.best,5=>e.last as u32,_=>0})}
+// Visual feedback consumes events from the exact judgment frame, not from note scans.
+// Scratch does not show results while a backward-link revisit is outstanding.
+#[no_mangle] pub extern "C" fn has_pending_judgment_revisit()->bool {
+    state!(e,!e.deferred_unblocked.is_empty())
+}
+#[no_mangle] pub extern "C" fn judgment_count()->usize {state!(e,e.judgments.len())}
+#[no_mangle] pub extern "C" fn judgment_note(i:usize)->usize {state!(e,e.judgments[i].0)}
+#[no_mangle] pub extern "C" fn judgment_kind(i:usize)->u8 {state!(e,e.judgments[i].1)}
+#[no_mangle] pub extern "C" fn judgment_log_note(i:usize)->usize {state!(e,e.judgments[i].2)}
+// A score event for each missed link does not imply a separate MISS glyph.
+#[no_mangle] pub extern "C" fn feedback_count()->usize {state!(e,e.feedback.len())}
+#[no_mangle] pub extern "C" fn feedback_kind(i:usize)->u8 {state!(e,e.feedback[i].kind)}
+#[no_mangle] pub extern "C" fn feedback_from(i:usize)->usize {state!(e,e.feedback[i].from)}
+#[no_mangle] pub extern "C" fn feedback_to(i:usize)->usize {state!(e,e.feedback[i].to)}
+#[no_mangle] pub extern "C" fn feedback_fraction(i:usize)->f64 {state!(e,e.feedback[i].fraction)}
+// Inverse of the strictly increasing tempo clock; never use the scroll clock.
+#[no_mangle] pub extern "C" fn chart_beat(time:f64)->f64 {state!(e,{
+    let ms=time-e.offset;
+    let index=e.tempo.partition_point(|m|m.base<=ms).saturating_sub(1);
+    e.tempo.get(index).map_or(f64::NAN, |m|m.at+(ms-m.base)/m.value)
+})}
+#[no_mangle] pub extern "C" fn position(time:f64)->f64 {state!(e,clock(&e.speed,time-e.offset))}
+// Guide positions follow the same BPM and scroll conversions as notes.
+#[no_mangle] pub extern "C" fn chart_position_at_beat(beat:f64)->f64 {
+    state!(e,clock(&e.speed,clock(&e.tempo,beat)))
+}
+#[no_mangle] pub extern "C" fn note_time(i:usize)->f64 {state!(e,e.notes[i].time)}
+#[no_mangle] pub extern "C" fn note_z(i:usize)->f64 {state!(e,e.notes[i].z)}
+#[no_mangle] pub extern "C" fn note_state(i:usize)->u8 {state!(e,e.notes[i].state)}
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn offset_records_regular_far_and_manual_head_but_not_hold_end_miss_or_repeat() {
+        let mut e=Engine::default();
+        e.configure(120.,140.);
+        for (beat,lane) in [(1.,1.),(2.,2.),(3.,3.),(4.,3.),(5.,3.),(6.,4.)] {
+            e.notes.push(Note{beat,time:0.,z:0.,lane,width:1.,head:false,state:0,handled:false});
+        }
+        e.pairs.extend([(2,3),(3,4)]);e.compile();
+        assert!(e.offset_average.delta().is_nan());
+        e.judge_frame(560.,1,1); // authored 640: MS +80, regular EARLY FAR
+        e.judge_frame(561.,1,1); // another press on the handled row
+        e.judge_frame(1230.,2,2); // authored 1140: MS -90, regular LATE FAR
+        e.judge_frame(1680.,4,4); // authored 1640: MS -40, held head
+        for ms in (1700..=2800).step_by(20) { e.judge_frame(f64::from(ms),4,0); }
+        e.judge_frame(3400.,0,0);
+        assert_eq!((e.just,e.far,e.miss),(3,2,1));
+        assert_eq!(e.offset_average.len(),3);
+        assert_eq!(e.offset_average.delta(),17.);
+        e.reset();
+        e.judge_frame(900.,0,0);
+        assert!(e.offset_average.delta().is_nan());
+        assert_eq!(e.offset_average.len(),0);
+    }
+
+    #[test] fn tempo_stop_reverse_and_offset() {
+        configure(120.,135.);tempo(4.,240.);speed(2.,0.);speed(4.,-1.);
+        note(5.,1.,1.);compile();
+        assert!((note_time(0)-2385.).abs()<1e-8);
+        assert!((position(2135.)-position(1135.)).abs()<1e-8);
+        assert!((position(2385.)-position(2135.)+250.).abs()<1e-8);
+    }
+    #[test] fn authored_large_scroll_retains_signed_clock_delta() {
+        let mut engine = Engine::default();
+        engine.configure(120., 0.);
+        engine.speed.extend([
+            Marker{at:2.,value:999_999_999_999.,base:0.},
+            Marker{at:3.,value:-999_999.,base:0.},
+        ]);
+        engine.compile();
+        assert_eq!(clock(&engine.speed, 1002.)-clock(&engine.speed, 1000.), 1_999_999_999_998.);
+        assert_eq!(clock(&engine.speed, 1502.)-clock(&engine.speed, 1500.), -1_999_998.);
+    }
+    #[test] fn key_timing_wrong_lane_and_restart() {
+        configure(120.,0.);
+        note(2.,1.,1.);note(3.,2.,1.);note(4.,3.,1.);compile();
+        press(1,1000.);assert_eq!(stat(0),0);
+        press(0,1066.);press(1,1410.);tick(2134.,0);
+        assert_eq!((stat(0),stat(1),stat(2),stat(4)),(1,1,1,2));
+        reset();assert_eq!((stat(0),stat(2),note_state(2)),(0,0,0));
+    }
+    #[test] fn overlap_uses_width_as_in_original_notes_and_link_heads() {
+        // Scratch main p% / p( call @CALC.range.isOver (p!, @/, a,@).
+        // Exact contact is not positive overlap; a wide/fractional note may
+        // be hit from the neighboring lane even if its center isn't there.
+        for head in [false,true] {
+            for (lane,width,key,valid) in [
+                (1.,1.,1,true),(1.,1.,2,false),(1.,1.4,2,true),
+                (1.5,0.,1,true),(1.5,0.,2,true),(1.,1.4,3,false),
+                (3.,1.,4,false),(3.,1.4,4,true),
+            ] {
+                let mut e=Engine::default();
+                e.configure(120.,0.);
+                e.notes.push(Note{beat:2.,time:0.,z:0.,lane,width,head,state:0,handled:false});
+                e.compile();
+                let bit=1<<(key-1);
+                e.judge_frame(1000.,bit,bit);
+                assert_eq!(e.just, u32::from(valid),"head={head} lane={lane} width={width} key={key}");
+            }
+        }
+    }
+    #[test] fn active_render_links_follow_hold_release_and_reset() {
+        configure(120.,0.);
+        note(2.,1.,1.);note(12.,1.,1.);link(0,1);compile();
+        assert_eq!(active_link_count(),0);
+        judge_frame(1000.,1,1);
+        tick(2100.,1);
+        assert_eq!((active_link_count(),active_link_index(0)),(1,0));
+        tick(2200.,0);
+        assert_eq!(active_link_count(),1);
+        tick(2430.,0);
+        assert_eq!(active_link_count(),0);
+        assert!(link_done(0));
+        reset();
+        assert_eq!(active_link_count(),0);
+    }
+    #[test] fn linking_across_lanes_and_lost_contact() {
+        configure(120.,0.);
+        note(2.,1.,1.);note(4.,4.,1.);link(0,1);compile();press(0,1000.);
+        for i in 0..=20 { tick(1000.+50.*i as f64,1<<(3*i/20)); }
+        assert_eq!(stat(0),2);
+        reset();press(0,1000.);tick(1400.,0);tick(2000.,8);tick(2200.,8);
+        assert_eq!((stat(0), stat(2)),(1,1));
+    }
+}

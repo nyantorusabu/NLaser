@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#080b13"><title>Ne:Laser</title><link rel="stylesheet" href="./style.css"><link rel="stylesheet" href="./nyaddon.css">
+<script type="module" src="./main.mjs"></script>
+</head>
+<body data-phase="title" data-screen-mode="native"><main>
+<section class="cabinet" aria-label="Ne:Laser">
+ <section id="boot-loader" class="boot-loader" aria-labelledby="boot-message">
+  <div class="boot-content">
+   <p id="boot-message" role="status">Ne:Laserを読み込んでいます…</p>
+   <progress id="boot-progress" max="5" value="0" aria-label="読み込みの進捗"></progress>
+   <button id="boot-retry" type="button" hidden>再読み込み</button>
+  </div>
+ </section>
+ <section class="entry" aria-labelledby="game-title">
+  <canvas id="title-canvas" aria-hidden="true"></canvas>
+  <div class="entry-content">
+   <h1 id="game-title">Ne:Laser</h1>
+   <button id="start" disabled>PRESS START</button>
+  </div>
+  <div class="title-volume" data-title-volume="music" hidden>
+   <button type="button" aria-expanded="false" aria-controls="title-music-volume">MUSIC</button>
+   <input id="title-music-volume" data-channel="music" type="range" min="0" max="100" step="1" value="20" aria-label="MUSIC 音量" hidden>
+  </div>
+  <div class="title-volume" data-title-volume="sfx" hidden>
+   <button type="button" aria-expanded="false" aria-controls="title-sfx-volume">SFX</button>
+   <input id="title-sfx-volume" data-channel="sfx" type="range" min="0" max="100" step="1" value="20" aria-label="SFX 音量" hidden>
+  </div>
+  <p class="credit">原作 Re:LASER / ZVA6・こむぎ湖</p>
+ </section>
+ <div hidden><span id="title"></span><span id="meta"></span></div>
+ <section id="game-field" class="field" aria-label="プレイフィールド" aria-describedby="play-title">
+   <canvas id="canvas" width="800" height="465"></canvas>
+   <div class="hud"><button id="stop" aria-label="プレイを終了して戻る"><svg aria-hidden="true" viewBox="0 0 32 32" preserveAspectRatio="none"><path d="M1 13 14 1v8h17v22H6v-8h7v5h4v-8h5v-3h-8v8z"/></svg></button><div class="sr-only"><span id="play-title"></span><span id="combo"></span><span id="play-score"></span></div></div>
+ </section>
+ <section id="song-picker" class="song-picker" hidden aria-labelledby="pick-title">
+  <canvas id="picker-canvas" aria-hidden="true"></canvas>
+  <button type="button" class="pick-scroll-rail" tabindex="-1" aria-hidden="true" data-sfx-silent></button>
+  <button id="pick-back" aria-label="戻る" hidden><svg aria-hidden="true" viewBox="0 0 32 32"><path d="M1 13 14 1v8h17v22H6v-8h7v5h4v-8h5v-3h-8v8z"/></svg></button>
+  <h2 id="pick-title" tabindex="-1">曲を選ぶ</h2>
+  <button type="button" id="picker-sort-type" aria-label="並び順の基準" hidden>ID</button>
+  <button type="button" id="picker-edit" aria-label="EDIT" aria-pressed="false" hidden></button>
+  <button type="button" id="picker-sort-order" aria-label="並び順の方向" hidden>↑</button>
+  <button type="button" id="picker-filter" aria-label="Packageで絞り込む" aria-haspopup="dialog" hidden></button>
+  <dialog id="picker-filter-dialog" aria-labelledby="picker-filter-title">
+   <form method="dialog">
+    <strong id="picker-filter-title">Packageで絞り込む</strong>
+    <div id="picker-filter-options" role="group" aria-labelledby="picker-filter-title"></div>
+    <footer>
+     <button type="button" id="picker-filter-clear">クリア</button>
+     <button type="submit" value="cancel">戻る</button>
+     <button type="submit" value="apply">適用</button>
+    </footer>
+   </form>
+  </dialog>
+  <div class="selection"><aside class="selection-tuning" aria-label="曲選択の設定">
+   <div class="selection-tools"><button id="picker-settings" class="menu-settings" aria-label="設定"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 2h4l1 3 3-1 2 2-1 3 3 1v4l-3 1 1 3-2 2-3-1-1 3h-4l-1-3-3 1-2-2 1-3-3-1v-4l3-1-1-3 2-2 3 1z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
+   <span>OFFSET</span><div><button id="offset-minus" aria-label="判定調整を5ミリ秒下げる">−</button><output id="offset-readout">0</output><button id="offset-plus" aria-label="判定調整を5ミリ秒上げる">+</button></div>
+  </aside><div id="pick-list" role="group"></div></div>
+ </section>
+ <section id="chart-editor" hidden aria-labelledby="chart-editor-title">
+  <canvas aria-hidden="true"></canvas>
+  <h2 id="chart-editor-title" class="sr-only" tabindex="-1"></h2>
+  <button type="button" data-tool="grid" aria-label="4レーンのMapグリッド"></button>
+  <button type="button" data-tool="back" aria-label="エディターから戻る"></button>
+  <button type="button" data-tool="save" aria-label="Mapを保存"></button>
+  <button type="button" data-tool="recording" aria-label="音源を追加・変更" aria-describedby="chart-editor-recording-name"></button>
+  <input type="file" id="chart-editor-recording-file" accept="audio/*" hidden>
+  <p class="sr-only" id="chart-editor-recording-name"></p>
+  <button type="button" data-tool="move" aria-label="ノーツを移動" aria-pressed="false"></button>
+  <button type="button" data-tool="note" aria-label="ノーツを置く・消す" aria-pressed="true"></button>
+  <button type="button" data-tool="earlier" aria-label="前の拍へ"></button>
+  <button type="button" data-tool="later" aria-label="次の拍へ"></button>
+  <input type="range" data-tool="zoom" aria-label="拍の表示間隔" step="any">
+  <input type="range" data-tool="snap" aria-label="拍の分割" min="1" max="16" step="1" value="4">
+  <div role="dialog" aria-modal="true" aria-label="未保存の変更" hidden>
+   <button type="button" data-tool="outside" aria-label="編集を続ける"></button>
+   <button type="button" data-tool="discard" aria-label="保存せずに戻る"></button>
+   <button type="button" data-tool="confirm" aria-label="変更を保存して編集を続ける"></button>
+  </div>
+  <details data-editor-export>
+   <summary title="書き出し">書き出し</summary>
+   <div class="editor-export-menu">
+    <canvas aria-hidden="true"></canvas>
+    <button type="button" data-export-native>Ne:Laser (.rlmap)</button>
+    <button type="button" data-export-scratch>Scratch (.sb3)</button>
+    <div data-export-template hidden>
+     <label>対応する原作の.sb3<input type="file" accept=".sb3"></label>
+     <label><input type="checkbox" data-template-rights>同梱素材の再配布権限がある</label>
+     <button type="button" data-export-download disabled>Scratch用に書き出す</button>
+    </div>
+   </div>
+  </details>
+  <p class="sr-only" role="status"></p>
+  <button type="button" data-tool="mods" aria-label="MapのModを管理" aria-haspopup="dialog"></button>
+  <section class="editor-mods" role="dialog" aria-modal="true" aria-labelledby="editor-mods-title" hidden>
+   <canvas aria-hidden="true"></canvas>
+   <h3 id="editor-mods-title" class="sr-only" tabindex="-1">MapのMod</h3>
+   <button type="button" data-mod-back aria-label="Map編集に戻る"></button>
+   <div class="editor-mod-scroll"></div>
+   <input type="file" hidden>
+   <p class="sr-only" role="status"></p>
+  </section>
+ </section>
+ <div class="keys" aria-label="タップ操作"><button data-lane="0">D</button><button data-lane="1">F</button><button data-lane="2">J</button><button data-lane="3">K</button></div>
+ <section id="results" class="result" hidden aria-labelledby="result-title">
+  <button id="result-back" aria-label="戻る"></button>
+  <div class="sr-only">
+   <h2 id="result-title" tabindex="-1"></h2><p id="result-difficulty"></p>
+   <p>ランク <strong id="result-rank"></strong></p>
+   <p>スコア <strong id="result-score"></strong></p>
+   <dl>
+    <dt>JUST</dt><dd id="result-just"></dd>
+    <dt>FAR</dt><dd id="result-far"></dd>
+    <dt>MISS</dt><dd id="result-miss"></dd>
+    <dt>オススメOFFSET</dt><dd id="result-offset"></dd>
+   </dl>
+  </div>
+ </section>
+ <section id="settings" class="settings-stage" hidden aria-labelledby="settings-title">
+  <canvas id="settings-canvas" aria-hidden="true"></canvas>
+  <header class="settings-head">
+   <button id="settings-close" aria-label="閉じる"><svg aria-hidden="true" viewBox="0 0 32 32"><path d="M1 13 14 1v8h17v22H6v-8h7v5h4v-8h5v-3h-8v8z"/></svg></button>
+   <h2 id="settings-title" tabindex="-1">設定</h2>
+  </header>
+  <div class="settings-body">
+   <nav aria-label="設定の種類" class="settings-nav">
+    <button id="settings-screen" aria-controls="settings-view-panel" aria-pressed="true">画面</button>
+    <button id="settings-touch" aria-controls="settings-touch-panel" aria-pressed="false">タッチ</button>
+    <button id="settings-files" aria-controls="settings-files-panel" aria-pressed="false">音源</button>
+   </nav>
+   <div id="settings-panels" class="settings-panels">
+    <section id="settings-view-panel" class="settings-panel" aria-labelledby="settings-screen">
+     <div class="timing-controls" aria-label="プレイ調整">
+      <label for="option-offset"><span>OFFSET</span></label>
+      <div><input id="option-offset" type="range" min="-500" max="500" step="5"><output id="option-offset-readout" for="option-offset">0</output></div>
+      <label for="option-speed"><span>SPEED</span></label>
+      <div><input id="option-speed" type="range" min="1" max="9" step=".1" value="4"><output id="option-speed-readout" for="option-speed">×4.0</output></div>
+     </div>
+     <div class="key-guide" aria-label="キー割り当て"><span>KEYS</span>
+      <button id="rebind-1" aria-label="レーン1のキー">D</button><button id="rebind-2" aria-label="レーン2のキー">F</button>
+      <button id="rebind-3" aria-label="レーン3のキー">J</button><button id="rebind-4" aria-label="レーン4のキー">K</button>
+     </div>
+     <div class="timing-controls" aria-label="音量調整">
+      <label for="option-music">MUSIC</label>
+      <div><input id="option-music" type="range" min="0" max="100" step="1" value="20"><output id="option-music-readout" for="option-music">20</output></div>
+      <label for="option-sfx">SFX</label>
+      <div><input id="option-sfx" type="range" min="0" max="100" step="1" value="20"><output id="option-sfx-readout" for="option-sfx">20</output></div>
+     </div>
+     <div class="timing-controls" aria-label="効果音のタイミング">
+      <label for="option-sfx-offset">SFX OFFSET</label>
+      <div><input id="option-sfx-offset" type="range" min="-200" max="200" step="10" value="0"><output id="option-sfx-offset-readout" for="option-sfx-offset">0</output></div>
+     </div>
+     <fieldset class="screen-modes"><legend>画面モード</legend>
+      <label id="option-mode-scratch"><input name="screen-mode" type="radio" value="scratch"><span>Scratch</span><small>4:3</small></label>
+      <label id="option-mode-native"><input name="screen-mode" type="radio" value="native" checked><span>ネイティブフル</span><small>レーンの比率を維持</small></label>
+      <label id="option-mode-full"><input name="screen-mode" type="radio" value="full"><span>フル</span><small>画面いっぱいに伸縮</small></label>
+     </fieldset>
+    </section>
+    <section id="settings-touch-panel" class="settings-panel options" aria-labelledby="settings-touch" hidden>
+     <button id="option-touch-enabled" type="button" aria-label="タップ操作" aria-pressed="true">タップ操作：オン</button>
+     <button id="option-touch-fixed" type="button" aria-pressed="true" aria-description="デフォルトのライン配置で固定します">固定</button>
+     <button id="option-touch-equal" type="button" aria-pressed="false" aria-description="均等な幅で固定します">等幅固定</button>
+     <button id="option-touch-dynamic" type="button" aria-pressed="false" aria-description="カメラに合わせて調整します。高度なMapでは叩けないノートがあるかもしれません">動的</button>
+    </section>
+    <section id="settings-files-panel" class="settings-panel options" aria-labelledby="settings-files" hidden>
+     <p id="music-context"></p>
+     <div id="music-actions" hidden>
+      <label class="option-file" for="music">音源ファイル</label><input class="sr-only" id="music" type="file" accept="audio/*">
+      <output id="music-name" for="music"></output>
+      <button id="music-remove" aria-label="この曲の音源を外す" hidden>音源を外す</button>
+     </div>
+     <a href="https://scratch.mit.edu/projects/388537072/" target="_blank" rel="noopener">原作を開く</a>
+    </section>
+    <p id="settings-status" role="status"></p>
+   </div>
+  </div>
+  <input id="offset" type="hidden" value="0">
+ </section>
+ <section id="nyaddon" aria-labelledby="nyaddon-title" hidden>
+  <canvas aria-hidden="true"></canvas><h2 id="nyaddon-title" class="sr-only" tabindex="-1">Manage Package</h2>
+  <div class="nya-top"></div>
+  <div class="nya-scroll"><div class="nya-lane"><div class="nya-controls"></div>
+   <input class="nya-id" aria-label="Scratchの作品IDまたはURL" type="text" maxlength="160" autocomplete="off" autocapitalize="off" spellcheck="false" hidden>
+  </div></div>
+  <input id="project" class="sr-only" type="file" accept=".rlmap,.rmpack,.zip,.sb3" tabindex="-1" aria-label="PackageまたはMapファイル">
+  <progress id="beatmap-import-progress" class="sr-only" aria-label="Package取り込みの進捗" hidden></progress>
+  <p class="sr-only" role="status" aria-live="polite"></p>
+ </section>
+</section>
+<p id="status" role="status"></p>
+</main></body></html>

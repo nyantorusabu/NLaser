@@ -1,0 +1,1 @@
+{"name":"rustlaser","private":true,"type":"module","scripts":{"dev":"node tools/preview.mjs","test":"node --test tools/*.test.mjs"}}

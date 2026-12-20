@@ -1,0 +1,84 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {pickerLayout,drawPicker,PICK_COLORS,pickerEntrance,difficultyExit,pickerRailFraction} from '../web/picker-stage.mjs';
+test('Scratch row definitions keep each mode’s coordinate transform',()=>{
+ for(const [mode,w,h] of [['scratch',480,360],['native',390,780],['native',844,390],['full',390,780]]){
+  const l=pickerLayout(w,h,mode,'difficulty');
+  assert.equal(l.rows[0],l.edge+111);
+  assert.equal(l.rows[0]+l.rows[2],l.right);
+  assert.equal(l.first-l.top,26);
+  assert.ok(Math.abs(l.height*l.sy-h)<1e-8);
+  if(mode==='full')assert.deepEqual([l.width,l.height,l.sx,l.sy],[480,360,w/480,h/360]);
+  else assert.equal(l.sx,l.sy);
+ }
+});
+test('draws difficulty pills at the Scratch renderer positions and clips the list',()=>{
+ const ops=[];
+ const target={};
+ const ctx=new Proxy(target,{get(t,key){return key==='drawImage'?undefined:t[key]??((...a)=>ops.push([key,...a]));}});
+ drawPicker(ctx,pickerLayout(480,360,'scratch','difficulty'),{
+  title:'あそびかた / HOWTO',offset:'+350',scroll:0,focus:'',selected:-1,hovered:-1,
+  rows:[{name:'START!',level:'–'},{name:'MODをつくろう',level:'–'}],
+ });
+ assert.ok(ops.some(x=>x[0]==='rect'&&x[2]===104&&x[3]===460));
+ for(const y of [130,190])assert.ok(ops.some(x=>x[0]==='arc'&&x[1]===136&&x[2]===y&&x[3]===25));
+ assert.ok(ops.some(x=>x[0]==='fillText'&&x[1]==='START!'&&x[2]===230));
+ assert.equal(PICK_COLORS.blue,'#aaccff');
+});
+
+test('entry uses the original 0.6-second quadratic offsets and retains the adjacent rail',()=>{
+ const ms=[0,300,600], sample=(phase,from)=>ms.map(t=>pickerEntrance(phase,from,t));
+ assert.deepEqual(sample('difficulty','songs'),[
+  {rows:360,top:-216,left:0,right:144},{rows:90,top:-54,left:0,right:36},null,
+ ]);
+ assert.deepEqual(sample('difficulty','player')[1],{rows:90,top:-54,left:-36,right:36});
+ assert.deepEqual(sample('songs','difficulty')[1],{rows:90,top:0,left:0,right:36});
+ assert.deepEqual(sample('songs','title')[1],{rows:90,top:0,left:-36,right:36});
+ assert.equal(pickerEntrance('packs','songs',1),null);
+});
+
+test('difficulty exit delays only the highlighted row by 0.15s',()=>{
+ assert.deepEqual(difficultyExit(0),{rows:0,selectedRows:0,top:-0,left:-0,right:0});
+ assert.deepEqual(difficultyExit(150),{rows:45,selectedRows:0,top:-13.5,left:-9,right:9});
+ const mid=difficultyExit(500);
+ assert.deepEqual(mid,{rows:500,selectedRows:2000*(.5-.15)**2,top:-150,left:-100,right:100});
+ const end=difficultyExit(1000);
+ assert.deepEqual(end,{rows:2000,selectedRows:2000*(1-.15)**2,top:-600,left:-400,right:400});
+ assert.deepEqual(difficultyExit(1500),end);
+});
+
+test('the song header is the Back target; packs have no header',()=>{
+ for(const [w,h,mode] of [[480,360,'scratch'],[390,780,'full'],[844,390,'full']]){
+  for(const phase of ['packs','songs','difficulty']){
+   const layout=pickerLayout(w,h,mode,phase),ops=[],fills=[];
+   assert.equal(Object.hasOwn(layout.controls,'pick-back'),phase!=='packs');
+   assert.equal(Object.hasOwn(layout.controls,'picker-packs'),false);
+   assert.equal(Object.hasOwn(layout.controls,'picker-audio'),false);
+   assert.equal(layout.top,phase==='packs'?11:104);
+   if(phase==='packs'){
+    assert.equal(layout.header,null);
+    assert.equal(layout.railTop,0);
+   }else{
+    assert.deepEqual(layout.header,[0,0,layout.width,95]);
+    assert.deepEqual(layout.controls['pick-back'],layout.header);
+    assert.equal(layout.railTop,95);
+   }
+   const ctx=new Proxy({}, {get(t,key){return key==='drawImage'?undefined:t[key]??((...a)=>{
+    ops.push([key,...a]);
+    if(key==='fillRect')fills.push([t.fillStyle,...a]);
+   });}});
+   drawPicker(ctx,layout,{title:phase==='packs'?'パック':'Title',offset:'0',scroll:0,focus:'pick-back',selected:-1,hovered:-1,rows:[]});
+   assert.equal(ops.some(op=>op[0]==='strokeRect'),phase!=='packs');
+   assert.equal(fills.some(([color,...box])=>color===PICK_COLORS.blue&&box[0]===0&&box[1]===0&&box[3]===95&&box[2]===layout.width),phase!=='packs');
+  }
+ }
+});
+
+test('scroll input maps the painted track in both viewport orientations',()=>{
+ for(const mode of ['scratch','native','full'])for(const [w,h] of [[480,360],[390,780],[960,360]]){
+  const L=pickerLayout(w,h,mode,'songs'),[top,length]=L.rail;
+  const at=t=>pickerRailFraction(L,(top+length*t)*L.sy);
+  for(const [input,output] of [[-.5,0],[0,0],[.5,.5],[1,1],[1.5,1]])
+   assert.ok(Math.abs(at(input)-output)<1e-10);
+ }
+});

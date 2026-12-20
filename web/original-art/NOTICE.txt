@@ -1,0 +1,30 @@
+Original Re:LASER artwork by こむぎ湖 (ZVA6).
+Original project: https://scratch.mit.edu/projects/388537072/
+Creator logo, title logo, title icon, back icon, option icon, game section
+icon (GAMEicon) and sound section icon (VOICEicon_ON) are original
+Scratch costumes from the publicly shared project. Original glyph costumes
+are arranged unscaled in the font sprite sheet. Their author-provided
+artwork is included with attribution, reproduced from the January 21, 2026
+historical Re-013 archive and matched byte-for-byte to the current project.
+Historical distribution: https://github.com/nyantorusabu/Re-013/tree/5fe9b39ad834e6523a94b5be71705691604f77bb
+Artwork attribution and adaptations: CC BY-SA 2.0.
+License: https://creativecommons.org/licenses/by-sa/2.0/
+The PNGs are unchanged; Canvas applies the tint and placement from the game.
+
+NYADDON menu mark (nyaddon.png): NYADDON by nyantorusabu.
+Source: https://github.com/nyantorusabu/Re-013/blob/main/NYADDON.sb3
+The NYADDON sprite's NYADDON costume (65041ef8608d77e67eae30407d0d5c10.svg)
+was rasterized for Canvas and tinted at runtime. No other add-on costumes
+or code are redistributed by this integration.
+
+The result character (result-character.png) is the original 013chan costume
+by こむぎ湖 (ZVA6), asset ab263270492b1beaddf4869a123e161a.png.
+The bytes are unchanged; Canvas applies the authored position, tilt, and
+movement. The original attribution and CC BY-SA 2.0 license above apply.
+
+The sort direction arrows (sort-up.png / sort-down.png) are the original
+"up arrow" and "down arrow" costumes by こむぎ湖, unchanged from the
+author's Re:LASER project / NYADDON archive. The IDs are
+e039981fb69fe0e9e88badc80ba464a3 and 158d7dfa7fdcab58d1c9c5a07023c5d4.
+The same CC BY-SA 2.0 attribution above applies; the game only tints them.
+EDITicon, SAVEicon, MOVEicon, HOMEicon, ADDNOTESicon: same original Re:LASER costume identifiers in pinned project 388537072; unchanged bytes verified against the original costume IDs.

@@ -1,0 +1,7 @@
+# Ne:Laser Nyaitter account linkage checkpoint
+
+Exact game base `1a8ca07`, NyaitterServer contract `bdd50cd`. This local-only patch adds the unconfigured Worker API, independent browser interface, setup contract and six tests. The production-specific host actor resolver, atomic storage adapter, dedicated registered app credential and exact HTTPS callback are not present. No app registration, actual user linkage, provider change or deploy was attempted. The design uses the current Server wire contract directly; it does not depend on a yet-unreleased SDK build, store a Nyaitter access token, or turn the link into host authorization. The canvas Account screen is separate.
+
+Worker and client fixtures verify: no configuration, strict same-origin/actor checks, one-use state and S256, independent host actors, only profile scope and the exchange-provided profile, rejection of replay/cross-actor/expired/malformed/wrong-target/out-of-scope results, unlink versus in-flight callback, and browser refusal to treat a redirect hint as proof. Packaged Worker smoke confirms account unavailable, same-origin client asset served, no published Worker source, existing title/catalogue routes alive. Project suite: 124 passed, 126 skipped and 3 failures. Those three were reproduced from the exact untouched `1a8ca07` base (Studio paging shape, packed player's preexisting fixture phase, and .rlmap oversized-file fixture).
+
+Apply the patch to `1a8ca07` and run `node --test tools/nyaitter-account-link.test.mjs`.
