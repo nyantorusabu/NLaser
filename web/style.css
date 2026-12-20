@@ -134,7 +134,13 @@ body[data-phase=editor] :is(.entry,.field,.song-picker,#status,.keys){display:no
 #chart-editor{position:relative;width:100%;height:100dvh;overflow:hidden;background:#fff}
 body[data-screen-mode=scratch] #chart-editor{height:100%;min-height:0}
 #chart-editor canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;aspect-ratio:auto}
-#chart-editor :is(button,input[type=range][data-tool]){position:absolute;margin:0;padding:0;border:0;min-width:0;min-height:0;opacity:0;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+/* Only the canvas tool layer and the two dialogs' own overlay buttons are
+   absolutely positioned invisible inputs. Keeping the selector off dialog
+   descendants avoids :is() raising its specificity over the mod-scroll rows
+   and export menu buttons. */
+#chart-editor > :is(button,input[type=range][data-tool]),
+#chart-editor [role=dialog] > button[data-tool],
+#chart-editor .editor-mods > [data-mod-back]{position:absolute;margin:0;padding:0;border:0;min-width:0;min-height:0;opacity:0;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 #chart-editor input[type=range][data-tool]{appearance:none;background:transparent}
 #chart-editor input[type=range][data-tool]::-webkit-slider-thumb{appearance:none;width:var(--range-handle,14px);height:14px}
 #chart-editor input[type=range][data-tool]::-moz-range-thumb{width:var(--range-handle,14px);height:14px;border:0}
@@ -144,7 +150,7 @@ body[data-screen-mode=scratch] #chart-editor{height:100%;min-height:0}
 #chart-editor .editor-mods{z-index:2}
 #chart-editor .editor-mods [data-mod-back]{left:0;top:0;width:100%;height:52px}
 #chart-editor .editor-mod-scroll{position:absolute;top:52px;bottom:35px;left:0;right:0;overflow:auto;padding:8px 12px;overscroll-behavior:contain;scrollbar-width:none}
-#chart-editor .editor-mod-scroll :is(h4,button){position:relative;display:block;width:100%;min-height:44px;opacity:0;margin:0;touch-action:pan-y}
+#chart-editor .editor-mod-scroll :is(h4,button){position:relative;display:block;width:100%;min-height:44px;opacity:0;margin:0;padding:0;border:0;touch-action:pan-y}
 #chart-editor .editor-mod-scroll h4{min-height:32px;padding-top:8px}
 
 #chart-editor [data-editor-export]{position:absolute;z-index:1}
@@ -152,7 +158,7 @@ body[data-screen-mode=scratch] #chart-editor{height:100%;min-height:0}
 #chart-editor [data-editor-export] summary::-webkit-details-marker{display:none}
 #chart-editor .editor-export-menu{position:absolute;top:100%;left:min(0px,calc(var(--export-right-space,272px) - min(17rem,calc(100vw - 12px))));width:min(17rem,calc(100vw - 12px));max-height:var(--export-below-space,240px);overflow:auto;overscroll-behavior:contain;color:var(--editor-export-ink,#6666ff);background:var(--editor-export-bg,#fff);border:1px solid var(--editor-export-border,#ddd);padding:.35rem;display:grid;gap:.25rem}
 #chart-editor .editor-export-menu canvas{inset:0 0 auto;max-width:none;max-height:none}
-#chart-editor .editor-export-menu button{position:relative;display:block;width:100%;min-height:44px;opacity:0}
+#chart-editor .editor-export-menu button{position:relative;display:block;width:100%;min-height:44px;opacity:0;margin:0;padding:0;border:0}
 #chart-editor .editor-export-menu label{position:relative;display:block;padding:.3rem}
 #chart-editor .editor-export-menu input[type=file]{display:block;max-width:100%;color:inherit}
 #chart-editor .editor-export-menu input{accent-color:var(--editor-export-ink,#6666ff)}
