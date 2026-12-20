@@ -46,7 +46,7 @@ struct Engine {
     incoming_open: Vec<usize>, active: Vec<usize>, last_time: Option<f64>,
     order_position: Vec<usize>, expired_unblocked: BinaryHeap<Reverse<usize>>,
     deferred_unblocked: BinaryHeap<Reverse<usize>>, revisiting: Option<usize>,
-    judgments: Vec<(usize,u8,usize)>,
+    judgments: Vec<(usize,u8,usize,f64)>,
     feedback: Vec<Feedback>,
     offset_average: OffsetAverage,
 }
@@ -89,7 +89,10 @@ impl Engine {
         self.incoming_open.extend(self.links.incoming.iter().map(Vec::len));
     }
     fn score(&mut self, note: usize, kind: u8, delta: f64, log_note: usize) {
-        self.judgments.push((note,kind,log_note));
+        // The fourth field is the timing error used by the timing bar and Just%:
+        // manual presses record t - note.time, while a link completed while held
+        // has no independent press and is recorded as 0 ms (see finish_link).
+        self.judgments.push((note,kind,log_note,delta));
         if kind!=4 {self.feedback.push(Feedback{kind,from:note,to:note,fraction:0.});}
         self.last=kind; self.delta=delta;
         match kind {
@@ -114,7 +117,11 @@ impl Engine {
         self.progress[i]=Progress::Done;
         let to=self.links.edges[i].to;
         self.incoming_open[to]-=1;
-        self.score(to,kind,t-self.notes[to].time,log_note.unwrap_or(to));
+        // Holding a link to completion is a JUST judgement without a new press;
+        // its timing is the authored target time, so it contributes 0 ms error.
+        // Broken links and misses keep their time difference for diagnostics.
+        let error=if kind==1 {0.} else {t-self.notes[to].time};
+        self.score(to,kind,error,log_note.unwrap_or(to));
         if kind==1 && !self.notes[to].handled {
             self.notes[to].handled=true;
             self.notes[to].state=1;
@@ -305,6 +312,12 @@ macro_rules! state { ($name:ident,$($body:tt)*)=>{ ENGINE.with(|e| {let mut borr
 #[no_mangle] pub extern "C" fn judgment_note(i:usize)->usize {state!(e,e.judgments[i].0)}
 #[no_mangle] pub extern "C" fn judgment_kind(i:usize)->u8 {state!(e,e.judgments[i].1)}
 #[no_mangle] pub extern "C" fn judgment_log_note(i:usize)->usize {state!(e,e.judgments[i].2)}
+#[no_mangle] pub extern "C" fn judgment_error_ms(i:usize)->f64 {state!(e,e.judgments[i].3)}
+// Authored time (including chart offset) of a beat using the tempo clock.
+// The inverse of chart_beat; used to size the BPM-relative four-beat lead-in.
+#[no_mangle] pub extern "C" fn beat_time(beat:f64)->f64 {state!(e,e.offset+clock(&e.tempo,beat))}
+// The current Miss judgement window in milliseconds (not a display setting).
+#[no_mangle] pub extern "C" fn miss_window_ms()->f64 {MISS}
 // A score event for each missed link does not imply a separate MISS glyph.
 #[no_mangle] pub extern "C" fn feedback_count()->usize {state!(e,e.feedback.len())}
 #[no_mangle] pub extern "C" fn feedback_kind(i:usize)->u8 {state!(e,e.feedback[i].kind)}
@@ -421,5 +434,36 @@ mod tests {
         assert_eq!(stat(0),2);
         reset();press(0,1000.);tick(1400.,0);tick(2000.,8);tick(2200.,8);
         assert_eq!((stat(0), stat(2)),(1,1));
+    }
+
+    #[test] fn judgment_errors_keep_signed_press_error_and_zero_for_held_links() {
+        let mut e=Engine::default();
+        e.configure(120.,100.);
+        // Times: beat 1 = 600, beat 2 = 1100, beat 3 = 1600; beats 2-3 form a link.
+        for (beat,lane) in [(1.,1.),(2.,2.),(3.,2.)] {
+            e.notes.push(Note{beat,time:0.,z:0.,lane,width:1.,head:false,state:0,handled:false});
+        }
+        e.pairs.push((1,2));e.compile();
+        e.judge_frame(630.,1,1); // head +30 ms late: signed error 30, kind JUST
+        assert_eq!(e.judgments.len(),1);
+        assert_eq!((e.judgments[0].1,e.judgments[0].3),(1,30.));
+        e.judge_frame(1100.,2,2); // linked head exactly on time
+        assert_eq!((e.judgments[0].0,e.judgments[0].1,e.judgments[0].3),(1,1,0.));
+        e.judge_frame(1595.,2,0); // held link completes 5 ms before target time
+        assert_eq!(e.judgments.len(),1);
+        assert_eq!((e.judgments[0].0,e.judgments[0].1,e.judgments[0].3),(2,1,0.));
+        e.reset();
+        e.judge_frame(1700.,0,0); // target missed when unheld
+        let last=e.judgments.last().copied().unwrap();
+        assert_eq!((last.0,last.1),(2,4));
+    }
+
+    #[test] fn beat_time_maps_tempo_markers_backwards_for_the_lead_in() {
+        configure(120.,135.);tempo(-2.,60.);tempo(2.,240.);compile();
+        assert_eq!(miss_window_ms(),133.);
+        assert_eq!(beat_time(0.),135.);
+        assert_eq!(beat_time(-2.),135.-2000.);
+        assert_eq!(beat_time(-4.),135.-3000.);
+        assert_eq!(beat_time(2.),135.+2000.);
     }
 }

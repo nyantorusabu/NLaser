@@ -23,7 +23,7 @@ function drawRecommendedOffset(ctx,offset,gameMs,reduced){
  drawStageText(ctx,offset?String(offset.value):'-',65,264,18,76,'center',color);
  if(offset)drawStageText(ctx,`(${offset.delta>=0?'+':''}${offset.delta})`,65,279,7.5,76,'center',color);
 }
-export function drawResultStage(ctx,w,h,state,frame,{gameMs=0,reduced=false,mode='scratch'}={}){
+export function drawResultStage(ctx,w,h,state,frame,{gameMs=0,reduced=false,mode='scratch',showJustPercent=false,justPercent=''}={}){
 
  const [characterY,angle,wingY,ax,ay,bx,by,cx,cy,dx,dy,scoreDiameter]=frame;
  const {width,height,sx,sy}=stageViewport(w,h,mode);
@@ -61,6 +61,10 @@ export function drawResultStage(ctx,w,h,state,frame,{gameMs=0,reduced=false,mode
   drawStageText(ctx,String(state.counts[i]),[125,120,115][i],306+i*20,12,61,'right',GRAY);
  });
  drawRecommendedOffset(ctx,state.recommendedOffset,gameMs,reduced);
+ if(showJustPercent){
+  drawStageText(ctx,'Just%',10,293,10,52,'left',BLUE);
+  drawStageText(ctx,String(justPercent||'--'),125,293,10,61,'right',GRAY);
+ }
  ctx.translate(extraX/2,0);
  dot(ctx,240,360,scoreDiameter,BLUE);
  drawStageText(ctx,state.rank,240,300,60,180,'center',WHITE);

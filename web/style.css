@@ -40,7 +40,7 @@ body[data-screen-mode=full] #result-back{--result-x:calc(100cqw / 480);--result-
  }
 }
 
-body:is([data-phase=playing],[data-picker-exit]) #status{display:none}
+body:is([data-phase=playing],[data-phase=paused],[data-picker-exit]) #status{display:none}
 body[data-phase=starting] #canvas{visibility:hidden}
 body[data-phase=starting] #stop{color:var(--stage-ink)}
 body:is([data-phase=starting],[data-phase=playing]) #stop{display:grid}
@@ -59,7 +59,36 @@ body[data-screen-mode=full] #stop svg{width:calc(32 * var(--stop-unit-x));height
  left:max(calc(var(--stop-width) / 2),calc(30 * var(--stop-unit-x)));
  top:max(calc(var(--stop-height) / 2),calc(30 * var(--stop-unit-y)))
 }}
-body:is([data-phase=starting],[data-phase=playing],[data-phase=ended]) #canvas{height:100dvh;aspect-ratio:auto;touch-action:none}
+#pause{--stage-unit:min(calc(100cqw / 480),calc(100cqh / 360));--hit:calc(40 * var(--stage-unit));display:none;position:absolute;left:calc(50% + 210 * var(--stage-unit));top:calc(50% - 150 * var(--stage-unit));translate:-50% -50%;width:var(--hit);height:var(--hit);place-items:center;border:0;padding:0;background:transparent;color:#fff;pointer-events:auto;touch-action:manipulation}
+#pause svg{width:calc(32 * var(--stage-unit));height:auto;fill:currentColor;opacity:.3;pointer-events:none}
+#pause:active svg{scale:.9;opacity:.5}
+@media(hover:hover){#pause:hover svg{scale:.9;opacity:.5}}
+@media(pointer:coarse){#pause{--hit:max(44px,calc(40 * var(--stage-unit)));left:min(calc(100% - var(--hit) / 2),calc(50% + 210 * var(--stage-unit)));top:max(calc(var(--hit) / 2),calc(50% - 150 * var(--stage-unit)))}}
+body[data-phase=playing] #pause{display:grid}
+body[data-screen-mode=native] #pause{
+ left:min(calc(100% - env(safe-area-inset-right,0px) - 30 * var(--stage-unit)),calc(100% - var(--hit) / 2));
+ top:max(calc(env(safe-area-inset-top,0px) + 30 * var(--stage-unit)),calc(20 * var(--stage-unit) + var(--hit) / 2))
+}
+body[data-screen-mode=full] #pause{
+ --pause-unit-x:calc(100cqw / 480);--pause-unit-y:calc(100cqh / 360);
+ --pause-width:calc(40 * var(--pause-unit-x));--pause-height:calc(40 * var(--pause-unit-y));
+ width:var(--pause-width);height:var(--pause-height);left:calc(100% - 30 * var(--pause-unit-x));top:calc(30 * var(--pause-unit-y))
+}
+body[data-screen-mode=full] #pause svg{width:calc(32 * var(--pause-unit-x));height:calc(32 * var(--pause-unit-y))}
+@media(pointer:coarse){body[data-screen-mode=full] #pause{
+ --pause-width:max(44px,calc(40 * var(--pause-unit-x)));--pause-height:max(44px,calc(40 * var(--pause-unit-y)));
+ left:min(calc(100% - var(--pause-width) / 2),calc(100% - 30 * var(--pause-unit-x)));
+ top:max(calc(var(--pause-height) / 2),calc(30 * var(--pause-unit-y)))
+}}
+.pause-menu{position:absolute;inset:0;z-index:3;display:grid;place-items:center;padding:16px;background:#080b13aa;pointer-events:auto}
+.pause-panel{display:grid;justify-items:center;gap:14px;width:min(320px,100%);padding:20px 18px;background:#16132a;border:2px solid #a8c9fa;border-radius:10px;color:#fff;text-align:center}
+#pause-title{margin:0;font:800 1.4rem ui-monospace,monospace;letter-spacing:.12em;color:#a8c9fa}
+#pause-chart{margin:0;font-size:.9rem;color:#d8e4ff;overflow-wrap:anywhere}
+.pause-actions{display:grid;gap:10px;width:100%}
+.pause-actions button{min-height:48px;width:100%;padding:10px 14px;border:2px solid #a8c9fa;border-radius:8px;background:#231e3c;color:#fff;font-weight:800;font-size:1rem}
+#pause-resume{background:#a8c9fa;color:#16132a}
+.pause-actions button:active{scale:.98}
+body:is([data-phase=starting],[data-phase=playing],[data-phase=paused],[data-phase=ended]) #canvas{height:100dvh;aspect-ratio:auto;touch-action:none}
 body[data-picker-exit] .field,body:is([data-phase=title],[data-phase=songs],[data-phase=difficulty],[data-phase=packs]) .field{display:none}
 body:not([data-phase=title]) .entry{display:none}
 .boot-loader{position:absolute;inset:0;z-index:5;display:grid;place-items:center;background:#fff;color:var(--stage-ink);color-scheme:light}
@@ -116,13 +145,13 @@ body[data-phase=settings] :is(.field,.song-picker,.entry){display:none}
 #status:empty,#settings-status:empty{display:none}
 #status{color:var(--stage-ink);background:#eef5ff;padding:8px 14px;overflow-wrap:anywhere;margin:0;position:fixed;bottom:max(34px,env(safe-area-inset-bottom));left:50%;translate:-50% 0;width:min(calc(100% - 26px),520px)}
 
-body:is([data-phase=starting],[data-phase=playing],[data-phase=ended]) .field{height:100dvh;background:#000;touch-action:none}
+body:is([data-phase=starting],[data-phase=playing],[data-phase=paused],[data-phase=ended]) .field{height:100dvh;background:#000;touch-action:none}
 body[data-phase=starting] .field{background:#fff}
-body[data-screen-mode=scratch]:is([data-phase=starting],[data-phase=playing],[data-phase=ended]) :is(#canvas,.hud,.result){
+body[data-screen-mode=scratch]:is([data-phase=starting],[data-phase=playing],[data-phase=paused],[data-phase=ended]) :is(#canvas,.hud,.result){
  position:absolute;inset:auto;top:50%;left:50%;translate:-50% -50%;
  width:min(100vw,calc(100dvh * 4 / 3));height:min(100dvh,calc(100vw * 3 / 4))
 }
-body[data-screen-mode=scratch]:is([data-picker-exit],:not([data-phase=playing],[data-phase=starting],[data-phase=ended])) main{display:grid;place-items:center;background:#000}
+body[data-screen-mode=scratch]:is([data-picker-exit],:not([data-phase=playing],[data-phase=starting],[data-phase=paused],[data-phase=ended])) main{display:grid;place-items:center;background:#000}
 body[data-screen-mode=scratch]:is([data-picker-exit],:not([data-phase=playing],[data-phase=starting],[data-phase=ended])) .cabinet{
  width:min(100vw,calc(100dvh * 4 / 3));height:min(100dvh,calc(100vw * 3 / 4));overflow:hidden
 }

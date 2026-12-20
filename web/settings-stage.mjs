@@ -6,7 +6,7 @@ import {MIN_SCROLL_SPEED,MAX_SCROLL_SPEED,SCROLL_SPEED_STEP,normalizeScrollSpeed
 // Cartesian Scratch coordinates to the shared Canvas stage's top-left.
 import {PICK_COLORS,glyph,focus,stageViewport} from './picker-stage.mjs';
 
-const TABS=[['settings-screen','画面'],['settings-touch','タッチ'],['settings-files','音源']];
+const TABS=[['settings-screen','画面'],['settings-touch','タッチ'],['settings-display','表示'],['settings-files','音源']];
 const MODES=[['scratch','Scratch 4:3'],['native','ネイティブフル'],['full','フル']];
 const {blue,white,side,active}=PICK_COLORS;
 const ink='#25324d';
@@ -131,7 +131,7 @@ export function drawSettings(ctx,L,state,chrome){
   }
  } else {
   roundedStroke(ctx,101,width,20,4,side);
-  glyph(ctx,state.tab==='settings-touch'?'TOUCH':'AUDIO',78,20,8,70,'center',ink);
+  glyph(ctx,state.tab==='settings-touch'?'TOUCH':state.tab==='settings-display'?'DISPLAY':'AUDIO',78,20,8,70,'center',ink);
   const [x,y,w,h]=L.options;
   ctx.save();ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip();
   for(const row of state.rows){
@@ -192,7 +192,7 @@ function bindInnerTrack(input,{length,min,max,step,normalize}){
 export function mountSettingsStage(root,canvas,getWasm){
  const ctx=canvas.getContext('2d',{alpha:false});if(!ctx)return;
  const get=id=>root.querySelector('#'+id);
- const optionPanels=[get('settings-touch-panel'),get('settings-files-panel')];
+ const optionPanels=[get('settings-touch-panel'),get('settings-display-panel'),get('settings-files-panel')];
  const buttons=Object.fromEntries([...root.querySelectorAll('button[id], input[type="range"][id], label[id]')].map(el=>[el.id,el]));
  let liveLayout;
  bindInnerTrack(buttons['option-speed'],{

@@ -31,17 +31,25 @@ export function playRecordKey(packId,song,entry,originalRevision){
 function validScore(score,rank){
  return Number.isSafeInteger(score)&&score>=0&&score<=1000000&&ranks.has(rank);
 }
+function validJust(value){
+ return typeof value==='number'&&Number.isFinite(value)&&value>=0&&value<=100;
+}
+// v1 storage was [best, rank, plays]. The optional fourth element is the best
+// Just% (rounded to 0.01) independent of the score; old records stay readable
+// and keep their exact three-element shape until a Just% play is recorded.
 export function readPlayRecord(key,storage){
  if(!key)return null;
  try{
   const raw=JSON.parse((storage??globalThis.localStorage).getItem(key));
   if(!Array.isArray(raw))return null;
-  const [best,rank,plays]=raw;
+  const [best,rank,plays,just]=raw;
   if(!validScore(best,rank)||!Number.isSafeInteger(plays)||plays<=0)return null;
-  return {best,rank,plays};
+  const record={best,rank,plays};
+  if(validJust(just))record.just=just;
+  return record;
  }catch{return null;}
 }
-export function recordCompletedPlay(key,score,rank,storage){
+export function recordCompletedPlay(key,score,rank,storage,justPercent){
  if(!key||!validScore(score,rank))return null;
  try{
   const store=storage??globalThis.localStorage;
@@ -49,7 +57,11 @@ export function recordCompletedPlay(key,score,rank,storage){
   const improved=!old||score>old.best;
   const record={best:improved?score:old.best,rank:improved?rank:old.rank,
     plays:Math.min(Number.MAX_SAFE_INTEGER,(old?.plays??0)+1)};
-  store.setItem(key,JSON.stringify([record.best,record.rank,record.plays]));
+  const candidate=validJust(justPercent)?justPercent:undefined;
+  const previous=old?.just;
+  const just=candidate===undefined?previous:previous===undefined?candidate:Math.max(previous,candidate);
+  if(just!==undefined)record.just=just;
+  store.setItem(key,JSON.stringify(just===undefined?[record.best,record.rank,record.plays]:[record.best,record.rank,record.plays,just]));
   return record;
  }catch{return null;}
 }
