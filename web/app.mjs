@@ -17,8 +17,9 @@ import {compileGuides,createGuideTrack} from './chart-guides.mjs';
 import {chartColors} from './color-events.mjs';
 import {drawResultStage,resultMotion} from './result-stage.mjs';
 import {loadResultArt,loadOriginalArt} from './original-art.mjs';
-import {musicStartTime,playbackTimeMs,playEntryOpacity,PAUSE_REENTRY_SECONDS} from './playback-clock.mjs';
-import {cameraProjection, playfieldViewport, stretchCameraProjection, laneX, noteEdges, DEFAULT_SCROLL, normalizeScrollSpeed, LANE_START, LANE_END, drawPlayHud, formatScore, judgmentLife, playHudColor, drawPlaybackProgress, drawTimingErrorBar, formatTimingErrorMs, addPlaybackJudgment, progressHover, visitAuthoredNote, visitAuthoredLink, compileDrawableLinks, visitDrawableLinks, paintNotePen, touchLayoutBoundaries, normalizeTouchLayout, touchContactMask, sampleTouchRearm} from './playfield.mjs';
+import {musicStartTime,playbackTimeMs,playEntryOpacity,LEAD_IN_BEATS,bpmAtBeat,resumeLeadInMs} from './playback-clock.mjs';
+import {cameraProjection, playfieldViewport, stretchCameraProjection, laneX, noteEdges, DEFAULT_SCROLL, normalizeScrollSpeed, LANE_START, LANE_END, drawPlayHud, formatScore, judgmentLife, playHudColor, drawPlaybackProgress, drawTimingErrorBar, formatTimingErrorMs, addPlaybackJudgment, progressHover, readTimingBarPreference, writeTimingBarPreference, addTimingTick, visitAuthoredNote, visitAuthoredLink, compileDrawableLinks, visitDrawableLinks, paintNotePen, touchLayoutBoundaries, normalizeTouchLayout, touchContactMask, sampleTouchRearm} from './playfield.mjs';
+import {drawPauseButton,hitPauseButton,pauseButtonLayout,drawPauseStage,drawResumeCountIn,pauseStageLayout,pauseOptionAt,PAUSE_OPTIONS,countInState} from './pause-stage.mjs';
 import {formatJustPercent,roundJustPercent,createJustPercentTracker,JUST_PERCENT_MISS_MS,readJustDisplayPreference,writeJustDisplayPreference} from './just-percent.mjs';
 
 const builtInPlan=cataloguePlan(originalIndex,approvedAudio);
@@ -51,7 +52,7 @@ try{
  if(Array.isArray(saved)&&saved.length===4&&new Set(saved).size===4&&saved.every(allowedKey))keys.splice(0,4,...saved);
 }catch{}
 const labels=keys.map(shortKey);
-const stop=el('stop'), pauseButton=el('pause'), pauseMenu=el('pause-menu'), pauseResume=el('pause-resume'), pauseRetry=el('pause-retry'), pauseExit=el('pause-exit'), pauseChart=el('pause-chart'), settings=el('settings'), start=el('start'), status=el('status'), pickTitle=el('pick-title'), pickList=el('pick-list');
+const stop=el('stop'), pauseStatus=el('pause-status'), settings=el('settings'), start=el('start'), status=el('status'), pickTitle=el('pick-title'), pickList=el('pick-list');
 const practice=demo();
 const pickerSort={all:{type:'ID',order:'min'},songs:{type:'ID',order:'min'},difficulty:{type:'ID',order:'min'}};
 const pickerSortType=el('picker-sort-type'),pickerSortOrder=el('picker-sort-order');
@@ -70,11 +71,12 @@ function restorePickerLaunch(launch){
 }
 const fieldDefaults={accent:'#f4e28b',field:'#16132a'};
 let audio, musicGain, activeSource, activeBuffer, musicStart, wasm, chart, camera, colors, guides, records, drawOrder, zValues, drawableLinks, endTime, animation=0, phase='idle', mask=0, inputOffset=0, lastHUD='', drawnTime=0, songs=[], selectedSong=null, browsing=null, importRequest=0, startGeneration=0;
-let pausedInfo=null, pauseGeneration=0, currentPlay=null;
-let lastTimingError=null;
+let pausedInfo=null, pauseGeneration=0, currentPlay=null, pauseFocus=0, pauseButtonHover=false;
+let lastTimingError=null, timingTicks=[];
 const justTracker=createJustPercentTracker(JUST_PERCENT_MISS_MS);
-let justDisplayEnabled=false;
+let justDisplayEnabled=false, timingBarEnabled=false;
 try{justDisplayEnabled=readJustDisplayPreference(globalThis.localStorage);}catch{}
+try{timingBarEnabled=readTimingBarPreference(globalThis.localStorage);}catch{}
 const fingers=new Map(), held=new Set(), fieldPointers=new Map();
 let touchCounts=[0,0,0,0],touchInterrupted=0;
 let beatmapImport=null,tapEnabled=true,tapLayout='fixed';
@@ -113,11 +115,42 @@ for(const radio of document.querySelectorAll('input[name="screen-mode"]')){
 let resultSummary=null,resultEpoch=0,resultBackdrop=0,playerEpoch=0,recordingPlay=null;
 let chartEndMs=0, progressPointer=null, backColor=null, touchDividers=[.25,.5,.75], noteCues, effectsBus;
 const playbackJudgments=[];
+const canvasPoint=e=>{
+  const rect=canvas.getBoundingClientRect();
+  const ratio=rect.width>0&&rect.height>0?canvas.width/rect.width:1;
+  return {x:(e.clientX-rect.left)*ratio,y:(e.clientY-rect.top)*(rect.height>0?canvas.height/rect.height:1),ratio};
+};
+const pauseButtonAt=(x,y,ratio)=>hitPauseButton(x,y,pauseButtonLayout(canvas.width,canvas.height,screenMode,{pixelRatio:ratio}));
+const pauseOptionFromPoint=(x,y)=>pauseOptionAt(pauseStageLayout(canvas.width,canvas.height,screenMode),x,y);
 canvas.addEventListener('pointermove',e=>{
-  if(e.pointerType==='mouse'&&phase==='playing')progressPointer=progressHover(e.clientX,e.clientY,canvas.getBoundingClientRect(),screenMode);
+  const {x,y,ratio}=canvasPoint(e);
+  if(phase==='playing'){
+    const over=pauseButtonAt(x,y,ratio);
+    if(e.pointerType==='mouse'){
+      progressPointer=over?null:progressHover(e.clientX,e.clientY,canvas.getBoundingClientRect(),screenMode);
+      if(over!==pauseButtonHover){pauseButtonHover=over;canvas.style.cursor=over?'pointer':'';}
+    }
+  } else if(phase==='paused'&&pausedInfo&&!pausedInfo.resuming&&e.pointerType!=='touch'){
+    const id=pauseOptionFromPoint(x,y);
+    const index=id?PAUSE_OPTIONS.findIndex(option=>option.id===id):-1;
+    if(index>=0&&index!==pauseFocus){pauseFocus=index;updatePauseStatus();draw(pausedInfo.t);}
+    canvas.style.cursor=index>=0?'pointer':'';
+  }
 });
-canvas.addEventListener('pointerleave',()=>{progressPointer=null;});
+canvas.addEventListener('pointerleave',()=>{progressPointer=null;if(pauseButtonHover){pauseButtonHover=false;canvas.style.cursor='';}if(phase==='paused')canvas.style.cursor='';});
 canvas.addEventListener('pointercancel',()=>{progressPointer=null;});
+// The Pause button and the PAUSED menu live on the game Canvas: hit-test the
+// same layout that draws them, before the field's touch-lane handler runs.
+canvas.addEventListener('pointerdown',e=>{
+  if(e.pointerType==='mouse'&&e.button!==0)return;
+  const {x,y,ratio}=canvasPoint(e);
+  if(phase==='playing'){
+    if(pauseButtonAt(x,y,ratio)){e.preventDefault();e.stopPropagation();pausePlay();}
+  } else if(phase==='paused'&&pausedInfo&&!pausedInfo.resuming){
+    const id=pauseOptionFromPoint(x,y);
+    if(id){e.preventDefault();e.stopPropagation();activatePauseOption(id);}
+  }
+});
 let pressed=0, effects=[];
 let hud={combo:0,points:0,miss:0,far:0};
 const change=(t)=>{status.textContent=phase==='settings'?'':t;el('settings-status').textContent=phase==='settings'?t:'';};
@@ -139,10 +172,18 @@ document.addEventListener('keydown',e=>{
   else if(phase==='paused'&&!e.repeat){if(pausedInfo?.resuming)cancelResume();else resumePlay();}
   else if(phase==='starting')leavePlay();
 });
-pauseButton.addEventListener('click',pausePlay);
-pauseResume.addEventListener('click',resumePlay);
-pauseRetry.addEventListener('click',retryPlay);
-pauseExit.addEventListener('click',()=>{if(phase==='paused')leavePlay();});
+document.addEventListener('keydown',e=>{
+  if(e.defaultPrevented||phase!=='paused'||!pausedInfo||pausedInfo.resuming||e.ctrlKey||e.altKey||e.metaKey)return;
+  if(e.code==='ArrowUp'||e.code==='KeyW'){
+    e.preventDefault();pauseFocus=(pauseFocus+PAUSE_OPTIONS.length-1)%PAUSE_OPTIONS.length;
+    updatePauseStatus();draw(pausedInfo.t);
+  } else if(e.code==='ArrowDown'||e.code==='KeyS'){
+    e.preventDefault();pauseFocus=(pauseFocus+1)%PAUSE_OPTIONS.length;
+    updatePauseStatus();draw(pausedInfo.t);
+  } else if((e.code==='Enter'||e.code==='NumpadEnter'||e.code==='Space')&&!e.repeat){
+    e.preventDefault();activatePauseOption(PAUSE_OPTIONS[pauseFocus].id);
+  }
+});
 const projectLimit=20*1024*1024;
 function clearPickerLoading(){
  pendingPickerLaunch=null;
@@ -151,8 +192,8 @@ function clearPickerLoading(){
  document.body.removeAttribute?.('data-picker-exit');
  pickList.removeAttribute?.('aria-busy');
 }
-function clearHud(){effects=[];playbackJudgments.length=0;progressPointer=null;backColor=null;stop.style.color='';hud={combo:0,points:0,miss:0,far:0};justTracker.reset();lastTimingError=null;el('combo').textContent='';el('play-score').textContent='';el('play-just-percent').textContent='';el('play-timing-error').textContent='';}
-function stops(msg){++startGeneration;cancelAnimationFrame(animation);++pauseGeneration;pausedInfo=null;pauseMenu.hidden=true;currentPlay=null;noteCues?.stop();resultSummary=null;recordingPlay=null;playEntryEpoch=null;stop.style.opacity='';setPhase('idle');el('results').hidden=true;try{activeSource?.stop()}catch{}activeSource=null;activeBuffer=null;clearInput();camera?.reset();colors?.reset();clearHud();draw(0);if(msg)change(msg);}
+function clearHud(){effects=[];playbackJudgments.length=0;progressPointer=null;backColor=null;stop.style.color='';hud={combo:0,points:0,miss:0,far:0};justTracker.reset();lastTimingError=null;timingTicks=[];el('combo').textContent='';el('play-score').textContent='';el('play-just-percent').textContent='';el('play-timing-error').textContent='';}
+function stops(msg){++startGeneration;cancelAnimationFrame(animation);++pauseGeneration;pausedInfo=null;pauseFocus=0;pauseButtonHover=false;currentPlay=null;noteCues?.stop();resultSummary=null;recordingPlay=null;playEntryEpoch=null;stop.style.opacity='';canvas.style.cursor='';pauseStatus.textContent='';setPhase('idle');el('results').hidden=true;try{activeSource?.stop()}catch{}activeSource=null;activeBuffer=null;clearInput();camera?.reset();colors?.reset();clearHud();draw(0);if(msg)change(msg);}
 function leavePlay(){
   if(phase!=='playing'&&phase!=='starting'&&phase!=='paused')return;
   const launch=pendingPickerLaunch;
@@ -170,6 +211,24 @@ function contextTimeNow(){
       ? Math.min(audio.currentTime,ts.contextTime+(performance.now()-ts.performanceTime)/1000)
       : audio.currentTime;
 }
+function updatePauseStatus(){
+  if(phase==='paused'&&pausedInfo){
+    if(pausedInfo.resuming){
+      const remainingMs=pausedInfo.resumeAt?Math.max(0,(pausedInfo.resumeAt-audio.currentTime)*1000):pausedInfo.resumeMs;
+      const state=countInState(remainingMs,pausedInfo.resumeMs,pausedInfo.resumeBeats);
+      pauseStatus.textContent=`再開準備中 残り${state.remainingBeats}拍`;
+    }else{
+      const option=PAUSE_OPTIONS[pauseFocus]??PAUSE_OPTIONS[0];
+      pauseStatus.textContent=`一時停止中: ${option.aria}`;
+    }
+  }else pauseStatus.textContent='';
+}
+function activatePauseOption(id){
+  if(phase!=='paused'||!pausedInfo||pausedInfo.resuming)return;
+  if(id==='resume')resumePlay();
+  else if(id==='retry')retryPlay();
+  else if(id==='exit')leavePlay();
+}
 function pausePlay(){
   if(phase!=='playing')return;
   const t=playbackTimeMs(contextTimeNow(),musicStart,inputOffset);
@@ -179,13 +238,12 @@ function pausePlay(){
   try{activeSource?.stop()}catch{}
   activeSource=null;
   clearInput();
-  playEntryEpoch=null;stop.style.opacity='';
-  pausedInfo={t,resuming:false,generation:pauseGeneration,resumeAt:0};
+  playEntryEpoch=null;stop.style.opacity='';pauseButtonHover=false;canvas.style.cursor='';
+  pausedInfo={t,resuming:false,generation:pauseGeneration,resumeAt:0,resumeMs:0,resumeBeats:LEAD_IN_BEATS,beat:0,bpm:chart.bpm};
+  pauseFocus=0;
   setPhase('paused');
-  pauseChart.textContent=chart?`${chart.title} / ${chart.difficulty}`:'';
-  pauseMenu.hidden=false;
   draw(t);
-  pauseResume.focus({preventScroll:true});
+  updatePauseStatus();
 }
 function cancelResume(){
   if(phase!=='paused'||!pausedInfo?.resuming)return;
@@ -193,10 +251,10 @@ function cancelResume(){
   try{activeSource?.stop()}catch{}
   activeSource=null;
   noteCues?.stop();
-  pausedInfo.resuming=false;pausedInfo.resumeAt=0;
-  pauseMenu.hidden=false;
+  pausedInfo.resuming=false;pausedInfo.resumeAt=0;pausedInfo.resumeMs=0;
+  pauseFocus=0;canvas.style.cursor='';
   draw(pausedInfo.t);
-  pauseResume.focus({preventScroll:true});
+  updatePauseStatus();
 }
 function finishResume(info){
   if(phase!=='paused'||pausedInfo!==info||!info.resuming)return;
@@ -209,21 +267,25 @@ function finishResume(info){
     });
   }
   setPhase('playing');
+  updatePauseStatus();
   frame();
 }
 function resumePlay(){
   if(phase!=='paused'||!pausedInfo||pausedInfo.resuming)return;
   const info=pausedInfo;
-  info.resuming=true;
-  pauseMenu.hidden=true;
-  for(const button of [pauseResume,pauseRetry,pauseExit])
-    if(document.activeElement===button)document.activeElement.blur?.();
+  info.resuming=true;canvas.style.cursor='';
+  // Four-beat count-in at the paused position's BPM (bounded, tempo-aware).
+  const pausedBeat=wasm?.chart_beat?wasm.chart_beat(info.t+inputOffset):0;
+  const beat=Number.isFinite(pausedBeat)?pausedBeat:0;
+  const bpm=bpmAtBeat(chart.bpm,chart.tempo,beat);
+  info.beat=beat;info.bpm=bpm;info.resumeMs=resumeLeadInMs(bpm,chart.tempo,beat);
+  info.resumeBeats=LEAD_IN_BEATS;info.resumeAt=0;
   const begin=()=>{
     if(phase!=='paused'||pausedInfo!==info||!info.resuming)return;
-    // Short silent re-entry: the chart clock stays frozen at info.t while the
-    // new audio source is scheduled PAUSE_REENTRY_SECONDS later from the same
-    // audio position, so nothing is skipped, replayed twice or judged early.
-    const resumeAt=audio.currentTime+PAUSE_REENTRY_SECONDS;
+    // Count-in: the chart clock stays frozen at info.t while the new audio
+    // source is scheduled one four-beat span later from the same audio
+    // position, so nothing is skipped, replayed twice or judged early.
+    const resumeAt=audio.currentTime+info.resumeMs/1000;
     const pos=(info.t+inputOffset)/1000;
     musicStart=resumeAt-pos;
     if(activeBuffer){
@@ -233,11 +295,13 @@ function resumePlay(){
       else{source.start(musicStart);activeSource=source;}
     }
     info.resumeAt=resumeAt;
+    updatePauseStatus();
     if(typeof requestAnimationFrame==='function')animation=requestAnimationFrame(waitResume);
     else finishResume(info);
   };
   const waitResume=()=>{
     if(phase!=='paused'||pausedInfo!==info||!info.resuming)return;
+    updatePauseStatus();
     draw(info.t);
     if(audio.currentTime>=info.resumeAt){finishResume(info);return;}
     animation=requestAnimationFrame(waitResume);
@@ -248,7 +312,6 @@ function resumePlay(){
 function retryPlay(){
   if(phase!=='paused')return;
   const previous=currentPlay;
-  pauseMenu.hidden=true;
   stops();
   if(previous?.entry&&previous?.song){
     const launch={song:previous.song,entry:previous.entry,origin:'player',retry:true,
@@ -411,9 +474,19 @@ function draw(t, palette = (phase==='playing'||phase==='ended') && colors ? colo
     if(stretch){ctx.save();ctx.scale(sx,sy);}
     drawPlayHud(ctx,projection,hudWidth,hudHeight,chart,hud,effects,t,uiColor,chart===practice ? undefined : {labels,mask:shownMask},screenMode,justDisplayEnabled?{justPercent:justTracker.percent()}:undefined);
     if(chart!==practice)drawPlaybackProgress(ctx,hudWidth,hudHeight,t-chart.offset,chartEndMs,uiColor,progressPointer,playbackJudgments,screenMode);
-    drawTimingErrorBar(ctx,hudWidth,hudHeight,uiColor,lastTimingError);
+    if(timingBarEnabled)drawTimingErrorBar(ctx,hudWidth,hudHeight,uiColor,lastTimingError,{ticks:timingTicks,nowMs:t});
     if(stretch)ctx.restore();
     modLayer?.draw(t,ctx,w,h,screenProjection);
+    if(phase==='playing'){
+      const ratio=canvas.clientWidth>0?canvas.width/canvas.clientWidth:1;
+      drawPauseButton(ctx,w,h,{mode:screenMode,color:uiColor,hovered:pauseButtonHover,pixelRatio:ratio});
+    }
+    if(phase==='paused'&&pausedInfo){
+      if(pausedInfo.resuming){
+        const remainingMs=pausedInfo.resumeAt?Math.max(0,(pausedInfo.resumeAt-audio.currentTime)*1000):pausedInfo.resumeMs;
+        drawResumeCountIn(ctx,w,h,{mode:screenMode,remainingMs,totalMs:pausedInfo.resumeMs,beats:pausedInfo.resumeBeats});
+      }else drawPauseStage(ctx,w,h,{mode:screenMode,chart,focus:pauseFocus});
+    }
     if(playEntryEpoch!==null){
       // Original PLAYER.drawUI() draws one white veil over its first 375ms.
       // The same AudioContext epoch starts the chart preroll: no second phase
@@ -590,8 +663,10 @@ function frame(){
   if(effects.length)effects=effects.filter(e=>e.at+judgmentLife(e.kind)>=t).slice(-80);
   for(let i=0;i<count;i++){
     const kind=wasm.judgment_kind(i), errorMs=wasm.judgment_error_ms(i);
+    const source=wasm.judgment_source?.(i)??1;
     justTracker.add(kind,errorMs);
-    if((kind===1||kind===2||kind===3)&&Number.isFinite(errorMs))lastTimingError={kind,ms:errorMs};
+    if(source===1&&(kind===1||kind===2||kind===3)&&Number.isFinite(errorMs))lastTimingError={kind,ms:errorMs};
+    addTimingTick(timingTicks,{kind,errorMs,at:t,source});
   }
   draw(t,palette);
   // The original draws the bar before loading the current frame's judgment log.
@@ -674,11 +749,11 @@ async function startPlay(launch){
    if(ticket!==startGeneration||pendingPickerLaunch!==launch)return;
    el('song-picker').hidden=true;clearPickerLoading();
    wasm.reset();camera.reset();colors?.reset();pressed=0;inputOffset=Math.max(-500,Math.min(500,Number(el('offset').value)||0));
-   pausedInfo=null;++pauseGeneration;pauseMenu.hidden=true;
+   pausedInfo=null;++pauseGeneration;pauseFocus=0;pauseButtonHover=false;canvas.style.cursor='';pauseStatus.textContent='';
    currentPlay={song:launch.song??null,entry:launch.entry??null,recordKey:launch.recordKey??null};
    menuPreview.stop({keepBuffer:true});
    const epoch=audio.currentTime;
-   musicStart=musicStartTime(epoch,chart.offset,chart!==practice,{bpm:chart.bpm,tempo:chart.tempo});
+   musicStart=musicStartTime(epoch,chart.offset,chart!==practice);
    activeBuffer=buffer??null;
    if(buffer){activeSource=audio.createBufferSource();activeSource.buffer=buffer;activeSource.connect(musicOutput());activeSource.start(musicStart);}
    if(noteCues&&effectsBus){
@@ -1363,15 +1438,26 @@ const settingsAreas=[['settings-screen','settings-view-panel'],['settings-touch'
 const tapModes=['fixed','equal','dynamic'];
 function renderDisplayOptions(){
  const toggle=el('option-just-percent');
- if(!toggle)return;
- toggle.textContent='Just% 表示：'+(justDisplayEnabled?'オン':'オフ');
- toggle.setAttribute?.('aria-pressed',String(justDisplayEnabled));
+ if(toggle){
+  toggle.textContent='Just% 表示：'+(justDisplayEnabled?'オン':'オフ');
+  toggle.setAttribute?.('aria-pressed',String(justDisplayEnabled));
+ }
+ const barToggle=el('option-timing-bar');
+ if(barToggle){
+  barToggle.textContent='タイミングバー：'+(timingBarEnabled?'オン':'オフ');
+  barToggle.setAttribute?.('aria-pressed',String(timingBarEnabled));
+ }
 }
-el('option-just-percent').addEventListener('click',()=>{
+el('option-just-percent')?.addEventListener('click',()=>{
  justDisplayEnabled=!justDisplayEnabled;
  try{writeJustDisplayPreference(globalThis.localStorage,justDisplayEnabled);}catch{}
  renderDisplayOptions();
  refreshRecordLabels();
+});
+el('option-timing-bar')?.addEventListener('click',()=>{
+ timingBarEnabled=!timingBarEnabled;
+ try{writeTimingBarPreference(globalThis.localStorage,timingBarEnabled);}catch{}
+ renderDisplayOptions();
 });
 renderDisplayOptions();
 function renderTouchOptions(){

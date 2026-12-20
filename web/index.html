@@ -33,18 +33,7 @@
  <div hidden><span id="title"></span><span id="meta"></span></div>
  <section id="game-field" class="field" aria-label="プレイフィールド" aria-describedby="play-title">
    <canvas id="canvas" width="800" height="465"></canvas>
-   <div class="hud"><button id="stop" aria-label="プレイを終了して戻る"><svg aria-hidden="true" viewBox="0 0 32 32" preserveAspectRatio="none"><path d="M1 13 14 1v8h17v22H6v-8h7v5h4v-8h5v-3h-8v8z"/></svg></button><button id="pause" aria-label="一時停止"><svg aria-hidden="true" viewBox="0 0 32 32" preserveAspectRatio="none"><path d="M8 4h6v24H8zM18 4h6v24h-6z"/></svg></button><div class="sr-only"><span id="play-title"></span><span id="combo"></span><span id="play-score"></span><span id="play-just-percent"></span><span id="play-timing-error"></span></div></div>
-   <div id="pause-menu" class="pause-menu" role="dialog" aria-modal="true" aria-labelledby="pause-title" hidden>
-    <div class="pause-panel">
-     <h2 id="pause-title">PAUSED</h2>
-     <p id="pause-chart"></p>
-     <div class="pause-actions">
-      <button id="pause-resume" type="button">再開</button>
-      <button id="pause-retry" type="button">リトライ</button>
-      <button id="pause-exit" type="button">終了</button>
-     </div>
-    </div>
-   </div>
+   <div class="hud"><button id="stop" aria-label="プレイを終了して戻る"><svg aria-hidden="true" viewBox="0 0 32 32" preserveAspectRatio="none"><path d="M1 13 14 1v8h17v22H6v-8h7v5h4v-8h5v-3h-8v8z"/></svg></button><div class="sr-only"><span id="play-title"></span><span id="combo"></span><span id="play-score"></span><span id="play-just-percent"></span><span id="play-timing-error"></span><span id="pause-status" role="status" aria-live="polite"></span></div></div>
  </section>
  <section id="song-picker" class="song-picker" hidden aria-labelledby="pick-title">
   <canvas id="picker-canvas" aria-hidden="true"></canvas>
@@ -180,6 +169,7 @@
     </section>
     <section id="settings-display-panel" class="settings-panel options" aria-labelledby="settings-display" hidden>
      <button id="option-just-percent" type="button" aria-label="Just% 表示" aria-pressed="false" aria-description="プレイ中のJust%とリザルトのJust%を表示します">Just% 表示：オフ</button>
+     <button id="option-timing-bar" type="button" aria-label="タイミングバー 表示" aria-pressed="false" aria-description="プレイ中にタイミング誤差バーを表示します">タイミングバー：オフ</button>
     </section>
     <section id="settings-files-panel" class="settings-panel options" aria-labelledby="settings-files" hidden>
      <p id="music-context"></p>

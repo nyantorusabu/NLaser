@@ -1,4 +1,5 @@
 import {drawStageText,setStageTextMode} from './glyph-stage.mjs';
+import {drawOriginalArt} from './original-art.mjs';
 import {formatJustPercent,JUST_PERCENT_MISS_MS} from './just-percent.mjs';
 // Re:LASER's Scratch stage uses a 480x360 logical viewport and a 400 focal
 // length. World units are independent of the browser's device pixel ratio.
@@ -230,62 +231,66 @@ export function projectMissFeedback(projection,e,t) {
   return p && {x:p.x,y:p.y,size:p.size,alpha:p.alpha};
 }
 
-const missGrid=16;
-const missGlyphRuns=(()=>{
-  const out=[];
-  // Two tapered strokes meet at the center of the drawn X.
-  const slash=(row,col)=>{
-    const t=(row+.5)/missGrid;
-    const center=1+(missGrid-2)*t;
-    const thickness=.7+2.9*Math.sin(Math.PI*t);
-    return Math.abs(col+.5-center)<=thickness;
-  };
-  for(let row=0;row<missGrid;row++){
-    let from=-1;
-    for(let col=0;col<=missGrid;col++){
-      const filled=col<missGrid&&(slash(row,col)||slash(row,missGrid-1-col));
-      if(filled && from===-1)from=col;
-      if(!filled && from!==-1){out.push([row,from,col]);from=-1;}
-    }
-  }
-  return out;
-})();
-
-// Authored 3x5 bitmap lettering, independent of browser fonts and Scratch
-// costumes. The original's position, tracking and opacity are separate.
-const feedbackLetters={
-  A:[2,5,7,5,5], E:[7,4,6,4,7], J:[3,1,1,5,7], L:[4,4,4,4,7],
-  R:[6,5,6,5,5], S:[7,4,7,1,7], T:[7,2,2,2,2], U:[5,5,5,5,7], Y:[5,5,2,2,2]
-};
-const feedbackGlyphRuns=['JUST','EARLY','LATE'].map(word=> {
+// Original Re:LASER judgement feedback (PLAYER.hanteiText.add / addeffect.far):
+// - JUST / EARLY / LATE pass the lowercase strings "just", "early", "late"
+//   to easyRenderer.text and draw them with the game's authored glyph costumes
+//   (the same pixel font as the HUD: lowercase and uppercase costumes share
+//   the same bitmap). Glyph cells are 6/16 of the MISS costume height and the
+//   authored tracking advances one cell by 4/3.
+// - MISS passes ":miss:" which selects the original `miss` costume (tapered
+//   16x16 X, asset 7b10185740b0d1bf16a64d5ed7ddb554.png), tinted and faded
+//   like the other feedback. It is not a procedural cross.
+export const MISS_COSTUME_ROWS = [
+  '  #          #  ',
+  ' ###        ### ',
+  '#####      #####',
+  ' #####    ##### ',
+  '  #####  #####  ',
+  '   ##########   ',
+  '    ########    ',
+  '     ######     ',
+  '     ######     ',
+  '    ########    ',
+  '   ##########   ',
+  '  #####  #####  ',
+  ' #####    ##### ',
+  '#####      #####',
+  ' ###        ### ',
+  '  #          #  ',
+];
+export const MISS_GLYPH_RUNS = (() => {
   const runs=[];
-  for(let i=0;i<word.length;i++) {
-    for(const [row,mask] of feedbackLetters[word[i]].entries()) {
-      for(let from=0;from<3;) {
-        if(!(mask&(4>>from))){from++;continue;}
-        let to=from+1;
-        while(to<3&&(mask&(4>>to)))to++;
-        runs.push([row,(i-(word.length-1)/2)*4+from-1.5,to-from]);
-        from=to;
-      }
+  MISS_COSTUME_ROWS.forEach((row,index)=>{
+    for(let from=0;from<row.length;){
+      if(row[from]!=='#'){from++;continue;}
+      let to=from+1;while(to<row.length&&row[to]==='#')to++;
+      runs.push([index,from,to-from]);from=to;
     }
-  }
+  });
   return runs;
-});
-const missRuns=missGlyphRuns.map(([row,from,to])=>[row-missGrid/2,from-missGrid/2,to-from]);
-function drawFeedbackGlyph(ctx,p,kind,color) {
+})();
+export const FEEDBACK_TEXTS = ['', 'just', 'early', 'late'];
+function drawMissCostumeMask(ctx,p,color) {
+  const cell=p.size/16, left=p.x-p.size/2, top=p.y-p.size/2;
+  ctx.save();
   ctx.fillStyle=color;ctx.globalAlpha=p.alpha;
-  const miss=kind===4;
-  const step=miss?p.size/missGrid:p.advance/4;
-  const rowStep=miss?step:p.advance/7;
-  const top=p.y-(miss?0:rowStep*2.5);
   ctx.beginPath();
-  for(const [row,from,length] of (miss?missRuns:feedbackGlyphRuns[kind-1])) {
-    const y0=Math.round(top+row*rowStep), y1=Math.round(top+(row+1)*rowStep);
-    const x0=Math.round(p.x+from*step), x1=Math.round(p.x+(from+length)*step);
-    ctx.rect(x0,y0,x1-x0,y1-y0);
-  }
+  for(const [row,from,length] of MISS_GLYPH_RUNS)ctx.rect(left+from*cell,top+row*cell,length*cell,cell);
   ctx.fill();
+  ctx.restore();
+}
+export function drawFeedbackGlyph(ctx,p,kind,color) {
+  if(kind===4){
+    // Original miss.png is 16x16; drawOriginalArt scales by size/200.
+    if(!drawOriginalArt(ctx,'miss',p.x,p.y,p.size*12.5,{color,alpha:p.alpha}))drawMissCostumeMask(ctx,p,color);
+    return;
+  }
+  const word=FEEDBACK_TEXTS[kind];
+  if(!word)return;
+  ctx.save();
+  ctx.globalAlpha=p.alpha;
+  drawStageText(ctx,word,p.x,p.y,p.advance,Infinity,'center',color);
+  ctx.restore();
 }
 
 // The original flashes the lane keys during the final second of the lead-in.
@@ -296,7 +301,10 @@ export function showLeadInKeys(chartMs) {
 export function drawPlayHud(ctx, projection, w, h, chart, hud, effects, t, color, input, mode, status) {
   const scale=Math.min(w/480,h/360);
   setStageTextMode(ctx,mode);
-  const right=mode==='native'?w-10*scale:w/2+230*scale;
+  // Reserve the right 46-unit HUD gutter for the in-Canvas Pause button so
+  // the title, difficulty and optional Just% column never sit under it.
+  const right=(mode==='native'?w-10*scale:w/2+230*scale)-46*scale;
+  const limit=339*scale;
   const top=mode==='native'?0:h/2-180*scale;
   const text=(value,x,y,size,alpha=.3,limit,stretch=1)=>{
     if(typeof ctx.drawImage==='function'&&typeof ctx.translate==='function'){
@@ -314,9 +322,9 @@ export function drawPlayHud(ctx, projection, w, h, chart, hud, effects, t, color
     if(stretch!==1)ctx.restore();
   };
   ctx.fillStyle=color;ctx.textBaseline='middle';ctx.textAlign='right';
-  text(chart.title,right,top+15*scale,15*scale,.3,385*scale,1.55);
-  text(chart.difficulty,right,top+30*scale,14*scale,.3,385*scale,1.55);
-  if(status)text('Just% '+formatJustPercent(status.justPercent),right,top+45*scale,11*scale,.3,385*scale,1.55);
+  text(chart.title,right,top+15*scale,15*scale,.3,limit,1.55);
+  text(chart.difficulty,right,top+30*scale,14*scale,.3,limit,1.55);
+  if(status)text('Just% '+formatJustPercent(status.justPercent),right,top+45*scale,11*scale,.3,limit,1.55);
   ctx.textAlign='center';
   const combo=projection.point([0,60,0]), score=projection.point([0,37,0]);
   if(combo)text(String(hud.combo),combo[0],combo[1],19*combo[2],.3,undefined,1.45);
@@ -449,29 +457,97 @@ export function timingBarLayout(w, h) {
   const cx = w / 2, y = h - 24 * scale;
   return { scale, left: cx - width / 2, width, cx, y, height: 5 * scale };
 }
-export function drawTimingErrorBar(ctx, w, h, uiColor, mark) {
+// Timing bar display (off by default; enabled from Settings -> 表示).
+// Colours: JUST green, EARLY/LATE yellow, MISS red. Recent inputs leave a
+// fading vertical tick; Long completion/target events are not recorded.
+export const TIMING_JUST_MS = 66;
+export const TIMING_FAR_MS = 100;
+export const TIMING_TICK_LIFETIME_MS = 2000;
+export const TIMING_BAR_PREF_KEY = 'rustlaser-timing-bar-display';
+export const TIMING_COLORS = {just: '#4ade80', far: '#facc15', miss: '#ff5566'};
+export function readTimingBarPreference(storage) {
+  try { return storage?.getItem(TIMING_BAR_PREF_KEY) === '1'; } catch { return false; }
+}
+export function writeTimingBarPreference(storage, enabled) {
+  try { storage?.setItem(TIMING_BAR_PREF_KEY, enabled ? '1' : '0'); } catch {}
+}
+export function timingZoneBands(missMs = TIMING_BAR_MISS_MS) {
+  const at = ms => timingErrorFraction(ms, missMs);
+  const edges = [0, at(-TIMING_FAR_MS), at(-TIMING_JUST_MS), at(TIMING_JUST_MS), at(TIMING_FAR_MS), 1];
+  const colors = [TIMING_COLORS.miss, TIMING_COLORS.far, TIMING_COLORS.just, TIMING_COLORS.far, TIMING_COLORS.miss];
+  return colors.map((color, i) => ({color, from: edges[i], to: edges[i + 1]}));
+}
+export function timingTickColor(kind) {
+  return kind === 1 ? TIMING_COLORS.just : kind === 4 ? TIMING_COLORS.miss : TIMING_COLORS.far;
+}
+export function timingTickFraction(kind, errorMs) {
+  if (kind === 4) return Number.isFinite(errorMs) ? timingErrorFraction(errorMs) ?? 1 : 1;
+  return timingErrorFraction(errorMs);
+}
+// WASM judgment sources: 1 manual press (tap/link head), 2 held link
+// completion, 3 link break/target miss, 4 timeout/far miss of a non-target
+// note. Empty presses create no judgment event at all.
+export function timingBarRecordsJudgment(source) {
+  return source === 1 || source === 4;
+}
+export function addTimingTick(ticks, {kind, errorMs, at, source}) {
+  if (!Array.isArray(ticks) || !timingBarRecordsJudgment(source)) return false;
+  if (kind !== 1 && kind !== 2 && kind !== 3 && kind !== 4) return false;
+  const fraction = timingTickFraction(kind, errorMs);
+  if (fraction === null) return false;
+  const time = Number.isFinite(at) ? at : 0;
+  ticks.push({kind, ms: Number.isFinite(errorMs) ? errorMs : null, fraction, at: time});
+  while (ticks.length && time - ticks[0].at >= TIMING_TICK_LIFETIME_MS) ticks.shift();
+  if (ticks.length > 64) ticks.splice(0, ticks.length - 64);
+  return true;
+}
+export function drawTimingErrorBar(ctx, w, h, uiColor, mark, {ticks = [], nowMs = null} = {}) {
   const { scale, left, width, cx, y, height } = timingBarLayout(w, h);
   if (!(width > 0) || !(scale > 0)) return;
   ctx.save();
+  // Track and authored judgment-window zones: red MISS edges, yellow
+  // EARLY/LATE, green JUST centre.
   ctx.globalAlpha = .25; ctx.fillStyle = uiColor;
   ctx.fillRect(left, y - height / 2, width, height);
+  ctx.globalAlpha = .5;
+  for (const zone of timingZoneBands()) {
+    ctx.fillStyle = zone.color;
+    ctx.fillRect(left + zone.from * width, y - height / 2, (zone.to - zone.from) * width, height);
+  }
   ctx.globalAlpha = .55; ctx.fillStyle = uiColor;
   ctx.fillRect(cx - .75 * scale, y - 4 * scale, 1.5 * scale, 8 * scale);
   ctx.fillRect(left, y - 3 * scale, 1.5 * scale, 6 * scale);
   ctx.fillRect(left + width - 1.5 * scale, y - 3 * scale, 1.5 * scale, 6 * scale);
-  ctx.font = `900 ${5.5 * scale}px ui-monospace,monospace`;
-  ctx.textBaseline = 'middle'; ctx.fillStyle = uiColor; ctx.globalAlpha = .45;
-  ctx.textAlign = 'left'; ctx.fillText('EARLY', left, y + 10 * scale);
-  ctx.textAlign = 'right'; ctx.fillText('LATE', left + width, y + 10 * scale);
-  const fraction = mark ? timingErrorFraction(mark.ms) : null;
-  if (fraction !== null) {
+  // Game pixel-glyph labels instead of the browser monospace font.
+  ctx.fillStyle = uiColor; ctx.globalAlpha = .45;
+  drawStageText(ctx, 'EARLY', left, y + 10 * scale, 5.5 * scale, 40 * scale, 'left', uiColor);
+  drawStageText(ctx, 'LATE', left + width, y + 10 * scale, 5.5 * scale, 40 * scale, 'right', uiColor);
+  const source = ticks?.length ? ticks
+    : mark ? [{kind: mark.kind, ms: mark.ms, fraction: timingTickFraction(mark.kind, mark.ms), at: nowMs ?? 0}]
+    : [];
+  const now = nowMs ?? (source.length ? Math.max(...source.map(t => t.at)) : 0);
+  let newest = null;
+  for (const tick of source) {
+    const age = now - tick.at;
+    if (!(age >= 0) || age >= TIMING_TICK_LIFETIME_MS) continue;
+    const alpha = Math.max(0, 1 - age / TIMING_TICK_LIFETIME_MS);
+    const fraction = tick.fraction ?? timingTickFraction(tick.kind, tick.ms);
+    if (fraction === null) continue;
     const x = left + fraction * width;
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = mark.kind === 3 ? '#ffcc55' : mark.kind === 2 ? '#55ccff' : uiColor;
-    ctx.beginPath(); ctx.arc(x, y, 4.5 * scale, 0, 2 * Math.PI); ctx.fill();
-    ctx.fillStyle = uiColor; ctx.globalAlpha = .7;
-    ctx.textAlign = fraction < .25 ? 'left' : fraction > .75 ? 'right' : 'center';
-    ctx.fillText(formatTimingErrorMs(mark.ms), x, y - 10 * scale);
+    const color = timingTickColor(tick.kind);
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = color; ctx.lineWidth = 2.5 * scale; ctx.lineCap = 'butt';
+    ctx.beginPath(); ctx.moveTo(x, y - 9 * scale); ctx.lineTo(x, y + 9 * scale); ctx.stroke();
+    newest = {...tick, fraction, x, color, alpha};
+  }
+  if (newest) {
+    ctx.globalAlpha = newest.alpha;
+    ctx.fillStyle = newest.color;
+    ctx.beginPath(); ctx.arc(newest.x, y, 4.5 * scale, 0, 2 * Math.PI); ctx.fill();
+    ctx.globalAlpha = .75 * newest.alpha;
+    const align = newest.fraction < .25 ? 'left' : newest.fraction > .75 ? 'right' : 'center';
+    const label = newest.kind === 4 ? 'MISS' : formatTimingErrorMs(newest.ms);
+    drawStageText(ctx, label, newest.x, y - 10 * scale, 5.5 * scale, 60 * scale, align, uiColor);
   }
   ctx.restore();
 }

@@ -110,7 +110,7 @@ test('packed browser keeps a released laser visible during grace, then removes i
       window.playLaserFrames=frames=>{
         for(const [ms] of frames){
           strokes.length=0;
-          time=(4*60000/165+ms)/1000;
+          time=(4000+ms)/1000;
           const queue=[...callbacks.values()];
           callbacks.clear();
           queue.forEach(fn=>fn(time*1000));

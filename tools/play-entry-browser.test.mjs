@@ -105,7 +105,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' starts the Full game
   await page.waitForFunction(()=>entryProbe.decode.length===2);
   await page.evaluate(()=>entryProbe.decode[1]());await wait('playing');
   assert.equal(await page.locator('#play-title').textContent(),'シャイニングスター / easy');
-  assert.deepEqual(await page.evaluate(()=>entryProbe.started),[4*60000/158/1000-.16]);
+  assert.deepEqual(await page.evaluate(()=>entryProbe.started),[4-.16]);
   assert.deepEqual(await page.evaluate(()=>entryProbe.fade),[1,1]);
   assert.equal(await page.locator('#canvas').isVisible(),true);
   const size=()=>page.locator('#canvas').evaluate(el=>[el.clientWidth,el.clientHeight,window.innerWidth,window.innerHeight]);
@@ -115,12 +115,12 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' starts the Full game
   assert.deepEqual(await size(),[740,320,740,320]);
   assert.deepEqual(await page.evaluate(()=>entryProbe.advance(.375)),{fade:[1],scheduledLoops:1});
   assert.deepEqual(await page.evaluate(()=>entryProbe.advance(1)),{fade:[1],scheduledLoops:1});
-  assert.deepEqual(await page.evaluate(()=>entryProbe.started),[4*60000/158/1000-.16]);
+  assert.deepEqual(await page.evaluate(()=>entryProbe.started),[4-.16]);
 
   await page.getByRole('button',{name:'プレイを終了して戻る'}).tap();await wait('difficulty');
   await hard.evaluate(el=>{el.click();el.click();});await wait('playing');
   assert.equal(await page.locator('#play-title').textContent(),'シャイニングスター / hard');
   assert.equal(scoreRequests.length,2);
-  assert.deepEqual(await page.evaluate(()=>entryProbe.started),[4*60000/158/1000-.16,1+(4*60000/158/1000-.16)]);
+  assert.deepEqual(await page.evaluate(()=>entryProbe.started),[4-.16,1+(4-.16)]);
   assert.equal(await page.evaluate(()=>entryProbe.stop),1);
 });
