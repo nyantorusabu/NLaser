@@ -91,9 +91,9 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' reserves exact hit s
    assert.equal(music.length,1,JSON.stringify(calls));
    const hit=calls.filter(x=>x.cue);
    assert.deepEqual(hit.map(x=>Math.round((x.when-music[0].when)*1000)),[50,550,1050,1550,2550].map(ms=>ms+sfxOffset));
-   assert.ok(hit.every(x=>x.when-x.now>2),JSON.stringify(hit));
+   assert.ok(hit.every(x=>x.when-x.now>1),JSON.stringify(hit));
    assert.ok(playingFrames>=1);
-   await page.keyboard.press('Escape');
+   await page.locator('#stop').click();
    await phase('difficulty');
    const after=await page.evaluate(()=>syncTrace.calls.filter(x=>x.cue).length);
    assert.ok(await page.evaluate(()=>syncTrace.stops.length>=5));

@@ -1,5 +1,8 @@
 import {beatmapFixture} from './sb3-audio-fixture.mjs';
 import {readFileSync} from 'node:fs';
+import {parseProject} from '../web/charts.mjs';
+import {fixtureOriginal} from './original-pack.mjs';
+import {wav} from './scratch-audio-fixture.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
@@ -32,8 +35,13 @@ test('reference PLAYER.drawLanes key hint threshold, position and ghost match th
 
 test('packed KILL THE NIGHT / Hard renders the lead-in and uses the original playback clock', {skip:!source||!deps},async t=>{
   const {default:packed}=await import('../dist/server/index.js');
+  const all=parseProject(JSON.parse(readFileSync(source,'utf8')));
+  const kill=all.charts.find(c=>c.title.toLowerCase()==='kill the night'&&c.difficulty.toLowerCase()==='hard');
+  const fixture={...all,charts:[kill],embeddedAudio:{[kill.songRow]:'1234567890abcdef1234567890abcdef.wav'}};
   const server=createServer(async(req,res)=>{
-    const r=await packed.fetch(new Request(new URL(req.url,'http://127.0.0.1')));
+    const url=new URL(req.url,'http://127.0.0.1'),hit=fixtureOriginal(fixture,url);
+    if(hit){res.setHeader('content-type',hit[1]);res.end(hit[0]);return;}
+    const r=await packed.fetch(new Request(url));
     res.writeHead(r.status,Object.fromEntries(r.headers));
     res.end(Buffer.from(await r.arrayBuffer()));
   }).listen(0,'127.0.0.1');
@@ -45,11 +53,22 @@ test('packed KILL THE NIGHT / Hard renders the lead-in and uses the original pla
   t.after(()=>browser.close());
   const page=await browser.newPage({reducedMotion:"reduce",viewport:{width:800,height:680}});
   await page.addInitScript(()=>{
+    localStorage.setItem('rustlaser-screen-mode','scratch');
     let time=0,id=0;
     const pending=new Map(), calls=[],labels=[];
-    Object.defineProperty(window,'AudioContext',{value:class{get currentTime(){return time}async resume(){}}});
-    window.requestAnimationFrame=fn=>{pending.set(++id,fn);return id;};
-    window.cancelAnimationFrame=k=>pending.delete(k);
+    Object.defineProperty(window,'AudioContext',{value:class{
+      get currentTime(){return time}
+      async resume(){}
+      async decodeAudioData(){return {duration:160};}
+      createGain(){return {gain:{value:1,setTargetAtTime(){},connect(){}},connect(){},disconnect(){}};}
+      createBufferSource(){return {connect(){},disconnect(){},addEventListener(){},removeEventListener(){},start(){},stop(){}};}
+    }});
+    const nativeRAF=requestAnimationFrame.bind(window),nativeCancel=cancelAnimationFrame.bind(window);
+    window.requestAnimationFrame=fn=>{
+      if(document.body?.dataset?.phase==='playing'){pending.set(++id,fn);return id;}
+      return nativeRAF(fn);
+    };
+    window.cancelAnimationFrame=k=>{if(pending.delete(k))return;nativeCancel(k);};
     const draw=CanvasRenderingContext2D.prototype.fillText;
     CanvasRenderingContext2D.prototype.fillText=function(value,x,y,...rest){
       if(this.canvas.id==='canvas'){
@@ -73,18 +92,27 @@ test('packed KILL THE NIGHT / Hard renders the lead-in and uses the original pla
       return drawImage.call(this,image,...r);
     };
     window.sampleLeadIn=ms=>{
-      time=(4000+ms)/1000;calls.length=0;labels.length=0;
+      time=(4*60000/165+ms)/1000;calls.length=0;labels.length=0;
       const queue=[...pending.values()];pending.clear();queue.forEach(fn=>fn(time*1000));
       const c=document.querySelector('#canvas');
       return {calls,labels,width:c.width,height:c.height,phase:document.body.dataset.phase};
     };
   });
+  await page.route('https://assets.scratch.mit.edu/**',r=>r.fulfill({
+    headers:{'Access-Control-Allow-Origin':'*'},contentType:'audio/wav',body:wav,
+  }).catch(()=>{}));
   await page.goto('http://127.0.0.1:'+server.address().port);
+  await page.waitForFunction(()=>!document.querySelector('#start').disabled,null,{timeout:20000,polling:25});
   await page.evaluate(async()=>{const m=await import('/original-glyphs.mjs');window.probeGlyphs=Object.fromEntries([... 'DFJK'].map(x=>[x,m.default[x]]));});
-  await page.locator('#project').setInputFiles(beatmapFixture('reference.sb3',readFileSync(source)));
+  const readyPhase=p=>page.waitForFunction(x=>document.body.dataset.phase===x&&document.querySelector('#song-picker')?.inert===false,p,{polling:25,timeout:12000});
+  await page.getByRole('button',{name:'PRESS START'}).click();await page.waitForFunction(()=>document.body.dataset.phase==='packs',null,{polling:25});
+  await readyPhase('packs');
+  await page.getByRole('button',{name:'Re:LASER',exact:true}).click();
+  await readyPhase('songs');
   await page.getByRole('button',{name:/^Kill the Night$/i}).click();
+  await readyPhase('difficulty');
   await page.getByRole('button',{name:/^Hard\b/i}).click();
-  await page.waitForFunction(()=>document.body.dataset.phase==='playing',{},{polling:25});
+  await page.waitForFunction(()=>document.body.dataset.phase==='playing',{},{polling:25,timeout:12000});
   const sample=async ms=>{
     const frame=await page.evaluate(ms=>window.sampleLeadIn(ms),ms);
     const projection=cameraProjection([0,130,-200,0,-15,0],frame.width,frame.height);

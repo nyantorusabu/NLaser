@@ -1,4 +1,5 @@
 import {drawStageText,setStageTextMode} from './glyph-stage.mjs';
+import {formatJustPercent,JUST_PERCENT_MISS_MS} from './just-percent.mjs';
 // Re:LASER's Scratch stage uses a 480x360 logical viewport and a 400 focal
 // length. World units are independent of the browser's device pixel ratio.
 const radians = degrees => (degrees % 360) * Math.PI / 180;
@@ -292,7 +293,7 @@ export function showLeadInKeys(chartMs) {
   return chartMs < -1000 || (chartMs < 0 && ((chartMs % 200) + 200) % 200 < 100);
 }
 
-export function drawPlayHud(ctx, projection, w, h, chart, hud, effects, t, color, input, mode) {
+export function drawPlayHud(ctx, projection, w, h, chart, hud, effects, t, color, input, mode, status) {
   const scale=Math.min(w/480,h/360);
   setStageTextMode(ctx,mode);
   const right=mode==='native'?w-10*scale:w/2+230*scale;
@@ -315,6 +316,7 @@ export function drawPlayHud(ctx, projection, w, h, chart, hud, effects, t, color
   ctx.fillStyle=color;ctx.textBaseline='middle';ctx.textAlign='right';
   text(chart.title,right,top+15*scale,15*scale,.3,385*scale,1.55);
   text(chart.difficulty,right,top+30*scale,14*scale,.3,385*scale,1.55);
+  if(status)text('Just% '+formatJustPercent(status.justPercent),right,top+45*scale,11*scale,.3,385*scale,1.55);
   ctx.textAlign='center';
   const combo=projection.point([0,60,0]), score=projection.point([0,37,0]);
   if(combo)text(String(hud.combo),combo[0],combo[1],19*combo[2],.3,undefined,1.45);
@@ -424,6 +426,54 @@ export function progressHover(clientX, clientY, rect, mode) {
   if(!(scale>0))return null;
   const x=(clientX-rect.left)/sx-left,y=(clientY-rect.top)/sy-top;
   return x>=0&&x<=width&&y>=0&&y<20*scale ? 480*x/width-240 : null;
+}
+
+// Timing Error Bar: the latest input's signed timing error, separate from the
+// playback progress bar and its judgment marks above. Early (negative) is on
+// the left, 0 ms at the centre, and late (positive) on the right; +/-MISS ms
+// spans the bar. Non-interactive: no seek or hover behaviour.
+export const TIMING_BAR_MISS_MS = JUST_PERCENT_MISS_MS;
+export function timingErrorFraction(errorMs, missMs = TIMING_BAR_MISS_MS) {
+  if (typeof errorMs !== 'number' || !Number.isFinite(errorMs) || !(missMs > 0)) return null;
+  return .5 + Math.max(-missMs, Math.min(missMs, errorMs)) / (2 * missMs);
+}
+export function formatTimingErrorMs(errorMs) {
+  if (typeof errorMs !== 'number' || !Number.isFinite(errorMs)) return '';
+  const rounded = Math.round(Math.abs(errorMs));
+  const value = rounded === 0 ? 0 : (errorMs < 0 ? -rounded : rounded);
+  return (value > 0 ? '+' : '') + value + 'ms';
+}
+export function timingBarLayout(w, h) {
+  const scale = Math.min(w / 480, h / 360);
+  const width = Math.min(220 * scale, Math.max(0, w - 24 * scale));
+  const cx = w / 2, y = h - 24 * scale;
+  return { scale, left: cx - width / 2, width, cx, y, height: 5 * scale };
+}
+export function drawTimingErrorBar(ctx, w, h, uiColor, mark) {
+  const { scale, left, width, cx, y, height } = timingBarLayout(w, h);
+  if (!(width > 0) || !(scale > 0)) return;
+  ctx.save();
+  ctx.globalAlpha = .25; ctx.fillStyle = uiColor;
+  ctx.fillRect(left, y - height / 2, width, height);
+  ctx.globalAlpha = .55; ctx.fillStyle = uiColor;
+  ctx.fillRect(cx - .75 * scale, y - 4 * scale, 1.5 * scale, 8 * scale);
+  ctx.fillRect(left, y - 3 * scale, 1.5 * scale, 6 * scale);
+  ctx.fillRect(left + width - 1.5 * scale, y - 3 * scale, 1.5 * scale, 6 * scale);
+  ctx.font = `900 ${5.5 * scale}px ui-monospace,monospace`;
+  ctx.textBaseline = 'middle'; ctx.fillStyle = uiColor; ctx.globalAlpha = .45;
+  ctx.textAlign = 'left'; ctx.fillText('EARLY', left, y + 10 * scale);
+  ctx.textAlign = 'right'; ctx.fillText('LATE', left + width, y + 10 * scale);
+  const fraction = mark ? timingErrorFraction(mark.ms) : null;
+  if (fraction !== null) {
+    const x = left + fraction * width;
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = mark.kind === 3 ? '#ffcc55' : mark.kind === 2 ? '#55ccff' : uiColor;
+    ctx.beginPath(); ctx.arc(x, y, 4.5 * scale, 0, 2 * Math.PI); ctx.fill();
+    ctx.fillStyle = uiColor; ctx.globalAlpha = .7;
+    ctx.textAlign = fraction < .25 ? 'left' : fraction > .75 ? 'right' : 'center';
+    ctx.fillText(formatTimingErrorMs(mark.ms), x, y - 10 * scale);
+  }
+  ctx.restore();
 }
 
 const judgmentMarkColors={2:'#55ccff',3:'#ffcc55',4:'#ff6666'};

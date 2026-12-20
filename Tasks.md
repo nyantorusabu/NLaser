@@ -15,11 +15,16 @@
 
 ## P0 — 最終明示要求（12/21 03:13〜03:17 JST）
 
-- [ ] 楽曲開始: Scratchの処理制約に由来する早送りは不要。普通に曲を流し始める。心の準備時間を確保（目安4 Beats、厳密仕様は要確認）。現在 web/playback-clock.mjs は4 **秒** の preroll であって4拍ではない。BPM・譜面offset・変速・音源開始・SFX・入力時計と整合させ、実時間を測定する。
-- [ ] 一時停止機能を追加/回収。音源、WASM時間、判定、入力、SFX、描画を同期して停止/復帰。再開の挙動とバックグラウンド/フォーカス喪失、リセット、終了/リトライ時の扱いを検証。終了していないプレイを記録に混ぜない。
-- [ ] タイミングバーを実装/回収。既存の曲進行バーと判定マーク（web/playfield.mjs）を新しいタイミング誤差バーと混同しない。早い/遅い/中心が分かり、実際の入力タイミングに一致することを確認する。表示位置・詳細デザインは未確定。
-- [ ] Just% を設定から表示可能にする。ユーザー定義: 0msを100、Missになるmsを0、全体の割合。リーダーボード用の超精密判定。判定ウィンドウの既存閾値を勝手に変えず、絶対誤差、境界、リンク、未入力/空打ち、集計分母、丸め/表示桁、同点の規則を仕様化・検証する。式の線形補間や集計対象の判断をユーザー決定済みとしない。
+- [x] 楽曲開始: Scratchの処理制約に由来する早送りは不要。普通に曲を流し始める。心の準備時間を確保（目安4 Beats、厳密仕様は要確認）。現在 web/playback-clock.mjs は4 **秒** の preroll であって4拍ではない。BPM・譜面offset・変速・音源開始・SFX・入力時計と整合させ、実時間を測定する。
+  - 2026-12-21: `web/playback-clock.mjs` を 4 Beats リードインへ変更（BPM/譜面offset/負beatのtempo変速を積分、安全下限1000ms・上限8000ms、不正BPMは120、録音は早送りせず `musicStart` から再生、offsetが準備時間を兼ねる場合は+200ms）。WASMに `beat_time(beat)` を追加し、全29原曲でJS積分とWASM `beat_time(0)-beat_time(-4)`、beat0到達、SFX cue時刻の一致を `tools/playback-clock.test.mjs` で検証。Chromiumのlead-in/初回フレーム/結果/記録/モバイル/スライド/ヒット同期テストを新リードイン時刻へ更新して通過。WPE WebKitは `RELASER_WEBKIT_PATH` 未設定でSKIP、実機の実時間聴感測定は未実施。詳細: `docs/p0-play-timing-pause-just.md`。
+- [x] 一時停止機能を追加/回収。音源、WASM時間、判定、入力、SFX、描画を同期して停止/復帰。再開の挙動とバックグラウンド/フォーカス喪失、リセット、終了/リトライ時の扱いを検証。終了していないプレイを記録に混ぜない。
+  - 2026-12-21: Esc / HUD一時停止ボタン / blur / visibilitychange で `paused` へ。音源・SFX cue停止、入力クリア、rAF停止、WASM時刻凍結、`#pause-menu`（Resume/Retry/Exit）。Resumeは0.75秒の無音再入後に同じ音源位置から継続（二重再開ガード、再入中のEsc/hiddenでキャンセル、未来cueのみ再予約）。Retryは同曲を新しいリードインで初期化、Exitはピッカーへ。未完了プレイは `recordingPlay` を破棄しローカル記録を変えない。`tools/pause-browser.test.mjs`（Chromium）で検証、WPEはSKIP。実機タッチ操作の目視確認は未実施。
+- [x] タイミングバーを実装/回収。既存の曲進行バーと判定マーク（web/playfield.mjs）を新しいタイミング誤差バーと混同しない。早い/遅い/中心が分かり、実際の入力タイミングに一致することを確認する。表示位置・詳細デザインは未確定。
+  - 2026-12-21: 進捗バーとは別の下部中央バー `drawTimingErrorBar` を追加（EARLY左/LATE右/0ms中心、±133ms=WASM Miss境界で両端、色 #55ccff/#ffcc55、誤差ms表示、Miss/空打ちでは更新せず、曲切替/再試行でリセット）。`timingErrorFraction`/`timingBarLayout`/`formatTimingErrorMs` の単体テストと、実入力 -80ms EARLY・+80ms LATE・0ms JUST でキャンバスarc位置と表示msが一致する `tools/timing-just-browser.test.mjs`（Chromium）を追加。WPEはSKIP。実機表示の目視確認は未実施。
+- [x] Just% を設定から表示可能にする。ユーザー定義: 0msを100、Missになるmsを0、全体の割合。リーダーボード用の超精密判定。判定ウィンドウの既存閾値を勝手に変えず、絶対誤差、境界、リンク、未入力/空打ち、集計分母、丸め/表示桁、同点の規則を仕様化・検証する。式の線形補間や集計対象の判断をユーザー決定済みとしない。
+  - 2026-12-21: `web/just-percent.mjs` に純粋関数を実装。判定ごとに `max(0,1-|errorMs|/133)*100`（JUST/EARLY/LATE）、MISS/未判定=0、空打ち・判定イベントなしは分母外、ホールド完走リンクはWASM誤差0=100%、破断/ミスは0%、表示は2桁half-up（half-up 1e-9補正）、判定なしは `--`。既存の判定閾値は不変。WASM `judgment_error_ms`/`miss_window_ms` を追加し、Rust/Node単体テストと `tools/timing-just-browser.test.mjs` で設定タブ「表示」のON/OFF永続化（`rustlaser-just-percent-display`、既定OFF）、HUD/リザルト/難易度行/ローカル記録反映を検証。WPEはSKIP。
 - [ ] リーダーボード向けのJust%の保存、安定したMap/難易度/リビジョンID、設定表示、結果への反映、早/遅符号、スコアとの独立性、リプレイ/再計算の再現性を設計。既存のローカルスコアとプレイ回数は破壊しない。オンライン順位・同期・不正対策の仕様は未確定。
+  - 2026-12-21 部分対応: ローカル記録の既存キー形式/ `[best,rank,plays]` を保ったまま任意の4要素目に最高Just%を保存（スコアと独立、既存記録は無変更で読める）、結果画面・難易度行・HUD表示まで反映済み（`tools/just-percent.test.mjs`, `tools/play-records.test.mjs`, `tools/timing-just-browser.test.mjs`）。安定ID/リビジョン設計の刷新、リプレイ再計算の再現性、オンライン順位・同期・不正対策は未設計のため未チェックのまま。
 
 ## P0 — EDIT/各Style
 

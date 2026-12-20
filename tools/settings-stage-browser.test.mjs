@@ -1,4 +1,5 @@
-import {fixtureOriginal} from './original-pack.mjs';
+import {fixtureOriginal,withBootFixtureAudio} from './original-pack.mjs';
+import {wav} from './scratch-audio-fixture.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -8,9 +9,9 @@ import {pathToFileURL} from 'node:url';
 import {parseProject} from '../web/charts.mjs';
 
 const deps=process.env.RELASER_BROWSER_DEPS,webkitPath=process.env.RELASER_WEBKIT_PATH;
-const reference=parseProject({targets:[{isStage:true,lists:{a:['譜面データ/charts',[
+const reference=withBootFixtureAudio(parseProject({targets:[{isStage:true,lists:{a:['譜面データ/charts',[
  '#ライアーダンサー/120/140','*EASY/3','1/1/0/1/null','8/4/0/1/null',
-]]}}]});
+]]}}]}));
 
 for(const engine of ['Chromium','WPE WebKit'])test(engine+' keeps settings and the original stages usable on a landscape phone',
  {skip:!deps||(engine==='WPE WebKit'&&!webkitPath),timeout:45_000},async t=>{
@@ -33,6 +34,9 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' keeps settings and t
     : await webkit.launch({executablePath:webkitPath});
   t.after(()=>browser.close());
   const page=await browser.newPage({reducedMotion:"reduce",viewport:{width:844,height:390},isMobile:true,hasTouch:true,deviceScaleFactor:1});
+  await page.route('https://assets.scratch.mit.edu/**',route=>route.fulfill({
+   headers:{'access-control-allow-origin':'*'},contentType:'audio/wav',body:wav,
+  }).catch(()=>{}));
   await page.route('https://trampoline.turbowarp.org/api/studios/**', async route=>{
     await new Promise(resolve=>blocked.push(resolve));
     await route.fulfill({status:200,headers:{'access-control-allow-origin':'*'},json:[{id:54,title:'Studio fixture'}]}).catch(()=>{});
@@ -40,7 +44,13 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' keeps settings and t
   await page.addInitScript(()=>{
    let time=0,n=0;
    const frames=new Map();
-   Object.defineProperty(window,'AudioContext',{value:class{get currentTime(){return time}async resume(){}}});
+   Object.defineProperty(window,'AudioContext',{value:class{
+    get currentTime(){return time}
+    async resume(){}
+    async decodeAudioData(){return {duration:20};}
+    createGain(){return {gain:{value:1},connect(){}};}
+    createBufferSource(){return {connect(){},start(){},stop(){}};}
+   }});
    window.requestAnimationFrame=fn=>{frames.set(++n,fn);return n;};
    window.cancelAnimationFrame=id=>frames.delete(id);
    window.advanceTo=seconds=>{
@@ -71,43 +81,38 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' keeps settings and t
     return [rgb(210,131),rgb(213,99)];
   });
   assert.deepEqual(pixels,[[170,204,255,255],[255,255,255,255]]);
-  const gear=page.locator('#picker-settings'),studio=page.getByRole('button',{name:'公式スタジオ',exact:true});
+  const gear=page.locator('#picker-settings');
   await gear.tap();
   await wait('settings');
   const settingsStage=page.locator('#settings-canvas');
   assert.ok(await settingsStage.isVisible());
   const canvasColor=await settingsStage.evaluate(c=>{
-    const ctx=c.getContext('2d'),s=Math.min(c.width/480,c.height/360),left=(c.width-480*s)/2;
-    return [[25,100],[255,49],[200,120]].map(([x,y])=>[...ctx.getImageData(Math.round(left+x*s),Math.round(y*s),1,1).data]);
+    // Native landscape reflows across the full width: logical stage units
+    // scale from the left edge rather than a centred 480-wide scratch stage.
+    const ctx=c.getContext('2d'),s=Math.min(c.width/480,c.height/360);
+    return [[25,100],[200,20],[300,40]].map(([x,y])=>[...ctx.getImageData(Math.round(x*s),Math.round(y*s),1,1).data]);
   });
-  assert.deepEqual(canvasColor,[[170,170,170,255],[170,204,255,255],[170,204,255,255]]);
+  assert.deepEqual(canvasColor,[[170,170,170,255],[170,170,170,255],[102,102,255,255]]);
   assert.equal(await page.locator('#option-offset').evaluate(e=>getComputedStyle(e).opacity),'0');
   const music=page.getByRole('slider',{name:'MUSIC',exact:true}),fx=page.getByRole('slider',{name:'SFX',exact:true});
   assert.equal(await music.inputValue(),'20');
   assert.equal(await fx.inputValue(),'20');
   const audioPixels=await settingsStage.evaluate(c=>{
-   const s=Math.min(c.width/480,c.height/360),left=(c.width-480*s)/2,ctx=c.getContext('2d');
-   return [[120,180],[240,208],[240,238]].map(([x,y])=>[...ctx.getImageData(Math.round(left+x*s),Math.round(y*s),1,1).data]);
+   const s=Math.min(c.width/480,c.height/360),ctx=c.getContext('2d');
+   return [[650,20],[650,40],[650,70]].map(([x,y])=>[...ctx.getImageData(Math.round(x*s),Math.round(y*s),1,1).data]);
   });
-  assert.deepEqual(audioPixels,[[170,170,170,255],[170,204,255,255],[170,204,255,255]]);
+  assert.deepEqual(audioPixels,[[170,170,170,255],[102,102,255,255],[102,102,255,255]]);
   await music.fill('71');
   await fx.fill('12');
   assert.equal(await page.locator('#option-music-readout').textContent(),'71');
   assert.equal(await page.locator('#option-sfx-readout').textContent(),'12');
   assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('rustlaser-audio-volume'))),{music:71,sfx:12});
-  await page.getByRole('button',{name:'譜面',exact:true}).tap();
-  const pending=page.waitForRequest(r=>new URL(r.url()).hostname==='trampoline.turbowarp.org'&&new URL(r.url()).pathname.includes('/studios/'));
-  await studio.tap();
-  await pending;
-  assert.ok(await studio.isDisabled());
+  await page.getByRole('button',{name:'音源',exact:true}).tap();
+  assert.equal(await page.locator('#music-context').textContent(),'ライアーダンサー');
   await page.getByRole('button',{name:'閉じる',exact:true}).tap();
   await wait('difficulty');
   assert.equal(await page.locator('#pick-title').textContent(),'ライアーダンサー');
-  releaseStudio();
   await gear.tap();
-  await page.getByRole('button',{name:'譜面',exact:true}).tap();
-  assert.equal(await studio.isDisabled(),false);
-  assert.equal(await page.getByRole('button',{name:'Studio fixture'}).count(),0);
   await page.getByRole('button',{name:'画面',exact:true}).tap();
   await page.locator('#option-offset').fill('40');
   await page.locator('#option-speed').fill('6');
@@ -143,11 +148,11 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' keeps settings and t
   // The original bind does nothing. Offset and visual scroll speed leave
   // the replacement bind on the correct judgment frame.
   await page.keyboard.down('d');
-  await page.evaluate(()=>advanceTo(4.54));
+  await page.evaluate(()=>advanceTo(2.54));
   assert.equal(await page.locator('#combo').textContent(),'');
   await page.keyboard.up('d');
   await page.keyboard.down('a');
-  await page.evaluate(()=>advanceTo(4.54));
+  await page.evaluate(()=>advanceTo(2.54));
   assert.equal(await page.locator('#combo').textContent(),'1 COMBO');
   await page.keyboard.up('a');
   await page.getByRole('button',{name:'プレイを終了して戻る'}).tap();

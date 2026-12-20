@@ -17,8 +17,9 @@ import {compileGuides,createGuideTrack} from './chart-guides.mjs';
 import {chartColors} from './color-events.mjs';
 import {drawResultStage,resultMotion} from './result-stage.mjs';
 import {loadResultArt,loadOriginalArt} from './original-art.mjs';
-import {musicStartTime,playbackTimeMs,playEntryOpacity} from './playback-clock.mjs';
-import {cameraProjection, playfieldViewport, stretchCameraProjection, laneX, noteEdges, DEFAULT_SCROLL, normalizeScrollSpeed, LANE_START, LANE_END, drawPlayHud, formatScore, judgmentLife, playHudColor, drawPlaybackProgress, addPlaybackJudgment, progressHover, visitAuthoredNote, visitAuthoredLink, compileDrawableLinks, visitDrawableLinks, paintNotePen, touchLayoutBoundaries, normalizeTouchLayout, touchContactMask, sampleTouchRearm} from './playfield.mjs';
+import {musicStartTime,playbackTimeMs,playEntryOpacity,PAUSE_REENTRY_SECONDS} from './playback-clock.mjs';
+import {cameraProjection, playfieldViewport, stretchCameraProjection, laneX, noteEdges, DEFAULT_SCROLL, normalizeScrollSpeed, LANE_START, LANE_END, drawPlayHud, formatScore, judgmentLife, playHudColor, drawPlaybackProgress, drawTimingErrorBar, formatTimingErrorMs, addPlaybackJudgment, progressHover, visitAuthoredNote, visitAuthoredLink, compileDrawableLinks, visitDrawableLinks, paintNotePen, touchLayoutBoundaries, normalizeTouchLayout, touchContactMask, sampleTouchRearm} from './playfield.mjs';
+import {formatJustPercent,roundJustPercent,createJustPercentTracker,JUST_PERCENT_MISS_MS,readJustDisplayPreference,writeJustDisplayPreference} from './just-percent.mjs';
 
 const builtInPlan=cataloguePlan(originalIndex,approvedAudio);
 export const bootAssetCount=5+builtInPlan.total;
@@ -50,7 +51,7 @@ try{
  if(Array.isArray(saved)&&saved.length===4&&new Set(saved).size===4&&saved.every(allowedKey))keys.splice(0,4,...saved);
 }catch{}
 const labels=keys.map(shortKey);
-const stop=el('stop'), settings=el('settings'), start=el('start'), status=el('status'), pickTitle=el('pick-title'), pickList=el('pick-list');
+const stop=el('stop'), pauseButton=el('pause'), pauseMenu=el('pause-menu'), pauseResume=el('pause-resume'), pauseRetry=el('pause-retry'), pauseExit=el('pause-exit'), pauseChart=el('pause-chart'), settings=el('settings'), start=el('start'), status=el('status'), pickTitle=el('pick-title'), pickList=el('pick-list');
 const practice=demo();
 const pickerSort={all:{type:'ID',order:'min'},songs:{type:'ID',order:'min'},difficulty:{type:'ID',order:'min'}};
 const pickerSortType=el('picker-sort-type'),pickerSortOrder=el('picker-sort-order');
@@ -68,10 +69,16 @@ function restorePickerLaunch(launch){
   else showDifficulties(launch.song,launch.entry,false);
 }
 const fieldDefaults={accent:'#f4e28b',field:'#16132a'};
-let audio, musicGain, activeSource, musicStart, wasm, chart, camera, colors, guides, records, drawOrder, zValues, drawableLinks, endTime, animation=0, phase='idle', mask=0, inputOffset=0, lastHUD='', drawnTime=0, songs=[], selectedSong=null, browsing=null, importRequest=0, startGeneration=0;
+let audio, musicGain, activeSource, activeBuffer, musicStart, wasm, chart, camera, colors, guides, records, drawOrder, zValues, drawableLinks, endTime, animation=0, phase='idle', mask=0, inputOffset=0, lastHUD='', drawnTime=0, songs=[], selectedSong=null, browsing=null, importRequest=0, startGeneration=0;
+let pausedInfo=null, pauseGeneration=0, currentPlay=null;
+let lastTimingError=null;
+const justTracker=createJustPercentTracker(JUST_PERCENT_MISS_MS);
+let justDisplayEnabled=false;
+try{justDisplayEnabled=readJustDisplayPreference(globalThis.localStorage);}catch{}
 const fingers=new Map(), held=new Set(), fieldPointers=new Map();
 let touchCounts=[0,0,0,0],touchInterrupted=0;
 let beatmapImport=null,tapEnabled=true,tapLayout='fixed';
+
 try{
  tapEnabled=globalThis.localStorage?.getItem('rustlaser-touch-enabled')!=='0';
  tapLayout=normalizeTouchLayout(globalThis.localStorage?.getItem('rustlaser-touch-layout'));
@@ -128,8 +135,14 @@ document.addEventListener('keydown',e=>{
   }
   if((phase==='difficulty'||phase==='songs')&&!e.repeat)pickerBack();
   else if(phase==='ended')leaveResult();
-  else if(phase==='playing'||phase==='starting')leavePlay();
+  else if(phase==='playing'&&!e.repeat)pausePlay();
+  else if(phase==='paused'&&!e.repeat){if(pausedInfo?.resuming)cancelResume();else resumePlay();}
+  else if(phase==='starting')leavePlay();
 });
+pauseButton.addEventListener('click',pausePlay);
+pauseResume.addEventListener('click',resumePlay);
+pauseRetry.addEventListener('click',retryPlay);
+pauseExit.addEventListener('click',()=>{if(phase==='paused')leavePlay();});
 const projectLimit=20*1024*1024;
 function clearPickerLoading(){
  pendingPickerLaunch=null;
@@ -138,10 +151,10 @@ function clearPickerLoading(){
  document.body.removeAttribute?.('data-picker-exit');
  pickList.removeAttribute?.('aria-busy');
 }
-function clearHud(){effects=[];playbackJudgments.length=0;progressPointer=null;backColor=null;stop.style.color='';hud={combo:0,points:0,miss:0,far:0};el('combo').textContent='';el('play-score').textContent='';}
-function stops(msg){++startGeneration;cancelAnimationFrame(animation);noteCues?.stop();resultSummary=null;recordingPlay=null;playEntryEpoch=null;stop.style.opacity='';setPhase('idle');el('results').hidden=true;try{activeSource?.stop()}catch{}activeSource=null;clearInput();camera?.reset();colors?.reset();clearHud();draw(0);if(msg)change(msg);}
+function clearHud(){effects=[];playbackJudgments.length=0;progressPointer=null;backColor=null;stop.style.color='';hud={combo:0,points:0,miss:0,far:0};justTracker.reset();lastTimingError=null;el('combo').textContent='';el('play-score').textContent='';el('play-just-percent').textContent='';el('play-timing-error').textContent='';}
+function stops(msg){++startGeneration;cancelAnimationFrame(animation);++pauseGeneration;pausedInfo=null;pauseMenu.hidden=true;currentPlay=null;noteCues?.stop();resultSummary=null;recordingPlay=null;playEntryEpoch=null;stop.style.opacity='';setPhase('idle');el('results').hidden=true;try{activeSource?.stop()}catch{}activeSource=null;activeBuffer=null;clearInput();camera?.reset();colors?.reset();clearHud();draw(0);if(msg)change(msg);}
 function leavePlay(){
-  if(phase!=='playing'&&phase!=='starting')return;
+  if(phase!=='playing'&&phase!=='starting'&&phase!=='paused')return;
   const launch=pendingPickerLaunch;
   if(launch)clearPickerLoading();
   stops();
@@ -149,6 +162,101 @@ function leavePlay(){
   else if(allOpen)showAll(null);
   else if(selectedSong)showDifficulties(selectedSong,chart);
   else {setPhase('title');start.focus({preventScroll:true});}
+}
+function contextTimeNow(){
+  if(!audio)return 0;
+  const ts=audio.getOutputTimestamp?.();
+  return ts?.contextTime>0&&ts?.performanceTime>0
+      ? Math.min(audio.currentTime,ts.contextTime+(performance.now()-ts.performanceTime)/1000)
+      : audio.currentTime;
+}
+function pausePlay(){
+  if(phase!=='playing')return;
+  const t=playbackTimeMs(contextTimeNow(),musicStart,inputOffset);
+  ++pauseGeneration;
+  cancelAnimationFrame(animation);
+  noteCues?.stop();
+  try{activeSource?.stop()}catch{}
+  activeSource=null;
+  clearInput();
+  playEntryEpoch=null;stop.style.opacity='';
+  pausedInfo={t,resuming:false,generation:pauseGeneration,resumeAt:0};
+  setPhase('paused');
+  pauseChart.textContent=chart?`${chart.title} / ${chart.difficulty}`:'';
+  pauseMenu.hidden=false;
+  draw(t);
+  pauseResume.focus({preventScroll:true});
+}
+function cancelResume(){
+  if(phase!=='paused'||!pausedInfo?.resuming)return;
+  cancelAnimationFrame(animation);
+  try{activeSource?.stop()}catch{}
+  activeSource=null;
+  noteCues?.stop();
+  pausedInfo.resuming=false;pausedInfo.resumeAt=0;
+  pauseMenu.hidden=false;
+  draw(pausedInfo.t);
+  pauseResume.focus({preventScroll:true});
+}
+function finishResume(info){
+  if(phase!=='paused'||pausedInfo!==info||!info.resuming)return;
+  info.resuming=false;pausedInfo=null;
+  if(noteCues&&effectsBus){
+    const cues=noteCues,bus=effectsBus,origin=musicStart,adjustment=sfxTiming.get(),ticket=startGeneration;
+    void bus.preload().then(ready=>{
+      if(!ready||ticket!==startGeneration||noteCues!==cues||phase!=='playing')return;
+      cues.start(audio,origin,bus.schedule,adjustment);
+    });
+  }
+  setPhase('playing');
+  frame();
+}
+function resumePlay(){
+  if(phase!=='paused'||!pausedInfo||pausedInfo.resuming)return;
+  const info=pausedInfo;
+  info.resuming=true;
+  pauseMenu.hidden=true;
+  for(const button of [pauseResume,pauseRetry,pauseExit])
+    if(document.activeElement===button)document.activeElement.blur?.();
+  const begin=()=>{
+    if(phase!=='paused'||pausedInfo!==info||!info.resuming)return;
+    // Short silent re-entry: the chart clock stays frozen at info.t while the
+    // new audio source is scheduled PAUSE_REENTRY_SECONDS later from the same
+    // audio position, so nothing is skipped, replayed twice or judged early.
+    const resumeAt=audio.currentTime+PAUSE_REENTRY_SECONDS;
+    const pos=(info.t+inputOffset)/1000;
+    musicStart=resumeAt-pos;
+    if(activeBuffer){
+      const source=audio.createBufferSource();
+      source.buffer=activeBuffer;source.connect(musicOutput());
+      if(pos>=0){if(pos<activeBuffer.duration){source.start(resumeAt,pos);activeSource=source;}}
+      else{source.start(musicStart);activeSource=source;}
+    }
+    info.resumeAt=resumeAt;
+    if(typeof requestAnimationFrame==='function')animation=requestAnimationFrame(waitResume);
+    else finishResume(info);
+  };
+  const waitResume=()=>{
+    if(phase!=='paused'||pausedInfo!==info||!info.resuming)return;
+    draw(info.t);
+    if(audio.currentTime>=info.resumeAt){finishResume(info);return;}
+    animation=requestAnimationFrame(waitResume);
+  };
+  const pending=audio?.state==='suspended'&&audio.resume?audio.resume():null;
+  if(pending&&typeof pending.then==='function')pending.then(begin,begin);else begin();
+}
+function retryPlay(){
+  if(phase!=='paused')return;
+  const previous=currentPlay;
+  pauseMenu.hidden=true;
+  stops();
+  if(previous?.entry&&previous?.song){
+    const launch={song:previous.song,entry:previous.entry,origin:'player',retry:true,
+      audioReady:ensureAudio().then(()=>true,()=>false),recordKey:previous.recordKey,exit:null};
+    pendingPickerLaunch=launch;
+    setPhase('starting');change('読み込み中…');
+    void startPlay(launch);
+  }
 }
 function routeChart(c){
   stops();chart=c;wasm.configure(c.bpm,c.offset);
@@ -195,7 +303,7 @@ function draw(t, palette = (phase==='playing'||phase==='ended') && colors ? colo
   drawnTime=t;
   if(!canvasGeometryReady)return;
   const {width:w,height:h}=canvas;
-  const active=phase==='playing'||phase==='ended';
+  const active=phase==='playing'||phase==='paused'||phase==='ended';
   ctx.fillStyle=palette?.background??fieldDefaults.field;ctx.fillRect(0,0,w,h);
   for(const {y,color} of palette?.circles??[]){
     const scale=Math.min(w/480,h/360);
@@ -295,14 +403,15 @@ function draw(t, palette = (phase==='playing'||phase==='ended') && colors ? colo
       if(p){ctx.font=`700 ${p[2]*8}px system-ui`;ctx.fillText(labels[i],p[0],p[1]);}
     }
   }
-  if(phase==='playing'){
+  if(phase==='playing'||phase==='paused'){
     const uiColor=playHudColor(palette?.background??fieldDefaults.field);
     if(backColor!==uiColor){backColor=uiColor;stop.style.color=uiColor;}
     const {width:hudWidth,height:hudHeight,x:sx,y:sy}=laneViewport;
     const stretch=sx!==1||sy!==1;
     if(stretch){ctx.save();ctx.scale(sx,sy);}
-    drawPlayHud(ctx,projection,hudWidth,hudHeight,chart,hud,effects,t,uiColor,chart===practice ? undefined : {labels,mask:shownMask},screenMode);
+    drawPlayHud(ctx,projection,hudWidth,hudHeight,chart,hud,effects,t,uiColor,chart===practice ? undefined : {labels,mask:shownMask},screenMode,justDisplayEnabled?{justPercent:justTracker.percent()}:undefined);
     if(chart!==practice)drawPlaybackProgress(ctx,hudWidth,hudHeight,t-chart.offset,chartEndMs,uiColor,progressPointer,playbackJudgments,screenMode);
+    drawTimingErrorBar(ctx,hudWidth,hudHeight,uiColor,lastTimingError);
     if(stretch)ctx.restore();
     modLayer?.draw(t,ctx,w,h,screenProjection);
     if(playEntryEpoch!==null){
@@ -322,6 +431,7 @@ function draw(t, palette = (phase==='playing'||phase==='ended') && colors ? colo
     const reduced=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     drawResultStage(ctx,w,h,resultSummary,resultMotion(wasm,t-chart.offset,reduced),{
       gameMs:performance.now()-playerEpoch,reduced,mode:screenMode,
+      showJustPercent:justDisplayEnabled,justPercent:resultSummary.justPercentText,
     });
     // The original result keeps the completed seekbar and judgement marks
     // above the blue title bar. It is not a new seek control.
@@ -335,12 +445,9 @@ function draw(t, palette = (phase==='playing'||phase==='ended') && colors ? colo
 }
 
 function now(){
+  if(phase==='paused'&&pausedInfo)return pausedInfo.t;
   if(!audio) return 0;
-  const ts=audio.getOutputTimestamp?.();
-  const adjusted=ts?.contextTime>0&&ts?.performanceTime>0
-      ? Math.min(audio.currentTime,ts.contextTime+(performance.now()-ts.performanceTime)/1000)
-      : audio.currentTime;
-  return playbackTimeMs(adjusted,musicStart,inputOffset);
+  return playbackTimeMs(contextTimeNow(),musicStart,inputOffset);
 }
 function updateKeys(){
   const previous=mask;
@@ -357,12 +464,13 @@ function clearInput(){
 document.addEventListener('keydown',e=>{
   if(phase==='settings'){if(pendingRebind>=0)captureRebind(e);return;}
   const i=keys.indexOf(e.code);if(i<0||e.ctrlKey||e.altKey||e.metaKey||['INPUT','SELECT','TEXTAREA'].includes(e.target?.tagName))return;
-  if(phase==='playing')e.preventDefault();
+  if(phase!=='playing')return;
+  e.preventDefault();
   if(!held.has(i)&&!e.repeat){held.add(i);updateKeys();}
 });
 document.addEventListener('keyup',e=>{held.delete(keys.indexOf(e.code));updateKeys();});
 pads.forEach((p,start)=>{
- p.addEventListener('pointerdown',e=>{e.preventDefault();p.setPointerCapture(e.pointerId);fingers.set(e.pointerId,1<<start);updateKeys();});
+ p.addEventListener('pointerdown',e=>{if(phase!=='playing')return;e.preventDefault();p.setPointerCapture(e.pointerId);fingers.set(e.pointerId,1<<start);updateKeys();});
  p.addEventListener('pointermove',e=>{
    if(!fingers.has(e.pointerId))return;
    const next=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-lane]');
@@ -398,8 +506,16 @@ for(const type of ['pointerup','pointercancel','lostpointercapture']) {
   if(fingers.delete(e.pointerId))updateKeys();
  });
 }
-addEventListener('blur',clearInput);
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&phase==='playing')leavePlay();});
+addEventListener('blur',()=>{
+  clearInput();
+  if(phase==='playing')pausePlay();
+  else if(phase==='paused'&&pausedInfo?.resuming)cancelResume();
+});
+document.addEventListener('visibilitychange',()=>{
+  if(!document.hidden)return;
+  if(phase==='playing')pausePlay();
+  else if(phase==='paused'&&pausedInfo?.resuming)cancelResume();
+});
 const meterAudio=(c,seconds,bpm)=>{
   const rate=c.sampleRate, out=c.createBuffer(1,Math.ceil(rate*seconds),rate), data=out.getChannelData(0);
   for(let beat=0;beat<seconds*bpm/60;beat++){
@@ -472,16 +588,25 @@ function frame(){
     }
   }
   if(effects.length)effects=effects.filter(e=>e.at+judgmentLife(e.kind)>=t).slice(-80);
+  for(let i=0;i<count;i++){
+    const kind=wasm.judgment_kind(i), errorMs=wasm.judgment_error_ms(i);
+    justTracker.add(kind,errorMs);
+    if((kind===1||kind===2||kind===3)&&Number.isFinite(errorMs))lastTimingError={kind,ms:errorMs};
+  }
   draw(t,palette);
   // The original draws the bar before loading the current frame's judgment log.
   if(chart!==practice)for(let i=0;i<count;i++){
     const kind=wasm.judgment_kind(i);
     if(kind!==1)addPlaybackJudgment(playbackJudgments,kind,records[wasm.judgment_log_note(i)].time-chart.offset,chartEndMs);
   }
-  const key=`${combo}:${points}`;
+  const justText=justDisplayEnabled?`Just% ${formatJustPercent(justTracker.percent())}`:'';
+  const timingText=lastTimingError?`${lastTimingError.kind===1?'JUST':lastTimingError.kind===2?'EARLY':'LATE'} ${formatTimingErrorMs(lastTimingError.ms)}`:'';
+  const key=`${combo}:${points}:${justText}:${timingText}`;
   if(key!==lastHUD){
     lastHUD=key;el('combo').textContent=combo?`${combo} COMBO`:'';
     el('play-score').textContent=`スコア ${formatScore(points)}`;
+    el('play-just-percent').textContent=justText;
+    el('play-timing-error').textContent=timingText;
   }
   if(t>=endTime+550&&!wasm.has_pending_judgment_revisit()){
     showResult();
@@ -500,14 +625,19 @@ function showResult(){
   clearInput();
   const delta=wasm.recommended_offset_delta();
   const score=wasm.score_points(0),rank=['F','C','B','A','S','SS','EX','AJ'][wasm.score_rank(0)];
-  if(recordingPlay)recordCompletedPlay(recordingPlay,score,rank);
+  const justPercent=justTracker.percent();
+  const justPercentText=formatJustPercent(justPercent);
+  if(recordingPlay)recordCompletedPlay(recordingPlay,score,rank,undefined,justPercent==null?undefined:roundJustPercent(justPercent,2));
   recordingPlay=null;
   resultSummary={
     recommendedOffset:Number.isFinite(delta)?{value:inputOffset+delta,delta}:null,
     title:chart.title,difficulty:chart.difficulty,
     rank,score:formatScore(score),
     counts:[0,1,2].map(i=>wasm.stat(i)),
+    justPercent,justPercentText,
   };
+  el('result-just-row').hidden=!justDisplayEnabled;
+  el('result-just-percent').textContent=justDisplayEnabled?justPercentText:'';
   resultBackdrop=drawnTime;resultEpoch=performance.now();
   for(const field of ['title','difficulty','rank','score'])el('result-'+field).textContent=resultSummary[field];
   ['just','far','miss'].forEach((name,i)=>{el('result-'+name).textContent=resultSummary.counts[i];});
@@ -528,7 +658,7 @@ function leaveResult(){
   else {setPhase('title');start.focus({preventScroll:true});}
 }
 async function startPlay(launch){
- if(phase==='playing'||pendingPickerLaunch!==launch)return;
+ if(phase==='playing'||phase==='paused'||pendingPickerLaunch!==launch)return;
  const ticket=++startGeneration;setPhase('starting');
  change('読み込み中…');
  try{
@@ -544,9 +674,12 @@ async function startPlay(launch){
    if(ticket!==startGeneration||pendingPickerLaunch!==launch)return;
    el('song-picker').hidden=true;clearPickerLoading();
    wasm.reset();camera.reset();colors?.reset();pressed=0;inputOffset=Math.max(-500,Math.min(500,Number(el('offset').value)||0));
+   pausedInfo=null;++pauseGeneration;pauseMenu.hidden=true;
+   currentPlay={song:launch.song??null,entry:launch.entry??null,recordKey:launch.recordKey??null};
    menuPreview.stop({keepBuffer:true});
    const epoch=audio.currentTime;
-   musicStart=musicStartTime(epoch,chart.offset,chart!==practice);
+   musicStart=musicStartTime(epoch,chart.offset,chart!==practice,{bpm:chart.bpm,tempo:chart.tempo});
+   activeBuffer=buffer??null;
    if(buffer){activeSource=audio.createBufferSource();activeSource.buffer=buffer;activeSource.connect(musicOutput());activeSource.start(musicStart);}
    if(noteCues&&effectsBus){
     const cues=noteCues,bus=effectsBus,origin=musicStart,adjustment=sfxTiming.get();
@@ -790,9 +923,18 @@ function readDifficultyRecord(button,song,entry){
   const key=recordKeyOf(song,entry);
   if(!key)return button;
   const data=readPlayRecord(key);
-  button.dataset.record=data?`${data.best} ${data.rank} · ${data.plays}回`:'NODATA';
-  button.setAttribute('aria-description',data?`ハイスコア ${data.best}、ランク ${data.rank}、プレイ回数 ${data.plays}回`:'プレイ記録なし');
+  const just=justDisplayEnabled&&data?.just!=null?data.just.toFixed(2)+'%':null;
+  button.dataset.record=data?`${data.best} ${data.rank} · ${data.plays}回`+(just?` · Just ${just}`:''):'NODATA';
+  button.setAttribute('aria-description',data?`ハイスコア ${data.best}、ランク ${data.rank}、プレイ回数 ${data.plays}回`+(just?`、Just% ${just}`:''):'プレイ記録なし');
   return button;
+}
+function refreshRecordLabels(){
+  if(!browsing)return;
+  const rows=pickerDifficultyRows(browsing,pickerSort.difficulty);
+  for(const button of pickList.children){
+    const index=Number(button.dataset?.editId)-1;
+    if(rows[index])readDifficultyRecord(button,browsing,rows[index]);
+  }
 }
 function showDifficulties(song,replayChart=null,replay=phase==='idle',from=replayChart?'player':phase,focusTarget=pickTitle){
   browsing=song;
@@ -998,6 +1140,7 @@ async function getJson(url,limit,timeout=15000,{signal,...options}={}){
  }finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);}
 }
 async function readOriginalCatalogue(entries,signal){
+ if(!entries.length)return []; // Empty source index (e.g. portable test mount) needs no catalogue fetch.
  const revision=originalCatalogue.revision,key=catalogueDownloadKey(revision);
  const valid=scores=>Array.isArray(scores)&&scores.length===entries.length&&entries.every((entry,i)=>{
   const score=scores[i];
@@ -1216,8 +1359,21 @@ start.addEventListener('click',async()=>{
   showPacks();
  }finally{start.disabled=false;}
 });
-const settingsAreas=[['settings-screen','settings-view-panel'],['settings-touch','settings-touch-panel'],['settings-files','settings-files-panel']];
+const settingsAreas=[['settings-screen','settings-view-panel'],['settings-touch','settings-touch-panel'],['settings-display','settings-display-panel'],['settings-files','settings-files-panel']];
 const tapModes=['fixed','equal','dynamic'];
+function renderDisplayOptions(){
+ const toggle=el('option-just-percent');
+ if(!toggle)return;
+ toggle.textContent='Just% 表示：'+(justDisplayEnabled?'オン':'オフ');
+ toggle.setAttribute?.('aria-pressed',String(justDisplayEnabled));
+}
+el('option-just-percent').addEventListener('click',()=>{
+ justDisplayEnabled=!justDisplayEnabled;
+ try{writeJustDisplayPreference(globalThis.localStorage,justDisplayEnabled);}catch{}
+ renderDisplayOptions();
+ refreshRecordLabels();
+});
+renderDisplayOptions();
 function renderTouchOptions(){
  const toggle=el('option-touch-enabled');
  toggle.textContent='タップ操作：'+(tapEnabled?'オン':'オフ');
@@ -1243,6 +1399,7 @@ function setSettingsArea(tab){
   }
   change('');
   if(tab==='settings-touch')renderTouchOptions();
+  if(tab==='settings-display')renderDisplayOptions();
   if(tab==='settings-files')void renderAudioChoice();
 }
 function openSettings(trigger,tab='settings-screen'){
@@ -1264,6 +1421,7 @@ function closeSettings(restore=true){
   settingsOrigin=null;settings.hidden=true;
   setPhase(from?.phase??'title');
   change('');
+  refreshRecordLabels();
   if(restore)from?.trigger.focus({preventScroll:true});
 }
 function renderRebind(){

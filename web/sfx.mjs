@@ -117,7 +117,7 @@ export function createNoteCues(records){
  return {start,stop};
 }
 
-const controls='[data-title-volume] button,[data-title-volume] input,#song-picker button,#settings button,#settings input,#settings label,#results button,#stop,#nyaddon button';
+const controls='[data-title-volume] button,[data-title-volume] input,#song-picker button,#settings button,#settings input,#settings label,#results button,#stop,#pause,#pause-menu button,#nyaddon button';
 const control=target=>target?.closest?.(controls);
 const active=node=>node&&!node.matches(':disabled')&&!node.closest('[hidden],[inert],[aria-disabled="true"],[data-sfx-silent]');
 const actionFor=node=>node?.matches('label')?node.control:node;
