@@ -8,10 +8,12 @@
 ## P0 — 作業の回収・品質
 
 - [ ] Dotsの制限解除後に最終作業ツリー/コミット履歴と本リポジトリを照合。差分を保全してマージする。現在の回収版を完全な最新版として扱わない。
-- [ ] recovery/rustlaser-editor-canvas-export-source-zoom.patch の元コミット 17a2fff0 / 05fbdc4b に先行する欠損ベースを回収（style-preferences、各Edit Style、Undo/Redo、範囲選択、コピー/貼付）。回収済み変更は再実装で上書きしない。
+- [x] recovery/rustlaser-editor-canvas-export-source-zoom.patch の元コミット 17a2fff0 / 05fbdc4b に先行する欠損ベースを回収（style-preferences、各Edit Style、Undo/Redo、範囲選択、コピー/貼付）。回収済み変更は再実装で上書きしない。
+  - 2026-12-21: `web/style-preferences.mjs`（`createStylePreferences`/`setEdit`/`edit`、`rustlaser-edit-style`永続化、値検証）を追加。`web/editor-model.mjs`に`canUndo`/`canRedo`・undo/redo・保存境界、選択/矩形選択、`copyNotes`/`pasteNotes`（ローカル＋システムクリップボード、JSON検証、リンク参照・安定ID・順序保全）、一括移動、NODENOTEノードのリンク作成を追加。`web/editor-stage.mjs`/`index.html`/`style.css`にEdit Style 3種（Re:013クラシックドック、Ne:013モダン、NODENOTEグラフ紙調）と選択/コピー/貼付/Undo/Redo/Link UI・ショートカットを実装。回収済みExport UI・Zoom 10..1000・1..16分割は維持し、既存テスト`editor-viewport`/`editor-browser`/`editor-mod-browser`/`editor-mobile-browser`/`editor-export-mobile-browser`（Chromium、WPEは環境未設定でSKIP）が通過。単体`tools/editor-history.test.mjs`とChromium `tools/editor-styles-undo-browser.test.mjs`を追加して通過。詳細: `docs/native-editor-core.md`。
 - [ ] 復元されたExport UI、Zoom、1〜16分割の実機・ブラウザ検証。ChromiumとWebKitで入力、見た目、エクスポートを通し、端末の回転、狭い画面、キーボード、タッチ、フォーカス、スクロール、ダウンロードを確認。WASMビルドを実施する。
 - [ ] READMEの古い未対応/実装済み記載を最新のテスト結果に同期。全体回帰で失敗とskipを記録し、フル合格と混同しない。
-- [ ] ユーザー指摘（12/21 03:04〜03:12 JST）: EditのUI・操作の細かい作り込みが甘い。各画面で細部を実際に操作して検証し、不自然な位置/余白/表示/操作や未機能のUIを直す。使いやすさを優先し、説明過多・AI Slop・表面的な完成扱いを避ける。
+- [x] ユーザー指摘（12/21 03:04〜03:12 JST）: EditのUI・操作の細かい作り込みが甘い。各画面で細部を実際に操作して検証し、不自然な位置/余白/表示/操作や未機能のUIを直す。使いやすさを優先し、説明過多・AI Slop・表面的な完成扱いを避ける。
+  - 2026-12-21: Re:013/Ne:013/NODENOTEの3スタイルを1280x800・412x915・915x412で実機スクリーンショット確認（`/workspace/work/shots/{desk,mobile,land,scratch}-{re013,ne013,nodenote}.png`）。ネイティブ横向きでExportトリガーがタイトルに重なる重なりを解消、Re:013を狭い画面ではリフロー（大型ネイティブのみ480x360クラシック固定）、NODENOTEの表示距離を3.5拍以上見えるよう調整、見出し/難易度の行間調整、保存状態表示の重なり解消、モーダルに日本語ラベル追加、ピッカー一覧の下部をトーストで塞がないよう`pointer-events:none`と下部余白を追加、編集画面の表示開始に短いフェード（`prefers-reduced-motion`で無効）を追加。未機能ボタンなし。スクリーンショットは`/workspace/work/shots/state-*.png`も参照。
 
 ## P0 — 最終明示要求（12/21 03:13〜03:17 JST）
 
@@ -28,8 +30,10 @@
 
 ## P0 — EDIT/各Style
 
-- [ ] Re:013 / Ne:013 / NODENOTE の編集スタイルを回収し、それぞれの用途・UI・操作方法を検証。設定永続化/切替時の編集状態維持、入力モード/描画/ヒット領域の統一。最後のパッチはこれらを前提としていたが、v22のコードには未収録。
-- [ ] Undo/Redo と履歴境界（Save/Discard/新規draft）、選択/範囲選択、複数ノート、コピー/貼付の回収と検証。リンク・イベントの参照を壊さない。既存ノーツの順序と安定IDを維持。
+- [x] Re:013 / Ne:013 / NODENOTE の編集スタイルを回収し、それぞれの用途・UI・操作方法を検証。設定永続化/切替時の編集状態維持、入力モード/描画/ヒット領域の統一。最後のパッチはこれらを前提としていたが、v22のコードには未収録。
+  - 2026-12-21: `style-preferences`永続化と切替（切替時もdraft/選択/スクロール/分割を維持）、Re:013/Ne:013/NODENOTEの専用ドック・パレット・描画を実装。NODENOTEはグラフ紙背景・丸ノード・リンク線・配置/移動/リンクのゴースト予告・距離倍率・X/Y軸別グリッド分割（既定4はレーン1..4、細分割は1..4内の小数レーンへ安全に変換）・ノードリンク作成に対応し、既存の整数レーン・リンク・順序を維持。ユニット`tools/editor-history.test.mjs`のスタイル/ビューポート/グラフ座標/設定永続化テストとChromium `tools/editor-styles-undo-browser.test.mjs`（3スタイル切替、X grid 8の小数レーン配置、リンク作成、リロード後の設定と保存内容の維持）が通過。WPE WebKitは`RELASER_WEBKIT_PATH`未設定でSKIP、実機タッチ操作の目視は未実施。
+- [x] Undo/Redo と履歴境界（Save/Discard/新規 draft）、選択/範囲選択、複数ノート、コピー/貼付の回収と検証。リンク・イベントの参照を壊さない。既存ノーツの順序と安定IDを維持。
+  - 2026-12-21: 履歴は1編集1件でノーツ・リンク・Mod・選択を復元し、Saveで履歴をクリア、新規draftは履歴なし。Ctrl+Z/Ctrl+Y/Ctrl+Shift+Z、元に戻す/やり直すボタン、選択モードのクリック/矩形ドラッグ、Ctrl+A、Delete/Backspace、Ctrl+C/Ctrl+V（ローカルクリップボードとシステムクリップボードのJSON検証、衝突時は選択末尾+1拍へフォールバック）を実装。コピー/貼付は選択内のリンク参照を新しい安定IDへ張り替え、元のリンク・ID・並び順を不変に保ち、保護されたリンク中ノーツの変更拒否は維持。`tools/editor-history.test.mjs`（10テスト：履歴境界・選択/矩形・コピペのリンク参照/安定ID/順序・不正クリップボード拒否・一括移動・リンク作成）と`tools/editor-styles-undo-browser.test.mjs`（Ctrl+Z/Y/Shift+Z、ボタン、矩形選択、Ctrl+C/V、Delete/undo、リンク作成、.rlmap書き出しでID/リンク/順序/小数レーン確認、2回保存、リロード後の復元）が通過。
 - [ ] 基本EDITループを通しで再検証: EDIT ON→選択Map→編集→Save/Discard/Cancel→再開→EDIT OFFで再生→reload後もIndexedDBに残る。原本不変、dirty保持、連続保存、失敗時・別Map切替の挙動。
 - [ ] Add Song/Level、空のdraft（現状parseRowsは空譜面を除外）、Map名/難易度名/レベル/BPM/初期offset、並べ替え・コピー・削除・全削除などのメタデータ操作。Package管理のリネームと混同しない。
 - [ ] ノート編集拡張: 幅/高さ、inspect/属性・flags、リンク作成・編集・分岐・削除、guide line編集。現行の基本EDITではリンク中ノートの変更を拒否するため、壊さず機能拡張する。
