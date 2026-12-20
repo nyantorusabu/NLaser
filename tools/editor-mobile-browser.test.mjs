@@ -50,8 +50,8 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' reflows Native Edit 
   await tap('PRESS START');await phase('packs');
   await tap('Manage Package');await phase('nyaddon');
   await page.locator('#project').setInputFiles(fileURLToPath(new URL('fixtures/rustlaser-example.rlmap',import.meta.url)));
-  await phase('songs');await tap('Offset Grid');await phase('difficulty');
-  await tap('EDIT');await tap('EASY 1');await phase('editor');
+  await phase('songs');
+  await tap('EDIT');await tap('Offset Grid EASY 1 Unpackaged');await phase('editor');
   const portrait=await viewportTools();
   assert.ok(portrait.bounds.y>portrait.back.y+portrait.back.height);
   assert.equal(portrait.bounds.x,34);
@@ -59,9 +59,10 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' reflows Native Edit 
   await tap('ノーツを移動');
   await pressLane(portrait.bounds,2,1.25,portrait.back.width/44);
   await page.setViewportSize({width:760,height:390});
-  await page.waitForFunction(()=>parseFloat(document.querySelector('[data-tool=grid]').style.top)===0);
+  await page.waitForFunction(()=>parseFloat(document.querySelector('[data-tool=grid]').style.top)<100);
   const landscape=await viewportTools();
-  assert.equal(landscape.bounds.y,landscape.editor.y);
+  assert.ok(landscape.bounds.y>landscape.editor.y);
+  assert.ok(landscape.bounds.y<landscape.editor.y+landscape.editor.height*.25);
   assert.ok(landscape.bounds.x>landscape.back.x+landscape.back.width+100);
   await pressLane(landscape.bounds,3,1.75,landscape.back.width/44);
   await tap('ノーツを置く・消す');

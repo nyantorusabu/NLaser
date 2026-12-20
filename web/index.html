@@ -73,8 +73,18 @@
   <button type="button" data-tool="note" aria-label="ノーツを置く・消す" aria-pressed="true"></button>
   <button type="button" data-tool="earlier" aria-label="前の拍へ"></button>
   <button type="button" data-tool="later" aria-label="次の拍へ"></button>
+  <button type="button" data-tool="undo" aria-label="元に戻す"></button>
+  <button type="button" data-tool="redo" aria-label="やり直す"></button>
+  <button type="button" data-tool="selectNotes" aria-label="選択" aria-pressed="false"></button>
+  <button type="button" data-tool="copyNotes" aria-label="コピー"></button>
+  <button type="button" data-tool="pasteNotes" aria-label="貼付"></button>
+  <button type="button" data-tool="link" aria-label="ノードをリンク" aria-pressed="false" hidden></button>
+  <select data-tool="editStyle" aria-label="Edit Style">
+   <option value="re013">Re:013</option><option value="ne013" selected>Ne:013</option><option value="nodenote">NODENOTE</option>
+  </select>
   <input type="range" data-tool="zoom" aria-label="拍の表示間隔" step="any">
   <input type="range" data-tool="snap" aria-label="拍の分割" min="1" max="16" step="1" value="4">
+  <input type="range" data-tool="xGrid" aria-label="横方向のグリッド分割" min="1" max="16" step="1" value="4" hidden>
   <div role="dialog" aria-modal="true" aria-label="未保存の変更" hidden>
    <button type="button" data-tool="outside" aria-label="編集を続ける"></button>
    <button type="button" data-tool="discard" aria-label="保存せずに戻る"></button>

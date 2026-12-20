@@ -93,7 +93,7 @@ body:not([data-phase=title]) .entry{display:none}
 .song-picker:is(.pick-entering,.pick-exiting) :is(button,#pick-list,.pick-scroll-rail){pointer-events:none}
 .song-picker button[id]{position:absolute;min-width:0;min-height:0;padding:0;z-index:1}
 .song-picker #picker-settings{z-index:2}
-#pick-list{position:absolute;overflow-x:hidden;overflow-y:auto;scrollbar-width:none;overscroll-behavior:contain}
+#pick-list{position:absolute;overflow-x:hidden;overflow-y:auto;scrollbar-width:none;overscroll-behavior:contain;padding-bottom:84px;scroll-padding-bottom:84px}
 #pick-list::-webkit-scrollbar{display:none}
 #pick-list button{display:block;min-width:0;width:100%;height:var(--pick-pitch,60px);padding:0}
 .pick-scroll-rail{position:absolute;z-index:1;min-width:0;min-height:0;padding:0;inset:0 0 0 auto;width:4.167%;touch-action:none;cursor:ns-resize}
@@ -114,7 +114,7 @@ body[data-phase=settings] :is(.field,.song-picker,.entry){display:none}
 .options :is(#music-context,#music-name){min-height:34px;cursor:default}
 .options #music-actions{display:grid;gap:6px}
 #status:empty,#settings-status:empty{display:none}
-#status{color:var(--stage-ink);background:#eef5ff;padding:8px 14px;overflow-wrap:anywhere;margin:0;position:fixed;bottom:max(34px,env(safe-area-inset-bottom));left:50%;translate:-50% 0;width:min(calc(100% - 26px),520px)}
+#status{color:var(--stage-ink);background:#eef5ff;padding:8px 14px;overflow-wrap:anywhere;margin:0;position:fixed;bottom:max(34px,env(safe-area-inset-bottom));left:50%;translate:-50% 0;width:min(calc(100% - 26px),520px);pointer-events:none}
 
 body:is([data-phase=starting],[data-phase=playing],[data-phase=paused],[data-phase=ended]) .field{height:100dvh;background:#000;touch-action:none}
 body[data-phase=starting] .field{background:#fff}
@@ -131,16 +131,21 @@ body[data-screen-mode=scratch] :is(.entry,.song-picker,.result,.settings-stage){
 body[data-phase=packs] :is(#offset-minus,#offset-plus){display:none}
 
 body[data-phase=editor] :is(.entry,.field,.song-picker,#status,.keys){display:none}
+@keyframes editor-enter{from{opacity:0}to{opacity:1}}
 #chart-editor{position:relative;width:100%;height:100dvh;overflow:hidden;background:#fff}
+#chart-editor:not([hidden]){animation:editor-enter .16s ease-out both}
+@media (prefers-reduced-motion:reduce){#chart-editor:not([hidden]){animation:none}}
 body[data-screen-mode=scratch] #chart-editor{height:100%;min-height:0}
 #chart-editor canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;aspect-ratio:auto}
 /* Only the canvas tool layer and the two dialogs' own overlay buttons are
    absolutely positioned invisible inputs. Keeping the selector off dialog
    descendants avoids :is() raising its specificity over the mod-scroll rows
    and export menu buttons. */
-#chart-editor > :is(button,input[type=range][data-tool]),
+#chart-editor > :is(button,select[data-tool],input[type=range][data-tool]),
 #chart-editor [role=dialog] > button[data-tool],
 #chart-editor .editor-mods > [data-mod-back]{position:absolute;margin:0;padding:0;border:0;min-width:0;min-height:0;opacity:0;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+#chart-editor > select[data-tool]{appearance:none;background:transparent}
+#chart-editor > [hidden]{display:none}
 #chart-editor input[type=range][data-tool]{appearance:none;background:transparent}
 #chart-editor input[type=range][data-tool]::-webkit-slider-thumb{appearance:none;width:var(--range-handle,14px);height:14px}
 #chart-editor input[type=range][data-tool]::-moz-range-thumb{width:var(--range-handle,14px);height:14px;border:0}
