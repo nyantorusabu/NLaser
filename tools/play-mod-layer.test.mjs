@@ -151,7 +151,7 @@ test('real app composites data-only foreground with its camera and clears it on 
   await page.locator('#pick-list button').first().click();
   await page.waitForFunction(()=>document.body.dataset.phase==='playing',{}, {polling:25});
   const step=sec=>page.evaluate(sec=>{window.drawAt(sec);return window.measure();},sec);
-  const first=await step(2.5), second=await step(3);
+  const first=await step(4.5), second=await step(5);
   assert.equal(first.phase,'playing');
   assert.ok(first.aboveHud&&second.aboveHud);
   assert.ok(first.pink>100&&first.green===0);
@@ -164,11 +164,11 @@ test('real app composites data-only foreground with its camera and clears it on 
   assert.deepEqual([stop.phase,stop.pink,stop.green],['difficulty',0,0]);
   await page.locator('#pick-list button').first().click();
   await page.waitForFunction(()=>document.body.dataset.phase==='playing',{}, {polling:25});
-  const lead=await step(3.1);
+  const lead=await step(5.1);
   assert.deepEqual([lead.phase,lead.pink,lead.green],['playing',0,0]);
-  const replay=await step(7.5);
+  const replay=await step(9.5);
   assert.ok(replay.pink>100&&replay.green===0);
-  const end=await step(11);
+  const end=await step(13);
   assert.equal(end.phase,'ended');
   assert.deepEqual([end.pink,end.green],[0,0]);
   await page.locator('#result-back').click();

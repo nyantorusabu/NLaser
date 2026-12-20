@@ -2,87 +2,111 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import {parseProject} from '../web/charts.mjs';
-import {musicStartTime,playbackTimeMs,leadInMs,tempoLeadInMs,LEAD_IN_BEATS,MIN_LEAD_IN_MS,MAX_LEAD_IN_MS,FALLBACK_BPM,PAUSE_REENTRY_SECONDS} from '../web/playback-clock.mjs';
+import {musicStartTime,playbackTimeMs,RELASER_PREROLL_SECONDS,resumeLeadInMs,bpmAtBeat,tempoBeatSpanMs,tempoLeadInMs,leadInMs,LEAD_IN_BEATS,MIN_LEAD_IN_MS,MAX_LEAD_IN_MS,FALLBACK_BPM} from '../web/playback-clock.mjs';
+import * as clock from '../web/playback-clock.mjs';
 
 const close=(actual,expected)=>assert.ok(Math.abs(actual-expected)<1e-7,`${actual} != ${expected}`);
 const chartMs=(contextTime,musicStart,offsetMs,inputOffsetMs=0)=>playbackTimeMs(contextTime,musicStart,inputOffsetMs)-offsetMs;
 
-test('imported charts play from the recording start with a four-beat lead-in',()=>{
+test('start uses the original Re:LASER four-second preroll, independent of BPM',()=>{
   const now=80.5;
+  assert.equal(RELASER_PREROLL_SECONDS,4);
+  assert.equal('PAUSE_REENTRY_SECONDS' in clock,false,'the fixed 0.75 s re-entry is replaced by a four-beat resume count-in');
   for(const offset of [280,-640,0,.125]){
-    const lead=leadInMs(120);
-    close(lead,2000);
-    const music=musicStartTime(now,offset,true,{bpm:120});
     // The recording is never fast-forwarded: audio zero sits at chart time -offset.
+    const music=musicStartTime(now,offset,true);
+    close(music-now,4-offset/1000);
     close(playbackTimeMs(music,music,0),0);
     close(chartMs(music,music,offset),-offset);
-    // Beat 0 arrives exactly four beats after launch (for these normal offsets).
-    close(chartMs(now,music,offset),-lead);
-    close(chartMs(now+lead/1000,music,offset),0);
+    // Beat 0 arrives exactly four seconds after launch.
+    close(chartMs(now,music,offset),-4000);
+    close(chartMs(now+4,music,offset),0);
     // Judgement OFFSET shifts only the judgement/display clock, not the audio epoch.
-    close(chartMs(now,music,offset,32),-lead-32);
+    close(chartMs(now,music,offset,32),-4032);
     close(chartMs(music,music,offset,-32),-offset+32);
     close(playbackTimeMs(music,music,-32),32);
   }
   // Practice charts keep their direct schedule-ahead start.
-  close(musicStartTime(now,280,false,{bpm:120}),now+.2);
+  close(musicStartTime(now,280,false),now+.2);
   // A long authored intro already provides at least the preparation time.
-  close(musicStartTime(now,60000,true,{bpm:120}),now+.2);
-  close(chartMs(now,musicStartTime(now,60000,true,{bpm:120}),60000),-60200);
+  close(musicStartTime(now,60000,true),now+.2);
+  close(chartMs(now,musicStartTime(now,60000,true),60000),-60200);
+  // BPM/tempo arguments no longer change the start preroll.
+  close(musicStartTime(now,140,true,{bpm:240,tempo:[[-2,60]]}),now+4-.14);
   // The AudioContext epoch, note time and SFX cue share one musicStart.
-  const lead=leadInMs(120),offset=140,music=musicStartTime(now,offset,true,{bpm:120});
-  close(music+offset/1000,now+lead/1000);
-  close(music+(offset-90)/1000,now+lead/1000-0.09);
+  const offset=140,music=musicStartTime(now,offset,true);
+  close(music+offset/1000,now+4);
+  close(music+(offset-90)/1000,now+4-0.09);
+});
+
+test('resume count-in is four beats at the paused BPM, tempo-aware and bounded',()=>{
   assert.equal(LEAD_IN_BEATS,4);
-  assert.ok(PAUSE_REENTRY_SECONDS>0&&PAUSE_REENTRY_SECONDS<=1);
-});
-
-test('tempo markers before beat zero and extreme BPMs are integrated and bounded',()=>{
-  // -4..-2 at 120 BPM (500 ms/beat) + -2..0 at 60 BPM (1000 ms/beat).
+  assert.equal(MIN_LEAD_IN_MS,1000);
+  assert.equal(MAX_LEAD_IN_MS,8000);
+  // Current BPM uses the same marker semantics as the WASM tempo clock.
+  assert.equal(bpmAtBeat(120,[[-2,60],[2,240]],-1),60);
+  assert.equal(bpmAtBeat(120,[[-2,60],[2,240]],0),60);
+  assert.equal(bpmAtBeat(120,[[-2,60],[2,240]],1.99),60);
+  assert.equal(bpmAtBeat(120,[[-2,60],[2,240]],2),240);
+  assert.equal(bpmAtBeat(120,[[2,240]],1.99),120);
+  assert.equal(bpmAtBeat('bad',[[1,'bad'],[2,0],null],0),FALLBACK_BPM);
+  // Beat span integrates markers inside [beat, beat+beats).
+  close(tempoBeatSpanMs(120,[],0,4),2000);
+  close(tempoBeatSpanMs(120,[[2,60]],0,4),3000); // 0..2 @120 + 2..4 @60
+  close(tempoBeatSpanMs(120,[[-2,60],[1,240]],0,4),1750); // current 60, then 240 from beat 1
+  close(tempoBeatSpanMs(120,[[0,240]],0,4),1000);
+  close(tempoBeatSpanMs(120,[[4,60]],0,4),2000); // marker exactly at the end is excluded
   close(tempoLeadInMs(120,[[-2,60],[2,240]],4),3000);
-  close(tempoLeadInMs(120,[[2,240]],4),2000); // future changes do not alter the lead-in
-  close(tempoLeadInMs(120,[[0,240]],4),2000);
   close(tempoLeadInMs(90,[],4),4*60000/90);
-  assert.equal(leadInMs(10),MAX_LEAD_IN_MS);
-  assert.equal(leadInMs(30),MAX_LEAD_IN_MS);
-  assert.equal(leadInMs(240),MIN_LEAD_IN_MS);
-  assert.equal(leadInMs(1000),MIN_LEAD_IN_MS);
-  assert.equal(leadInMs(60),4000);
-  assert.equal(leadInMs(150),1600);
-  for(const invalid of [0,-120,NaN,Infinity,'',null,undefined]) {
-    close(leadInMs(invalid),4*60000/FALLBACK_BPM);
+  // Resume at arbitrary beats uses that position's BPM and upcoming markers.
+  close(resumeLeadInMs(120,[],5),2000);
+  close(resumeLeadInMs(120,[[2,60]],3),4000);
+  close(resumeLeadInMs(60),4000);
+  close(resumeLeadInMs(150),1600);
+  assert.equal(resumeLeadInMs(10),MAX_LEAD_IN_MS);
+  assert.equal(resumeLeadInMs(30),MAX_LEAD_IN_MS);
+  assert.equal(resumeLeadInMs(240),MIN_LEAD_IN_MS);
+  assert.equal(resumeLeadInMs(1000),MIN_LEAD_IN_MS);
+  assert.equal(leadInMs(120),2000);
+  assert.equal(leadInMs(120,[[1,'bad'],[2,0],null]),2000);
+  for(const invalid of [0,-120,NaN,Infinity,'',null,undefined]){
+    close(resumeLeadInMs(invalid),4*60000/FALLBACK_BPM);
   }
-  close(leadInMs(120,[[1,'bad'],[2,0],null]),2000);
-  close(leadInMs(120,[['-2',60]]),3000);
+  close(resumeLeadInMs(120,[['-2',60]],0),4000);
+  close(resumeLeadInMs(120,[['-2',60]],-3),3500);
 });
 
-test('all original charts preserve the authored audio start and a WASM-consistent lead-in', {skip:!process.env.RELASER_REFERENCE},async()=>{
+test('all original charts keep the four-second start and a WASM-consistent four-beat resume span', {skip:!process.env.RELASER_REFERENCE},async()=>{
   const {charts}=parseProject(JSON.parse(readFileSync(process.env.RELASER_REFERENCE,'utf8')));
   const wasm=(await WebAssembly.instantiate(readFileSync(new URL('../web-dist/rustlaser.wasm',import.meta.url)))).instance.exports;
   assert.equal(charts.length,29);
   for(const {offset,bpm,tempo,notes} of charts){
     const launch=416;
-    const raw=tempoLeadInMs(bpm,tempo);
     wasm.configure(bpm,offset);
     for(const event of tempo)wasm.tempo(...event);
     for(const n of notes)wasm.note(n.beat,n.lane,n.width);
     wasm.compile();
-    // The JS tempo integration agrees with the WASM tempo clock's beat_time.
-    close(wasm.beat_time(0)-wasm.beat_time(-4),raw);
+    // The JS tempo integration agrees with the WASM tempo clock.
+    const back4=wasm.beat_time(0)-wasm.beat_time(-4);
+    close(tempoLeadInMs(bpm,tempo,4),back4);
     close(wasm.beat_time(0),offset);
-    const lead=Math.min(MAX_LEAD_IN_MS,Math.max(MIN_LEAD_IN_MS,raw));
-    assert.equal(leadInMs(bpm,tempo),lead);
-    const music=musicStartTime(launch,offset,true,{bpm,tempo});
-    const prepareMs=Math.max(lead,200+offset);
-    // Audio zero is still aligned to chart time -offset; beat 0 lands after prep.
+    // Start: four-second preroll after launch, recording still starts at audio zero.
+    const music=musicStartTime(launch,offset,true);
+    const prepareMs=Math.max(4000,200+offset);
     close(chartMs(music,music,offset),-offset);
     close(chartMs(launch,music,offset),-prepareMs);
     close(chartMs(launch+prepareMs/1000,music,offset),0);
     close(wasm.chart_beat(playbackTimeMs(launch+prepareMs/1000,music,0)),0);
-    // SFX cues follow the same origin: note time maps to the same context time.
     if(notes.length){
       const firstNote=wasm.note_time(0);
       close(music+firstNote/1000,launch+(firstNote+prepareMs-offset)/1000);
     }
+    // Resume count-in: four beats starting at beat 0 and at a later beat
+    // equals the WASM beat_time difference over that span.
+    const resume0=Math.min(MAX_LEAD_IN_MS,Math.max(MIN_LEAD_IN_MS,tempoBeatSpanMs(bpm,tempo,0,4)));
+    assert.equal(resumeLeadInMs(bpm,tempo,0,4),resume0);
+    close(tempoBeatSpanMs(bpm,tempo,0,4),wasm.beat_time(4)-wasm.beat_time(0));
+    close(tempoBeatSpanMs(bpm,tempo,4,4),wasm.beat_time(8)-wasm.beat_time(4));
+    close(resumeLeadInMs(bpm,tempo,bpm?0:0),resume0);
   }
 });

@@ -131,10 +131,10 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' renders a whole char
   await wait('playing');
   assert.deepEqual(await page.evaluate(()=>resultSoundEvents.map(x=>x[0])),['start']);
   await page.keyboard.down('d');
-  await page.evaluate(()=>stepResult(2.5));
+  await page.evaluate(()=>stepResult(4.5));
   await page.keyboard.up('d');
   await page.emulateMedia({reducedMotion:'no-preference'});
-  await page.evaluate(()=>stepResult(4.5)); // Deterministic audio clock, then a normal result.
+  await page.evaluate(()=>stepResult(6.5)); // Deterministic audio clock, then a normal result.
   await wait('ended');
   assert.deepEqual(await page.evaluate(()=>resultSoundEvents.map(x=>x[0])),['start'],'result must not stop the current recording');
   const data=async()=>page.evaluate(()=>Object.fromEntries(['title','difficulty','score','rank','just','far','miss','offset'].map(x=>[x,document.getElementById('result-'+x).textContent])));
@@ -143,12 +143,12 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' renders a whole char
   assert.deepEqual(portrait.header,[102,102,255,255]);
   assert.deepEqual([portrait.width,portrait.height],[320,698]);
   assert.ok(portrait.red>0&&portrait.gold===0,'large offset displays source red on its first half-cycle');
-  await page.evaluate(()=>stepResult(4.65));
+  await page.evaluate(()=>stepResult(6.65));
   const gold=await page.evaluate(()=>resultPixels());
   assert.ok(gold.gold>0&&gold.red===0,'large offset alternates to source gold');
   const preference=()=>page.evaluate(()=>[localStorage.getItem('rustlaser-offset'),document.getElementById('offset-readout').textContent]);
   assert.deepEqual(await preference(),['25','+25'],'recommendation must not apply itself');
-  await page.evaluate(()=>stepResult(4.95));
+  await page.evaluate(()=>stepResult(6.95));
   assert.notEqual((await page.evaluate(()=>resultPixels())).blue,portrait.blue);
   assert.equal(await page.locator('#result-title').evaluate(el=>el===document.activeElement),true);
   await page.evaluate(()=>{
@@ -156,7 +156,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' renders a whole char
     radio.dispatchEvent(new Event('change',{bubbles:true}));
   });
   await page.setViewportSize({width:740,height:320});
-  await page.evaluate(()=>stepResult(5.4));
+  await page.evaluate(()=>stepResult(7.4));
   const full=await page.evaluate(()=>resultPixels());
   assert.deepEqual(full.header,[102,102,255,255]);
   assert.deepEqual([full.width,full.height],[740,320]);
@@ -166,7 +166,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' renders a whole char
   assert.ok(Math.abs(back.y+back.height/2-(resultCanvas.y+resultCanvas.height/12))<1);
   await page.locator('#result-back').tap();await wait('difficulty');
   assert.deepEqual(await page.evaluate(()=>resultSoundEvents.map(x=>x[0])),['start','stop']);
-  assert.equal(await page.evaluate(()=>resultSoundEvents.at(-1)[1]),5.4);
+  assert.equal(await page.evaluate(()=>resultSoundEvents.at(-1)[1]),7.4);
   assert.equal(await page.locator('#pick-title').textContent(),'リザルトテスト');
   const rgbWhite=[255,255,255,255],rgbBlue=[170,204,255,255];
   const frame0=await page.evaluate(()=>pickerPixels());
@@ -176,14 +176,14 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' renders a whole char
   await page.evaluate(()=>{
    document.querySelector('#result-back').click();
    document.querySelector('#pick-list button').click();
-   stepResult(5.7);
+   stepResult(7.7);
   });
   await page.waitForFunction(()=>pickerPixels().high[0]===170,undefined,{polling:25});
   assert.deepEqual(await page.evaluate(()=>pickerPixels()),{high:rgbBlue,low:rgbWhite,inert:true});
-  await page.evaluate(()=>stepResult(6.0));
+  await page.evaluate(()=>stepResult(8.0));
   await page.waitForFunction(()=>pickerPixels().low[0]===170,undefined,{polling:25});
   assert.equal(await page.evaluate(()=>pickerPixels().inert),true);
-  await page.evaluate(()=>stepResult(6.033));
+  await page.evaluate(()=>stepResult(8.033));
   await page.waitForFunction(()=>!pickerPixels().inert,undefined,{polling:25});
   assert.equal(await page.locator('#pick-list button').first().evaluate(el=>el===document.activeElement),true);
   await page.emulateMedia({reducedMotion:'reduce'});
@@ -199,10 +199,10 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' renders a whole char
   await page.locator('#project').setInputFiles(beatmapFixture('lagged.sb3',lagged));
   await page.getByRole('button',{name:'遅延テスト',exact:true}).click();
   await page.getByRole('button',{name:/^normal\b/i}).click();await wait('playing');
-  await page.evaluate(()=>stepResult(10.758));
+  await page.evaluate(()=>stepResult(12.758));
   assert.equal(await page.locator('body').getAttribute('data-phase'),'playing');
   assert.equal(await page.locator('#results').isVisible(),false);
-  await page.evaluate(()=>stepResult(10.774));await wait('ended');
+  await page.evaluate(()=>stepResult(12.774));await wait('ended');
   assert.equal((await data()).miss,'3');
   assert.equal((await data()).offset,'-');
   const noSample=await page.evaluate(()=>resultPixels());
@@ -220,14 +220,14 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' renders a whole char
   await page.locator('#project').setInputFiles(beatmapFixture('offset-chain.sb3',chain));
   await page.getByRole('button',{name:'OFFSET検証',exact:true}).click();
   await page.getByRole('button',{name:/^normal\b/i}).click();await wait('playing');
-  const playAt=10.774, step=seconds=>page.evaluate(t=>stepResult(t),playAt+seconds);
-  for(const [key,when] of [['d',2.445],['f',3.115]]) {
+  const playAt=12.774, step=seconds=>page.evaluate(t=>stepResult(t),playAt+seconds);
+  for(const [key,when] of [['d',4.445],['f',5.115]]) {
    await page.keyboard.down(key);await step(when);await page.keyboard.up(key);
   }
-  await page.keyboard.down('j');await step(3.565);
-  await page.keyboard.down('j');await step(3.57);
-  for(let ms=3600;ms<=4700;ms+=20)await step(ms/1000);
-  await page.keyboard.up('j');await step(5.3);await wait('ended');
+  await page.keyboard.down('j');await step(5.565);
+  await page.keyboard.down('j');await step(5.57);
+  for(let ms=5600;ms<=6700;ms+=20)await step(ms/1000);
+  await page.keyboard.up('j');await step(7.3);await wait('ended');
   const linked=await data();
   assert.deepEqual([linked.just,linked.far,linked.miss,linked.offset],['3','2','0','42 (+17)']);
   assert.deepEqual(await preference(),['25','+25']);

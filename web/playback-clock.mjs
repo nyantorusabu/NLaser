@@ -1,28 +1,25 @@
+// Re:LASER reserves a four-second preparation before beat 0 when a chart
+// starts (Scratch counted CHART.ms up from -4000). The port plays the
+// recording normally from its own beginning and schedules it for
+// max(200 ms, 4 s - chart offset), the same margin as the original game.
+export const RELASER_PREROLL_SECONDS = 4;
+const SCHEDULE_AHEAD_SECONDS = .2;
+
+// Resume from pause counts in four beats at the paused position's BPM.
 export const LEAD_IN_BEATS = 4;
 // Safety bounds for extreme BPM values: 4 beats at 240 BPM is 1 s and at
-// 30 BPM is 8 s, so BPM outside [30, 240] still gets a usable preparation
-// time instead of collapsing to instantaneous playback or stalling for 24 s.
+// 30 BPM is 8 s, so BPM outside [30, 240] still gets a usable count-in
+// instead of collapsing to instantaneous playback or stalling for 24 s.
 export const MIN_LEAD_IN_MS = 1000;
 export const MAX_LEAD_IN_MS = 8000;
 export const FALLBACK_BPM = 120;
-const SCHEDULE_AHEAD_SECONDS = .2;
-// Short silent re-entry when resuming from pause: the chart clock stays frozen
-// at the paused position while the player gets ready for the audio to restart.
-export const PAUSE_REENTRY_SECONDS = .75;
 
 const finiteBpm = value => {
   const numeric = Number(value);
   return Number.isFinite(numeric) && numeric > 0 ? numeric : null;
 };
 
-// Duration of `beats` chart beats ending at beat 0 using the authored tempo
-// map (same marker semantics as the sorted WASM tempo markers: a marker at
-// beat b applies from b onward, and the initial chart BPM applies before the
-// first marker). Tempo changes after beat 0 do not shorten the pre-roll.
-export function tempoLeadInMs(bpm, tempo = [], beats = LEAD_IN_BEATS) {
-  const count = Number.isFinite(beats) ? Math.max(0, beats) : 0;
-  if (count === 0) return 0;
-  const base = finiteBpm(bpm) ?? FALLBACK_BPM;
+function tempoEvents(tempo) {
   const events = [];
   if (Array.isArray(tempo)) {
     for (const row of tempo) {
@@ -33,18 +30,42 @@ export function tempoLeadInMs(bpm, tempo = [], beats = LEAD_IN_BEATS) {
     }
   }
   events.sort((a, b) => a[0] - b[0]);
+  return events;
+}
+
+// Effective chart BPM at `beat` using the same marker semantics as the sorted
+// WASM tempo markers: a marker at beat b applies from b onward, and the
+// initial chart BPM applies before the first marker.
+export function bpmAtBeat(bpm, tempo = [], beat = 0) {
+  let value = finiteBpm(bpm) ?? FALLBACK_BPM;
+  const at = Number.isFinite(Number(beat)) ? Number(beat) : 0;
+  for (const [markerBeat, markerBpm] of tempoEvents(tempo)) {
+    if (markerBeat <= at) value = markerBpm;
+    else break;
+  }
+  return value;
+}
+
+// Duration of `beats` chart beats starting at `fromBeat`, integrating the
+// authored tempo map (piecewise-constant BPM, the same clock as WASM).
+export function tempoBeatSpanMs(bpm, tempo = [], fromBeat = 0, beats = LEAD_IN_BEATS) {
+  const count = Number.isFinite(beats) ? Math.max(0, beats) : 0;
+  if (count === 0) return 0;
+  const base = finiteBpm(bpm) ?? FALLBACK_BPM;
+  const events = tempoEvents(tempo);
   const bpmAt = beat => {
     let value = base;
-    for (const [at, markerBpm] of events) {
-      if (at <= beat) value = markerBpm;
+    for (const [markerBeat, markerBpm] of events) {
+      if (markerBeat <= beat) value = markerBpm;
       else break;
     }
     return value;
   };
-  const start = -count;
+  const start = Number.isFinite(Number(fromBeat)) ? Number(fromBeat) : 0;
+  const end = start + count;
   const points = [start];
-  for (const [at] of events) if (at > start && at < 0) points.push(at);
-  points.push(0);
+  for (const [markerBeat] of events) if (markerBeat > start && markerBeat < end) points.push(markerBeat);
+  points.push(end);
   let total = 0;
   for (let i = 1; i < points.length; i++) {
     total += (points[i] - points[i - 1]) * 60000 / bpmAt(points[i - 1]);
@@ -52,8 +73,16 @@ export function tempoLeadInMs(bpm, tempo = [], beats = LEAD_IN_BEATS) {
   return total;
 }
 
-export function leadInMs(bpm, tempo = [], beats = LEAD_IN_BEATS, { min = MIN_LEAD_IN_MS, max = MAX_LEAD_IN_MS } = {}) {
-  const raw = tempoLeadInMs(bpm, tempo, beats);
+// Duration of `beats` chart beats ending at beat 0 (kept for the tempo-clock
+// agreement tests with WASM beat_time(0) - beat_time(-beats)).
+export function tempoLeadInMs(bpm, tempo = [], beats = LEAD_IN_BEATS) {
+  const count = Number.isFinite(beats) ? Math.max(0, beats) : 0;
+  return tempoBeatSpanMs(bpm, tempo, -count, count);
+}
+
+// Four-beat resume count-in at `beat`, bounded to a usable preparation time.
+export function resumeLeadInMs(bpm, tempo = [], beat = 0, beats = LEAD_IN_BEATS, { min = MIN_LEAD_IN_MS, max = MAX_LEAD_IN_MS } = {}) {
+  const raw = tempoBeatSpanMs(bpm, tempo, beat, beats);
   if (!Number.isFinite(raw)) {
     const fallback = beats * 60000 / FALLBACK_BPM;
     return Math.min(max, Math.max(min, fallback));
@@ -61,15 +90,19 @@ export function leadInMs(bpm, tempo = [], beats = LEAD_IN_BEATS, { min = MIN_LEA
   return Math.min(max, Math.max(min, raw));
 }
 
-// Scratch's CHART.ms counted up from -4000 because of its processing budget.
-// The current start plays the recording normally from its own beginning and
-// only reserves a four-beat preparation time before beat 0. Notes, judgement
-// offset, SFX cues and the AudioContext epoch all share `musicStart`.
-export function musicStartTime(contextTime, chartOffsetMs, imported, { bpm, tempo } = {}) {
+// Four-beat count-in from beat 0 (bounded). Kept as a convenient alias of the
+// same bounded beat-span used when resuming from pause.
+export function leadInMs(bpm, tempo = [], beats = LEAD_IN_BEATS, options = {}) {
+  return resumeLeadInMs(bpm, tempo, 0, beats, options);
+}
+
+// Scratch's CHART.ms counted up from -4000; its music starts when CHART.ms
+// reaches -CHART.offset. WASM note times are relative to audio zero and
+// already include the authored offset. Both need the same audio origin.
+export function musicStartTime(contextTime, chartOffsetMs, imported) {
   if (!imported) return contextTime + SCHEDULE_AHEAD_SECONDS;
   const offset = Number.isFinite(Number(chartOffsetMs)) ? Number(chartOffsetMs) : 0;
-  const lead = leadInMs(bpm, tempo);
-  return contextTime + Math.max(SCHEDULE_AHEAD_SECONDS, lead / 1000 - offset / 1000);
+  return contextTime + Math.max(SCHEDULE_AHEAD_SECONDS, RELASER_PREROLL_SECONDS - offset / 1000);
 }
 
 export function playbackTimeMs(adjustedContextTime, musicStart, inputOffsetMs) {

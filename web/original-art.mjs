@@ -1,7 +1,7 @@
 // [file key, original Scratch bitmap rotation center].
 const art={
  creator:['creator',24,10],icon:['icon',328,328],logo:['logo',49,11],
- back:['back',8,8],settings:['settings',8,8],
+ back:['back',8,8],settings:['settings',8,8],miss:['miss',8,8],
  'option-game':['option-game',8,5],'option-voice':['option-voice',6,5],
  resultCharacter:['result-character',476,206],
  'sort-up':['sort-up',3,3],'sort-down':['sort-down',3,3],

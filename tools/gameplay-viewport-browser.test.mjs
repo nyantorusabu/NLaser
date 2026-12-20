@@ -64,7 +64,7 @@ for(const [engine,executablePath] of engines)test(engine+' reflows Native gamepl
     return nativeText.call(this,text,x,y,...rest);
    };
    window.step=ms=>{
-    time=base+(2000+ms)/1000;
+    time=base+(4000+ms)/1000;
     const queue=[...pending.values()];pending.clear();
     current={labels:[]};for(const fn of queue)fn(time*1000);
     const canvas=document.querySelector('#canvas'),ctx=canvas.getContext('2d');

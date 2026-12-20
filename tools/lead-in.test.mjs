@@ -92,7 +92,7 @@ test('packed KILL THE NIGHT / Hard renders the lead-in and uses the original pla
       return drawImage.call(this,image,...r);
     };
     window.sampleLeadIn=ms=>{
-      time=(4*60000/165+ms)/1000;calls.length=0;labels.length=0;
+      time=(4000+ms)/1000;calls.length=0;labels.length=0;
       const queue=[...pending.values()];pending.clear();queue.forEach(fn=>fn(time*1000));
       const c=document.querySelector('#canvas');
       return {calls,labels,width:c.width,height:c.height,phase:document.body.dataset.phase};

@@ -46,7 +46,9 @@ struct Engine {
     incoming_open: Vec<usize>, active: Vec<usize>, last_time: Option<f64>,
     order_position: Vec<usize>, expired_unblocked: BinaryHeap<Reverse<usize>>,
     deferred_unblocked: BinaryHeap<Reverse<usize>>, revisiting: Option<usize>,
-    judgments: Vec<(usize,u8,usize,f64)>,
+    // (note, kind, log_note, signed error ms, source: 1=manual press incl. link
+    // head, 2=held link completion, 3=link break/target miss, 4=note timeout/far miss)
+    judgments: Vec<(usize,u8,usize,f64,u8)>,
     feedback: Vec<Feedback>,
     offset_average: OffsetAverage,
 }
@@ -88,11 +90,13 @@ impl Engine {
         self.incoming_open.clear();
         self.incoming_open.extend(self.links.incoming.iter().map(Vec::len));
     }
-    fn score(&mut self, note: usize, kind: u8, delta: f64, log_note: usize) {
+    fn score(&mut self, note: usize, kind: u8, delta: f64, log_note: usize, source: u8) {
         // The fourth field is the timing error used by the timing bar and Just%:
         // manual presses record t - note.time, while a link completed while held
         // has no independent press and is recorded as 0 ms (see finish_link).
-        self.judgments.push((note,kind,log_note,delta));
+        // The fifth field lets the timing bar keep manual presses and tap misses
+        // while excluding Long continuation/completion/target misses.
+        self.judgments.push((note,kind,log_note,delta,source));
         if kind!=4 {self.feedback.push(Feedback{kind,from:note,to:note,fraction:0.});}
         self.last=kind; self.delta=delta;
         match kind {
@@ -121,7 +125,8 @@ impl Engine {
         // its timing is the authored target time, so it contributes 0 ms error.
         // Broken links and misses keep their time difference for diagnostics.
         let error=if kind==1 {0.} else {t-self.notes[to].time};
-        self.score(to,kind,error,log_note.unwrap_or(to));
+        let source=if kind==1 {2} else {3};
+        self.score(to,kind,error,log_note.unwrap_or(to),source);
         if kind==1 && !self.notes[to].handled {
             self.notes[to].handled=true;
             self.notes[to].state=1;
@@ -146,7 +151,7 @@ impl Engine {
         self.feedback.push(Feedback{kind:4,from,to:from,fraction:0.});
         // A missed independent note counts once. Its immediate links each miss
         // separately; a downstream joint can still be picked up without a head hit.
-        if self.links.incoming[from].is_empty() {self.score(from,4,t-self.notes[from].time,from);}
+        if self.links.incoming[from].is_empty() {self.score(from,4,t-self.notes[from].time,from,4);}
         for j in 0..self.links.outgoing[from].len() {
             let i=self.links.outgoing[from][j];
             if self.progress[i]==Progress::Pending {
@@ -264,7 +269,7 @@ impl Engine {
                     // @z/@C/@G/@U: an actual manual JUST/FAR or a linked head.
                     // Score and link continuation do not consume the calibration.
                     self.offset_average.observe_manual_hit(n.time-self.offset, t-self.offset);
-                    self.score(i,kind,dt,i);
+                    self.score(i,kind,dt,i,1);
                     if head {self.start_links(i,t);}
                 }
                 break;
@@ -313,6 +318,9 @@ macro_rules! state { ($name:ident,$($body:tt)*)=>{ ENGINE.with(|e| {let mut borr
 #[no_mangle] pub extern "C" fn judgment_kind(i:usize)->u8 {state!(e,e.judgments[i].1)}
 #[no_mangle] pub extern "C" fn judgment_log_note(i:usize)->usize {state!(e,e.judgments[i].2)}
 #[no_mangle] pub extern "C" fn judgment_error_ms(i:usize)->f64 {state!(e,e.judgments[i].3)}
+// Origin of a judgment: 1 manual press (tap or link head), 2 held link finish,
+// 3 broken/missed link target, 4 timeout/far miss of a non-target note.
+#[no_mangle] pub extern "C" fn judgment_source(i:usize)->u8 {state!(e,e.judgments[i].4)}
 // Authored time (including chart offset) of a beat using the tempo clock.
 // The inverse of chart_beat; used to size the BPM-relative four-beat lead-in.
 #[no_mangle] pub extern "C" fn beat_time(beat:f64)->f64 {state!(e,e.offset+clock(&e.tempo,beat))}
@@ -456,6 +464,29 @@ mod tests {
         e.judge_frame(1700.,0,0); // target missed when unheld
         let last=e.judgments.last().copied().unwrap();
         assert_eq!((last.0,last.1),(2,4));
+    }
+
+    #[test] fn judgment_source_separates_taps_from_long_completion_and_target_misses() {
+        let mut e=Engine::default();
+        e.configure(120.,0.);
+        // beat 1 tap (lane 1); beat 2 link head -> beat 3 target (lane 2).
+        for (beat,lane) in [(1.,1.),(2.,2.),(3.,2.)] {
+            e.notes.push(Note{beat,time:0.,z:0.,lane,width:1.,head:false,state:0,handled:false});
+        }
+        e.pairs.push((1,2));e.compile();
+        e.judge_frame(500.,1,1); // tap press
+        assert_eq!((e.judgments[0].1,e.judgments[0].4),(1,1));
+        e.judge_frame(1000.,2,2); // link head press
+        assert_eq!((e.judgments[0].0,e.judgments[0].1,e.judgments[0].4),(1,1,1));
+        e.judge_frame(1495.,2,0); // held link completion is not a timing-bar press
+        assert_eq!((e.judgments[0].0,e.judgments[0].1,e.judgments[0].4),(2,1,2));
+        e.reset();
+        e.judge_frame(1700.,0,0); // beat 1 timeout miss (source 4), link target miss (source 3)
+        let sources=Vec::from([(e.judgments[0].0,e.judgments[0].4),(e.judgments[1].0,e.judgments[1].4),(e.judgments[2].0,e.judgments[2].4)]);
+        assert_eq!(e.judgments.len(),3);
+        assert!(sources.contains(&(0,4)));
+        assert!(sources.iter().any(|&(note,source)|note==1&&source==4));
+        assert!(sources.iter().any(|&(note,source)|note==2&&source==3));
     }
 
     #[test] fn beat_time_maps_tempo_markers_backwards_for_the_lead_in() {

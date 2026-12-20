@@ -29,7 +29,7 @@ test('packed play draws each judgment at the note position and resets on replay'
     window.cancelAnimationFrame=k=>pending.delete(k);
     window.rebase=()=>{origin=time;};
     window.drawAt=ms=>{
-      time=origin+(2000+ms)/1000;
+      time=origin+(4000+ms)/1000;
       const queue=[...pending.values()];pending.clear();queue.forEach(fn=>fn(time*1000));
       const canvas=document.querySelector('#canvas'), {width,height}=canvas;
       const ctx=canvas.getContext('2d'), scale=Math.min(width/480,height/360);

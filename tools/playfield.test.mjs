@@ -2,7 +2,8 @@ import {beatmapFixtureBlob} from './sb3-audio-fixture.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
-import {cameraProjection, laneX, noteEdges, DEFAULT_SCROLL, LANE_START, LANE_END, drawPlayHud, playHudColor, projectJudgmentFeedback, projectMissFeedback, drawTimingErrorBar, timingErrorFraction, timingBarLayout, formatTimingErrorMs, TIMING_BAR_MISS_MS} from '../web/playfield.mjs';
+import {cameraProjection, laneX, noteEdges, DEFAULT_SCROLL, LANE_START, LANE_END, drawPlayHud, playHudColor, projectJudgmentFeedback, projectMissFeedback, drawTimingErrorBar, timingErrorFraction, timingBarLayout, formatTimingErrorMs, TIMING_BAR_MISS_MS, TIMING_COLORS, TIMING_TICK_LIFETIME_MS, TIMING_BAR_PREF_KEY, timingZoneBands, timingTickColor, addTimingTick, timingBarRecordsJudgment, readTimingBarPreference, writeTimingBarPreference, MISS_COSTUME_ROWS, FEEDBACK_TEXTS} from '../web/playfield.mjs';
+import {drawPauseButton,drawPauseStage,drawResumeCountIn} from '../web/pause-stage.mjs';
 import {chartCamera} from '../web/camera-events.mjs';
 import {parseProject} from '../web/charts.mjs';
 
@@ -123,11 +124,11 @@ test('packed player serves imported modules and draws camera changes through pla
     assert.equal(element('title').textContent,'Camera test');
     const resting=canvas.get(0);
     assert.equal(document.body.dataset.phase,'playing');
-    time=2.5;next(); // Beat 1 after the four-beat (2 s at 120 BPM) lead-in: the event has not started at equality.
+    time=4.5;next(); // Beat 1 after the 4 s Re:LASER preroll: the event has not started at equality.
     close(canvas.get(0),resting);
     assert.equal(field,'#ffffff');
-    time=2.75;next();assert.deepEqual(sweep,{x:240,y:750,r:600,color:'#000000'});
-    time=3;next();assert.equal(field,'#000000'); // Beat 2: the camera is 50 units to the right.
+    time=4.75;next();assert.deepEqual(sweep,{x:240,y:750,r:600,color:'#000000'});
+    time=5;next();assert.equal(field,'#000000'); // Beat 2: the camera is 50 units to the right.
     assert(Math.abs(canvas.get(0)[0]-resting[0])>20);
     element('stop').handlers.click();
     close(canvas.get(0),resting);
@@ -143,7 +144,7 @@ test('packed player serves imported modules and draws camera changes through pla
     await pickFirst();
     assert.equal(element('title').textContent,'Guides');
     assert.equal(document.body.dataset.phase,'playing');
-    time+=1.8; next(); // Sample 200 ms before beat zero (four-beat lead-in = 2 s at 120 BPM).
+    time+=3.8; next(); // Sample 200 ms before beat zero (4 s Re:LASER preroll).
     assert(canvas.size < fallbackSize, 'authored guides replace the default rails');
     assert(canvas.size >= 5, 'draw the authored guide and four ground judgment segments');
     const start=canvas.get(0);
@@ -159,11 +160,11 @@ test('packed player serves imported modules and draws camera changes through pla
     const key=(type,code,repeat=false)=>documentEvents[type].forEach(fn=>fn({code,repeat,preventDefault(){}}));
     const pointer=(type,id)=>pads[1].handlers[type]({pointerId:id,preventDefault(){}});
     const startTime=time;
-    time=startTime+3; // Beat 2 of the 120 BPM chart after the 2 s lead-in.
+    time=startTime+5; // Beat 2 of the 120 BPM chart after the 4 s Re:LASER preroll.
     key('keydown','KeyD');pointer('pointerdown',29);pointer('pointerup',29);
     next();
     assert.equal(element('combo').textContent,'3 COMBO','keyboard and released touch share the frame');
-    time=startTime+3.04;key('keydown','KeyD',true);next();
+    time=startTime+5.04;key('keydown','KeyD',true);next();
     assert.equal(element('combo').textContent,'3 COMBO','held key changes no later note');
     key('keyup','KeyD');key('keydown','KeyD');next();
     assert.equal(element('combo').textContent,'4 COMBO');
@@ -171,7 +172,7 @@ test('packed player serves imported modules and draws camera changes through pla
     element('stop').handlers.click();
     const restartTime=time;
     await element('pick-list').children[0].handlers.click();
-    time=restartTime+3;next();
+    time=restartTime+5;next();
     assert.equal(element('combo').textContent,'','restart drops unprocessed presses');
   } finally {for(const [k,v] of Object.entries(saved)){if(v===undefined)delete globalThis[k];else globalThis[k]=v;}}
 });
@@ -190,30 +191,39 @@ test('authored HUD remains on the 480x360 stage and flashes individual lane judg
     {kind:4,at:1000,lane:4,height:0,color:'#fff'}];
   drawPlayHud(ctx,projection,800,360,chart,hud,events,1100,playHudColor('#9f240b'));
   const find=value=>calls.find(c=>c.value===value);
-  assert.deepEqual(find('Kill the Night'),{value:'Kill the Night',x:630,y:15,color:'#000000',alpha:.3});
+  // The right 46-unit gutter is reserved for the in-Canvas Pause button.
+  assert.deepEqual(find('Kill the Night'),{value:'Kill the Night',x:584,y:15,color:'#000000',alpha:.3});
   assert.equal(find('Hard').y,30);
   close([find('3').x,find('3').y],projection.point([0,60,0]).slice(0,2));
   close([find('003003').x,find('003003').y],projection.point([0,37,0]).slice(0,2));
-  assert.equal(find('JUST'),undefined,'judgment letters do not use the browser font');
-  assert.equal(glyphs.length,2);
+  // Original feedback: JUST is the authored lowercase string "just" in the
+  // game's glyph font (pixel atlas in the browser), MISS is the authored
+  // 16x16 costume mask, not a browser/3x5 approximation.
+  assert.equal(find('JUST'),undefined,'no synthetic uppercase browser text');
+  const justCall=find('just');
+  assert.ok(justCall,'JUST uses the original lowercase string');
+  assert.equal(justCall.alpha,.175);
   const [jx,jy,zoom]=projection.point([-75,40,0]);
+  assert.ok(Math.abs(justCall.x-jx)<1&&Math.abs(justCall.y-jy)<1);
+  assert.equal(FEEDBACK_TEXTS.join(','),',just,early,late');
+  assert.equal(MISS_COSTUME_ROWS.length,16);
+  assert.ok(MISS_COSTUME_ROWS.every(row=>row.length===16));
+  const glyphsAfterLetters=glyphs.length;
+  assert.equal(glyphsAfterLetters,1,'only the MISS costume uses rect fills in the fallback');
   const bounds=rects=>[Math.min(...rects.map(r=>r[0])),Math.min(...rects.map(r=>r[1])),
     Math.max(...rects.map(r=>r[0]+r[2])),Math.max(...rects.map(r=>r[1]+r[3]))];
-  const [left,top,right,bottom]=bounds(glyphs[0].rects);
-  assert(Math.abs((left+right)/2-jx)<1);
-  assert(Math.abs((top+bottom)/2-jy)<1);
-  assert(Math.abs(right-left-3.75*9*zoom)<1);
-  assert(Math.abs(bottom-top-(5/7)*9*zoom)<1);
-  assert.equal(glyphs[0].alpha,.175);
   const [x,y,scale]=projection.point([75,5,100]),radius=9*scale;
-  const rects=glyphs[1].rects;
-  assert.deepEqual([Math.min(...rects.map(r=>r[0])),Math.min(...rects.map(r=>r[1])),
-    Math.max(...rects.map(r=>r[0]+r[2])),Math.max(...rects.map(r=>r[1]+r[3]))],
-    [x-radius,y-radius,x+radius,y+radius].map(Math.round));
-  assert.equal(glyphs[1].alpha,.25);
+  const rects=glyphs[0].rects;
+  const [ml,mt,mr,mb]=bounds(rects);
+  // The authored 16x16 miss costume spans the full projected square (its widest rows touch both edges).
+  assert.ok(Math.abs((ml+mr)/2-x)<1e-6);
+  assert.ok(Math.abs((mt+mb)/2-y)<1e-6);
+  assert.ok(Math.abs((mr-ml)-18*scale)<1e-6,`${mr-ml}`);
+  assert.ok(Math.abs((mb-mt)-18*scale)<1e-6);
+  assert.equal(glyphs[0].alpha,.25);
   assert.equal(ctx.globalAlpha,1);
   calls.length=0;drawPlayHud(ctx,projection,800,360,chart,hud,events,1501,'#ffffff');
-  assert.equal(find('JUST'),undefined);assert.equal(glyphs.length,2);
+  assert.equal(find('JUST'),undefined);assert.equal(glyphs.length,1);
 });
 
 test('timing error bar maps early left, zero centre and late right at the Miss boundary',()=>{
@@ -231,31 +241,91 @@ test('timing error bar maps early left, zero centre and late right at the Miss b
   assert.equal(formatTimingErrorMs(-0.2),'0ms');
   assert.equal(formatTimingErrorMs(NaN),'');
   const trace=[];
+  let path=[];
   const ctx={save(){},restore(){},fillRect(...a){trace.push(['rect',this.fillStyle,this.globalAlpha,...a]);},
     fillText(t,x,y){trace.push(['text',t,this.fillStyle,this.globalAlpha,this.textAlign,x,y]);},
-    beginPath(){},arc(x,y,r){trace.push(['arc',this.fillStyle,x,y,r]);},fill(){}};
+    beginPath(){path=[];},moveTo(x,y){path.push(['M',x,y]);},lineTo(x,y){path.push(['L',x,y]);},
+    stroke(){trace.push(['stroke',this.strokeStyle,this.globalAlpha,this.lineWidth,...path]);},
+    arc(x,y,r){trace.push(['arc',this.fillStyle,x,y,r]);},fill(){}};
   const {left,width,cx,y}=timingBarLayout(480,360);
   assert.equal(cx,240);
+  // Colored zones: JUST green centre, FAR yellow, MISS red edges.
+  assert.deepEqual(TIMING_COLORS,{just:'#4ade80',far:'#facc15',miss:'#ff5566'});
+  const zones=timingZoneBands();
+  assert.deepEqual(zones.map(z=>z.color),['#ff5566','#facc15','#4ade80','#facc15','#ff5566']);
+  assert.ok(Math.abs(zones[1].from-timingErrorFraction(-100))<1e-9&&Math.abs(zones[2].from-timingErrorFraction(-66))<1e-9);
   drawTimingErrorBar(ctx,480,360,'#000000',{kind:2,ms:-66.5});
   const earlyX=left+width*.25;
   assert.ok(trace.some(r=>r[0]==='arc'&&Math.abs(r[2]-earlyX)<1e-9&&r[3]===y),JSON.stringify(trace));
-  assert.ok(trace.some(r=>r[0]==='arc'&&r[1]==='#55ccff'));
+  assert.ok(trace.some(r=>r[0]==='arc'&&r[1]==='#facc15'),'EARLY marker is yellow');
+  assert.ok(trace.some(r=>r[0]==='stroke'&&r[1]==='#facc15'),'EARLY tick is yellow');
   assert.ok(trace.some(r=>r[0]==='text'&&r[1]==='EARLY'&&r[5]===left));
   assert.ok(trace.some(r=>r[0]==='text'&&r[1]==='LATE'&&r[4]==='right'&&Math.abs(r[5]-(left+width))<1e-9));
   assert.ok(trace.some(r=>r[0]==='text'&&r[1]==='-67ms'));
+  // Zone bands were drawn with the three colors.
+  assert.ok(trace.some(r=>r[0]==='rect'&&r[1]==='#4ade80'));
+  assert.ok(trace.some(r=>r[0]==='rect'&&r[1]==='#ff5566'));
   trace.length=0;
   drawTimingErrorBar(ctx,480,360,'#ffffff',{kind:3,ms:66.5});
   assert.ok(trace.some(r=>r[0]==='arc'&&Math.abs(r[2]-(left+width*.75))<1e-9),'late marker is on the right');
-  assert.ok(trace.some(r=>r[0]==='arc'&&r[1]==='#ffcc55'));
+  assert.ok(trace.some(r=>r[0]==='arc'&&r[1]==='#facc15'),'LATE marker is yellow');
   assert.ok(trace.some(r=>r[0]==='text'&&r[1]==='+67ms'));
   trace.length=0;
   drawTimingErrorBar(ctx,480,360,'#000000',{kind:1,ms:0});
   assert.ok(trace.some(r=>r[0]==='arc'&&Math.abs(r[2]-cx)<1e-9),'zero error sits at the centre');
-  assert.ok(trace.some(r=>r[0]==='arc'&&r[1]==='#000000'));
+  assert.ok(trace.some(r=>r[0]==='arc'&&r[1]==='#4ade80'),'JUST marker is green');
+  assert.ok(trace.some(r=>r[0]==='stroke'&&r[1]==='#4ade80'),'JUST tick is green');
   trace.length=0;
   drawTimingErrorBar(ctx,480,360,'#000000',null);
   assert.equal(trace.filter(r=>r[0]==='arc').length,0);
   assert.ok(trace.some(r=>r[0]==='text'&&r[1]==='EARLY'));
+
+  // Tick history: recent inputs remain as colored lines and fade over the
+  // lifetime; MISS is a red tick at the boundary/bound direction labels MISS.
+  const ticks=[];
+  assert.equal(addTimingTick(ticks,{kind:1,errorMs:0,at:500,source:1}),true);
+  assert.equal(addTimingTick(ticks,{kind:2,errorMs:-80,at:900,source:1}),true);
+  assert.equal(addTimingTick(ticks,{kind:4,errorMs:200,at:1200,source:4}),true);
+  assert.equal(addTimingTick(ticks,{kind:1,errorMs:0,at:1200,source:2}),false,'held Long completion is excluded');
+  assert.equal(addTimingTick(ticks,{kind:4,errorMs:-300,at:1200,source:3}),false,'Long target miss is excluded');
+  assert.equal(addTimingTick(ticks,{kind:1,errorMs:0,at:1200,source:9}),false);
+  assert.equal(ticks.length,3);
+  assert.equal(timingBarRecordsJudgment(1),true);
+  assert.equal(timingBarRecordsJudgment(4),true);
+  assert.equal(timingBarRecordsJudgment(2),false);
+  assert.equal(timingBarRecordsJudgment(3),false);
+  assert.equal(timingTickColor(1),TIMING_COLORS.just);
+  assert.equal(timingTickColor(2),TIMING_COLORS.far);
+  assert.equal(timingTickColor(3),TIMING_COLORS.far);
+  assert.equal(timingTickColor(4),TIMING_COLORS.miss);
+  trace.length=0;
+  drawTimingErrorBar(ctx,480,360,'#000000',null,{ticks,nowMs:1300});
+  const lines=trace.filter(r=>r[0]==='stroke');
+  assert.equal(lines.length,3,'all three recent ticks are drawn');
+  assert.deepEqual(lines.map(r=>r[1]),['#4ade80','#facc15','#ff5566']);
+  // Newest tick (age 100 ms) is brightest; oldest (age 800 ms) has faded.
+  const byStyle=Object.fromEntries(lines.map(r=>[r[1],r[2]]));
+  assert.ok(Math.abs(byStyle['#4ade80']-(1-800/TIMING_TICK_LIFETIME_MS))<1e-9);
+  assert.ok(Math.abs(byStyle['#ff5566']-(1-100/TIMING_TICK_LIFETIME_MS))<1e-9);
+  assert.ok(trace.some(r=>r[0]==='text'&&r[1]==='MISS'),'newest red miss reads MISS');
+  // Timeout miss error >= +133 ms clamps to the right end of the bar.
+  assert.equal(ticks[2].fraction,1);
+  trace.length=0;
+  drawTimingErrorBar(ctx,480,360,'#000000',null,{ticks,nowMs:2500});
+  assert.equal(trace.filter(r=>r[0]==='stroke').length,2,'the first tick (age 2000 ms) has disappeared');
+  trace.length=0;
+  drawTimingErrorBar(ctx,480,360,'#000000',null,{ticks,nowMs:3500});
+  assert.equal(trace.filter(r=>r[0]==='stroke').length,0);
+  // Timing bar preference is off by default and persists '1'/'0'.
+  const store=new Map();
+  const storage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,String(v))};
+  assert.equal(TIMING_BAR_PREF_KEY,'rustlaser-timing-bar-display');
+  assert.equal(readTimingBarPreference(storage),false);
+  writeTimingBarPreference(storage,true);
+  assert.equal(storage.getItem(TIMING_BAR_PREF_KEY),'1');
+  assert.equal(readTimingBarPreference(storage),true);
+  writeTimingBarPreference(storage,false);
+  assert.equal(readTimingBarPreference(storage),false);
 });
 
 test('play HUD shows Just% only when requested at the right column',()=>{

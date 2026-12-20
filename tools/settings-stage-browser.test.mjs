@@ -107,6 +107,17 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' keeps settings and t
   assert.equal(await page.locator('#option-music-readout').textContent(),'71');
   assert.equal(await page.locator('#option-sfx-readout').textContent(),'12');
   assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('rustlaser-audio-volume'))),{music:71,sfx:12});
+  // Display tab: timing bar is OFF by default and can be enabled (persisted).
+  await page.getByRole('button',{name:'表示',exact:true}).tap();
+  const timingBarToggle=page.locator('#option-timing-bar');
+  assert.equal(await timingBarToggle.textContent(),'タイミングバー：オフ');
+  assert.equal(await timingBarToggle.getAttribute('aria-pressed'),'false');
+  assert.equal(await page.evaluate(()=>localStorage.getItem('rustlaser-timing-bar-display')),null);
+  assert.equal(await page.locator('#option-just-percent').textContent(),'Just% 表示：オフ');
+  await timingBarToggle.tap();
+  assert.equal(await timingBarToggle.textContent(),'タイミングバー：オン');
+  assert.equal(await timingBarToggle.getAttribute('aria-pressed'),'true');
+  assert.equal(await page.evaluate(()=>localStorage.getItem('rustlaser-timing-bar-display')),'1');
   await page.getByRole('button',{name:'音源',exact:true}).tap();
   assert.equal(await page.locator('#music-context').textContent(),'ライアーダンサー');
   await page.getByRole('button',{name:'閉じる',exact:true}).tap();
@@ -148,11 +159,11 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' keeps settings and t
   // The original bind does nothing. Offset and visual scroll speed leave
   // the replacement bind on the correct judgment frame.
   await page.keyboard.down('d');
-  await page.evaluate(()=>advanceTo(2.54));
+  await page.evaluate(()=>advanceTo(4.54));
   assert.equal(await page.locator('#combo').textContent(),'');
   await page.keyboard.up('d');
   await page.keyboard.down('a');
-  await page.evaluate(()=>advanceTo(2.54));
+  await page.evaluate(()=>advanceTo(4.54));
   assert.equal(await page.locator('#combo').textContent(),'1 COMBO');
   await page.keyboard.up('a');
   await page.getByRole('button',{name:'プレイを終了して戻る'}).tap();
@@ -163,6 +174,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' keeps settings and t
   assert.equal(await fx.inputValue(),'12');
   // Portrait/full preserves the original rows and the separate screen-mode row.
   await page.setViewportSize({width:390,height:780});
+  await page.waitForFunction(()=>{const r=document.querySelector('#option-sfx').getBoundingClientRect();return r.left>=0&&r.right<=390;},{},{polling:20,timeout:3000});
   const portrait=await fx.boundingBox(), modeBox=await page.locator('#option-mode-full').boundingBox();
   assert.ok(portrait.x>=0&&portrait.x+portrait.width<=390&&portrait.y+portrait.height<modeBox.y);
   await page.setViewportSize({width:844,height:390});
