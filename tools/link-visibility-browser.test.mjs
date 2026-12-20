@@ -63,7 +63,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' paints the source-se
    window.cancelAnimationFrame=k=>k<0?pending.delete(k):nativeCancel(k);
    window.sampleVisibility=relative=>{
     window.__observedLinks=[];
-    time=(4000+relative-140)/1000;
+    time=(4*60000/170+relative-140)/1000;
     const queue=[...pending.values()];pending.clear();queue.forEach(fn=>fn(time*1000));
     return {links:window.__observedLinks,pixels:document.querySelector('#canvas').toDataURL('image/png')};
    };

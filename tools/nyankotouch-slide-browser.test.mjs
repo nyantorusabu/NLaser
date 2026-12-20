@@ -5,14 +5,15 @@ import {once} from 'node:events';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {parseProject} from '../web/charts.mjs';
-import {fixtureOriginal} from './original-pack.mjs';
+import {fixtureOriginal,withBootFixtureAudio} from './original-pack.mjs';
+import {wav} from './scratch-audio-fixture.mjs';
 
 const deps=process.env.RELASER_BROWSER_DEPS,webkitPath=process.env.RELASER_WEBKIT_PATH;
 const bundle=process.env.RELASER_SLIDE_BUNDLE;
-const chart=parseProject({targets:[{isStage:true,lists:{map:['譜面データ/charts',[
+const chart=withBootFixtureAudio(parseProject({targets:[{isStage:true,lists:{map:['譜面データ/charts',[
  '#NyankoTouch slide test/120/0','*Normal/1',
  '1/4/0/1/null','2/3/0/1/null','3/2/0/1/null',
-]]}}]});
+]]}}]}));
 assert.deepEqual(chart.charts[0].edges,[],'The example uses three short notes, not link joints');
 
 // Original NYADDON: per-lane costumes switch in eo; PR/hH/jg enqueue
@@ -38,13 +39,22 @@ for(const engine of ['Chromium (trusted touch)','WPE WebKit (synthetic pointer)'
    :await webkit.launch({executablePath:webkitPath});
   t.after(()=>browser.close());
   const page=await browser.newPage({reducedMotion:'reduce',viewport:{width:480,height:660},isMobile:true,hasTouch:true,deviceScaleFactor:1});
+  await page.route('https://assets.scratch.mit.edu/**',route=>route.fulfill({
+   headers:{'access-control-allow-origin':'*'},contentType:'audio/wav',body:wav,
+  }).catch(()=>{}));
   await page.addInitScript(trusted=>{
    localStorage.setItem('rustlaser-screen-mode','scratch');
    let time=0,id=0;
    const frames=new Map();
    // Lock just AudioContext time and RAF. Hit results come from the packed game's
    // real JS/WASM scoring engine, and Chromium gameplay events stay trusted.
-   Object.defineProperty(window,'AudioContext',{value:class{get currentTime(){return time}async resume(){}}});
+   Object.defineProperty(window,'AudioContext',{value:class{
+    get currentTime(){return time}
+    async resume(){}
+    async decodeAudioData(){return {duration:20};}
+    createGain(){return {gain:{value:1,connect(){},disconnect(){}},connect(){},disconnect(){}};}
+    createBufferSource(){return {connect(){},disconnect(){},addEventListener(){},removeEventListener(){},start(){},stop(){}};}
+   }});
    window.requestAnimationFrame=cb=>{frames.set(++id,cb);return id;};
    window.cancelAnimationFrame=id=>frames.delete(id);
    window.stepNotes=seconds=>{time=seconds;const pending=[...frames.values()];frames.clear();pending.forEach(cb=>cb(time*1000));};
@@ -107,7 +117,7 @@ for(const engine of ['Chromium (trusted touch)','WPE WebKit (synthetic pointer)'
      {type,before},{timeout:6000,polling:10});
    }
    for(const [index,x] of [.84,.59,.41].entries()){
-    const at=4.5+index*.5;
+    const at=2.5+index*.5;
     await advance(at-.04);
     await emit(kind==='slide'&&index>0?'pointermove':'pointerdown',x);
     await advance(at);

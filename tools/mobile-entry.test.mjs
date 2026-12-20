@@ -1,5 +1,6 @@
 import {beatmapFixture} from './sb3-audio-fixture.mjs';
-import {fixtureOriginal} from './original-pack.mjs';
+import {fixtureOriginal,withBootFixtureAudio} from './original-pack.mjs';
+import {wav} from './scratch-audio-fixture.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -61,10 +62,10 @@ test('mobile opens on the title, enters the original catalogue and plays four la
  {skip:!process.env.RELASER_BROWSER_DEPS,timeout:85_000},async t=>{
   const baseline=process.env.RELASER_MOBILE_TEST_BUNDLE;
   const {default:packed}=await import(baseline?pathToFileURL(baseline):'../dist/server/index.js');
-  const chart=parseProject({targets:[{isStage:true,lists:{a:['譜面データ/charts',[
+  const chart=withBootFixtureAudio(parseProject({targets:[{isStage:true,lists:{a:['譜面データ/charts',[
    '#KILL THE NIGHT/120/0','*Hard/15','1/1/0/1/5','1/2/0/1/null','1/3/0/1/null','1/4/0/1/null',
    '2/1/0/1/null','3/1/0/1/null','8/4/0/1/null',
-  ]]}}]});
+  ]]}}]}));
   let downloads=0;
   const server=createServer(async(req,res)=>{
    const url=new URL(req.url,'http://127.0.0.1');
@@ -82,10 +83,19 @@ test('mobile opens on the title, enters the original catalogue and plays four la
   const browser=await chromium.launch({executablePath:await chrome.executablePath(),args:chrome.args});
   t.after(()=>browser.close());
   const page=await browser.newPage({reducedMotion:"reduce",viewport:{width:390,height:780},isMobile:true,hasTouch:true,deviceScaleFactor:1});
+  await page.route('https://assets.scratch.mit.edu/**',route=>route.fulfill({
+    headers:{'access-control-allow-origin':'*'},contentType:'audio/wav',body:wav,
+  }).catch(()=>{}));
   await page.addInitScript(()=>{
     let time=0,n=0;
     const frames=new Map();
-    Object.defineProperty(window,'AudioContext',{value:class{get currentTime(){return time}async resume(){}}});
+    Object.defineProperty(window,'AudioContext',{value:class{
+      get currentTime(){return time}
+      async resume(){}
+      async decodeAudioData(){return {duration:20};}
+      createGain(){return {gain:{value:1,connect(){},disconnect(){}},connect(){},disconnect(){}};}
+      createBufferSource(){return {connect(){},disconnect(){},addEventListener(){},removeEventListener(){},start(){},stop(){}};}
+    }});
     window.requestAnimationFrame=callback=>{frames.set(++n,callback);return n;};
     window.cancelAnimationFrame=id=>frames.delete(id);
     const instantiate=WebAssembly.instantiate;
@@ -119,12 +129,11 @@ test('mobile opens on the title, enters the original catalogue and plays four la
   assert.equal(await page.getByRole('region',{name:'設定',exact:true}).isVisible(),true);
   assert.equal(await page.getByRole('dialog').count(),0);
   assert.equal(await page.locator('#settings-title').evaluate(el=>el===document.activeElement),true);
-  await page.getByRole('button',{name:'譜面',exact:true}).tap();
-  assert.equal(await page.getByRole('button',{name:'公式スタジオ'}).isVisible(),true);
+  await page.getByRole('button',{name:'表示',exact:true}).tap();
+  assert.equal(await page.getByRole('button',{name:/Just% 表示/}).isVisible(),true);
   await page.getByRole('button',{name:'音源',exact:true}).tap();
   assert.equal(await page.locator('label[for="music"]').isVisible(),false);
   assert.match(await page.locator('#music-context').innerText(),/曲を選んでから/);
-  assert.equal(await page.getByRole('button',{name:'公式スタジオ'}).isVisible(),false);
   await page.keyboard.press('Escape');
   await wait('songs');
   assert.equal(await page.locator('#picker-settings').evaluate(el=>el===document.activeElement),true);
@@ -170,19 +179,19 @@ test('mobile opens on the title, enters the original catalogue and plays four la
   const box=await canvas.boundingBox();
   assert.ok(box.height>box.width,'this viewport must not be letterboxed to 4:3');
   assert.equal(await page.locator('.keys').isVisible(),false);
-  await page.evaluate(()=>advance(4.4));
+  await page.evaluate(()=>advance(2.4));
   const cdp=await page.context().newCDPSession(page);
   const touchPoints=[.07,.40,.60,.94].map((x,id)=>({id,x:box.x+x*box.width,y:box.y+(id%2?.83:.29)*box.height}));
   await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints});
-  await page.evaluate(()=>advance(4.5));
+  await page.evaluate(()=>advance(2.5));
   assert.equal(await page.locator('#combo').textContent(),'4 COMBO');
-  await page.evaluate(()=>advance(5));
+  await page.evaluate(()=>advance(3));
   assert.equal(await page.locator('#combo').textContent(),'5 COMBO');
   const extra={...touchPoints[0],x:touchPoints[0].x+3,id:7};
   await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[...touchPoints,extra]});
-  await page.evaluate(()=>advance(5.467));
+  await page.evaluate(()=>advance(3.467));
   assert.deepEqual((await page.evaluate(()=>touchFrames.at(-1))).slice(1),[14,0]);
-  await page.evaluate(()=>advance(5.5));
+  await page.evaluate(()=>advance(3.5));
   assert.deepEqual((await page.evaluate(()=>touchFrames.at(-1))).slice(1),[15,1]);
   assert.equal(await page.locator('#combo').textContent(),'6 COMBO');
   // Give the isolated live canvas an in-viewport letterbox. CDP can cancel a
@@ -192,23 +201,25 @@ test('mobile opens on the title, enters the original catalogue and plays four la
   assert.ok(inset.y>10);
   const outside=[{...touchPoints[0],y:inset.y-10},...touchPoints.slice(1),{...extra,y:inset.y-12}];
   await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:outside});
-  await page.evaluate(()=>advance(5.533));
+  await page.waitForTimeout(80);
+  await page.evaluate(()=>advance(3.533));
   assert.deepEqual((await page.evaluate(()=>touchFrames.at(-1))).slice(1),[14,0]);
   await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[...touchPoints,extra]});
-  await page.evaluate(()=>advance(5.566));
+  await page.waitForTimeout(80);
+  await page.evaluate(()=>advance(3.566));
   assert.deepEqual((await page.evaluate(()=>touchFrames.at(-1))).slice(1),[15,1]);
   await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
-  await page.evaluate(()=>advance(5.6));
+  await page.evaluate(()=>advance(3.6));
   await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[
    {...touchPoints[0],id:9,x:box.x+box.width/2},
   ]});
-  await page.evaluate(()=>advance(5.633));
+  await page.evaluate(()=>advance(3.633));
   assert.deepEqual((await page.evaluate(()=>touchFrames.at(-1))).slice(1),[6,6]);
   await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
   await canvas.evaluate(el=>{el.style.height='';el.style.marginTop='';});
   await page.getByRole('button',{name:'プレイを終了して戻る'}).tap();
   await wait('difficulty');
-  assert.equal(downloads,1);
+  assert.equal(downloads,0,'the prepared catalogue is reused; no per-chart endpoint is needed for play');
   const measure=()=>canvas.evaluate(el=>({css:el.clientWidth/el.clientHeight,internal:el.width/el.height,width:el.width,height:el.height}));
   await mode('scratch');
   await page.getByRole('button',{name:/^hard/i}).tap();

@@ -85,7 +85,7 @@ test('packed play places Back on the 4:3 stage and returns to the current diffic
       await hard.press('Enter');
       await wait('playing');
       assert.equal(await page.locator('#play-score').textContent(),'スコア 000000');
-      await page.keyboard.press('Escape');
+      await page.locator('#stop').click();
       await wait('difficulty');
       if(!touch){
         await page.evaluate(()=>window.holdResume=true);

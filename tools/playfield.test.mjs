@@ -2,7 +2,7 @@ import {beatmapFixtureBlob} from './sb3-audio-fixture.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
-import {cameraProjection, laneX, noteEdges, DEFAULT_SCROLL, LANE_START, LANE_END, drawPlayHud, playHudColor, projectJudgmentFeedback, projectMissFeedback} from '../web/playfield.mjs';
+import {cameraProjection, laneX, noteEdges, DEFAULT_SCROLL, LANE_START, LANE_END, drawPlayHud, playHudColor, projectJudgmentFeedback, projectMissFeedback, drawTimingErrorBar, timingErrorFraction, timingBarLayout, formatTimingErrorMs, TIMING_BAR_MISS_MS} from '../web/playfield.mjs';
 import {chartCamera} from '../web/camera-events.mjs';
 import {parseProject} from '../web/charts.mjs';
 
@@ -78,8 +78,10 @@ test('packed player serves imported modules and draws camera changes through pla
   const documentEvents={};
   let time=0, next, field, sweep;
   function createElement(){
-    return {handlers:{},style:{},children:[],value:'',addEventListener(ev,fn){this.handlers[ev]=fn;},
-      append(...nodes){this.children.push(...nodes);},replaceChildren(...nodes){this.children=nodes;},focus(){}};
+    return {handlers:{},style:{},dataset:{},children:[],value:'',hidden:false,
+      addEventListener(ev,fn){this.handlers[ev]=fn;},
+      append(...nodes){this.children.push(...nodes);},replaceChildren(...nodes){this.children=nodes;},
+      setAttribute(){},removeAttribute(){},getAttribute(){return null;},focus(){},blur(){}};
   }
   function element(id){
     if(!elements.has(id))elements.set(id,createElement());
@@ -121,11 +123,11 @@ test('packed player serves imported modules and draws camera changes through pla
     assert.equal(element('title').textContent,'Camera test');
     const resting=canvas.get(0);
     assert.equal(document.body.dataset.phase,'playing');
-    time=4.5;next(); // Beat 1 after the original four-second lead-in: the event has not started at equality.
+    time=2.5;next(); // Beat 1 after the four-beat (2 s at 120 BPM) lead-in: the event has not started at equality.
     close(canvas.get(0),resting);
     assert.equal(field,'#ffffff');
-    time=4.75;next();assert.deepEqual(sweep,{x:240,y:750,r:600,color:'#000000'});
-    time=5;next();assert.equal(field,'#000000'); // Beat 2: the camera is 50 units to the right.
+    time=2.75;next();assert.deepEqual(sweep,{x:240,y:750,r:600,color:'#000000'});
+    time=3;next();assert.equal(field,'#000000'); // Beat 2: the camera is 50 units to the right.
     assert(Math.abs(canvas.get(0)[0]-resting[0])>20);
     element('stop').handlers.click();
     close(canvas.get(0),resting);
@@ -141,7 +143,7 @@ test('packed player serves imported modules and draws camera changes through pla
     await pickFirst();
     assert.equal(element('title').textContent,'Guides');
     assert.equal(document.body.dataset.phase,'playing');
-    time+=3.8; next(); // Sample immediately before beat zero, when the guide is within the view range.
+    time+=1.8; next(); // Sample 200 ms before beat zero (four-beat lead-in = 2 s at 120 BPM).
     assert(canvas.size < fallbackSize, 'authored guides replace the default rails');
     assert(canvas.size >= 5, 'draw the authored guide and four ground judgment segments');
     const start=canvas.get(0);
@@ -157,11 +159,11 @@ test('packed player serves imported modules and draws camera changes through pla
     const key=(type,code,repeat=false)=>documentEvents[type].forEach(fn=>fn({code,repeat,preventDefault(){}}));
     const pointer=(type,id)=>pads[1].handlers[type]({pointerId:id,preventDefault(){}});
     const startTime=time;
-    time=startTime+5;
+    time=startTime+3; // Beat 2 of the 120 BPM chart after the 2 s lead-in.
     key('keydown','KeyD');pointer('pointerdown',29);pointer('pointerup',29);
     next();
     assert.equal(element('combo').textContent,'3 COMBO','keyboard and released touch share the frame');
-    time=startTime+5.04;key('keydown','KeyD',true);next();
+    time=startTime+3.04;key('keydown','KeyD',true);next();
     assert.equal(element('combo').textContent,'3 COMBO','held key changes no later note');
     key('keyup','KeyD');key('keydown','KeyD');next();
     assert.equal(element('combo').textContent,'4 COMBO');
@@ -169,7 +171,7 @@ test('packed player serves imported modules and draws camera changes through pla
     element('stop').handlers.click();
     const restartTime=time;
     await element('pick-list').children[0].handlers.click();
-    time=restartTime+5;next();
+    time=restartTime+3;next();
     assert.equal(element('combo').textContent,'','restart drops unprocessed presses');
   } finally {for(const [k,v] of Object.entries(saved)){if(v===undefined)delete globalThis[k];else globalThis[k]=v;}}
 });
@@ -212,6 +214,65 @@ test('authored HUD remains on the 480x360 stage and flashes individual lane judg
   assert.equal(ctx.globalAlpha,1);
   calls.length=0;drawPlayHud(ctx,projection,800,360,chart,hud,events,1501,'#ffffff');
   assert.equal(find('JUST'),undefined);assert.equal(glyphs.length,2);
+});
+
+test('timing error bar maps early left, zero centre and late right at the Miss boundary',()=>{
+  assert.equal(TIMING_BAR_MISS_MS,133);
+  assert.equal(timingErrorFraction(0),.5);
+  assert.ok(timingErrorFraction(-133)===0&&timingErrorFraction(133)===1);
+  assert.ok(timingErrorFraction(-66.5)<.5&&Math.abs(timingErrorFraction(-66.5)-.25)<1e-9);
+  assert.ok(timingErrorFraction(66.5)>.5&&Math.abs(timingErrorFraction(66.5)-.75)<1e-9);
+  assert.equal(timingErrorFraction(-500),0);
+  assert.equal(timingErrorFraction(500),1);
+  assert.equal(timingErrorFraction(NaN),null);
+  assert.equal(formatTimingErrorMs(-42.5),'-43ms');
+  assert.equal(formatTimingErrorMs(18.4),'+18ms');
+  assert.equal(formatTimingErrorMs(0),'0ms');
+  assert.equal(formatTimingErrorMs(-0.2),'0ms');
+  assert.equal(formatTimingErrorMs(NaN),'');
+  const trace=[];
+  const ctx={save(){},restore(){},fillRect(...a){trace.push(['rect',this.fillStyle,this.globalAlpha,...a]);},
+    fillText(t,x,y){trace.push(['text',t,this.fillStyle,this.globalAlpha,this.textAlign,x,y]);},
+    beginPath(){},arc(x,y,r){trace.push(['arc',this.fillStyle,x,y,r]);},fill(){}};
+  const {left,width,cx,y}=timingBarLayout(480,360);
+  assert.equal(cx,240);
+  drawTimingErrorBar(ctx,480,360,'#000000',{kind:2,ms:-66.5});
+  const earlyX=left+width*.25;
+  assert.ok(trace.some(r=>r[0]==='arc'&&Math.abs(r[2]-earlyX)<1e-9&&r[3]===y),JSON.stringify(trace));
+  assert.ok(trace.some(r=>r[0]==='arc'&&r[1]==='#55ccff'));
+  assert.ok(trace.some(r=>r[0]==='text'&&r[1]==='EARLY'&&r[5]===left));
+  assert.ok(trace.some(r=>r[0]==='text'&&r[1]==='LATE'&&r[4]==='right'&&Math.abs(r[5]-(left+width))<1e-9));
+  assert.ok(trace.some(r=>r[0]==='text'&&r[1]==='-67ms'));
+  trace.length=0;
+  drawTimingErrorBar(ctx,480,360,'#ffffff',{kind:3,ms:66.5});
+  assert.ok(trace.some(r=>r[0]==='arc'&&Math.abs(r[2]-(left+width*.75))<1e-9),'late marker is on the right');
+  assert.ok(trace.some(r=>r[0]==='arc'&&r[1]==='#ffcc55'));
+  assert.ok(trace.some(r=>r[0]==='text'&&r[1]==='+67ms'));
+  trace.length=0;
+  drawTimingErrorBar(ctx,480,360,'#000000',{kind:1,ms:0});
+  assert.ok(trace.some(r=>r[0]==='arc'&&Math.abs(r[2]-cx)<1e-9),'zero error sits at the centre');
+  assert.ok(trace.some(r=>r[0]==='arc'&&r[1]==='#000000'));
+  trace.length=0;
+  drawTimingErrorBar(ctx,480,360,'#000000',null);
+  assert.equal(trace.filter(r=>r[0]==='arc').length,0);
+  assert.ok(trace.some(r=>r[0]==='text'&&r[1]==='EARLY'));
+});
+
+test('play HUD shows Just% only when requested at the right column',()=>{
+  const projection=cameraProjection(HOME,480,360),calls=[];
+  const ctx={fillText(value,x,y){calls.push({value,x,y,alpha:this.globalAlpha});},
+    save(){},restore(){},scale(){},beginPath(){},rect(){},fill(){}};
+  const chart={title:'T',difficulty:'D',offset:0},hud={combo:0,points:0,miss:0,far:0};
+  drawPlayHud(ctx,projection,480,360,chart,hud,[],0,'#000000');
+  assert.equal(calls.some(c=>String(c.value).startsWith('Just%')),false);
+  calls.length=0;
+  drawPlayHud(ctx,projection,480,360,chart,hud,[],0,'#000000',undefined,undefined,{justPercent:99.5});
+  const line=calls.find(c=>String(c.value).startsWith('Just%'));
+  assert.equal(line.value,'Just% 99.50%');
+  assert.equal(line.y,45);
+  calls.length=0;
+  drawPlayHud(ctx,projection,480,360,chart,hud,[],0,'#000000',undefined,undefined,{justPercent:null});
+  assert.equal(calls.find(c=>String(c.value).startsWith('Just%')).value,'Just% --');
 });
 
 test('judgment projection preserves JUST rise and EARLY/LATE depth, tracking and fades',()=>{

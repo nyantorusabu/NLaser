@@ -1,5 +1,6 @@
-import {beatmapFixture} from './sb3-audio-fixture.mjs';
 import {readFileSync} from 'node:fs';
+import {fixtureOriginal} from './original-pack.mjs';
+import {wav} from './scratch-audio-fixture.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
@@ -65,8 +66,13 @@ test('held laser spans and release gates match the recorded Scratch inputs', {sk
 test('packed browser keeps a released laser visible during grace, then removes it',
   {skip:!source||!deps,timeout:30_000},async t=>{
     const {default:packed}=await import('../dist/server/index.js');
+    const all=parseProject(JSON.parse(readFileSync(source,'utf8')));
+    const kill=all.charts.find(c=>c.title.toLowerCase()==='kill the night'&&c.difficulty.toLowerCase()==='hard');
+    const originalFixture={...all,charts:[kill],embeddedAudio:{[kill.songRow]:'1234567890abcdef1234567890abcdef.wav'}};
     const server=createServer(async(req,res)=>{
-      const response=await packed.fetch(new Request(new URL(req.url,'http://127.0.0.1')));
+      const url=new URL(req.url,'http://127.0.0.1'),hit=fixtureOriginal(originalFixture,url);
+      if(hit){res.setHeader('content-type',hit[1]);res.end(hit[0]);return;}
+      const response=await packed.fetch(new Request(url));
       res.writeHead(response.status,Object.fromEntries(response.headers));
       res.end(Buffer.from(await response.arrayBuffer()));
     }).listen(0,'127.0.0.1');
@@ -80,9 +86,19 @@ test('packed browser keeps a released laser visible during grace, then removes i
     await page.addInitScript(()=>{
       let time=0,ident=0,lastMove=null,lastLine=null;
       const callbacks=new Map(),strokes=[];
-      Object.defineProperty(window,'AudioContext',{value:class{get currentTime(){return time}async resume(){}}});
-      window.requestAnimationFrame=fn=>{callbacks.set(++ident,fn);return ident;};
-      window.cancelAnimationFrame=id=>callbacks.delete(id);
+      Object.defineProperty(window,'AudioContext',{value:class{
+        get currentTime(){return time}
+        async resume(){}
+        async decodeAudioData(){return {duration:160};}
+        createGain(){return {gain:{value:1,setTargetAtTime(){},connect(){}},connect(){},disconnect(){}};}
+        createBufferSource(){return {connect(){},disconnect(){},addEventListener(){},removeEventListener(){},start(){},stop(){}};}
+      }});
+      const nativeRAF=requestAnimationFrame.bind(window),nativeCancel=cancelAnimationFrame.bind(window);
+      window.requestAnimationFrame=fn=>{
+        if(document.body?.dataset?.phase==='playing'){callbacks.set(++ident,fn);return ident;}
+        return nativeRAF(fn);
+      };
+      window.cancelAnimationFrame=id=>{if(callbacks.delete(id))return;nativeCancel(id);};
       const ctx=CanvasRenderingContext2D.prototype;
       const move=ctx.moveTo,line=ctx.lineTo,stroke=ctx.stroke;
       ctx.moveTo=function(x,y){if(this.canvas.id==='canvas')lastMove=[x,y];return move.call(this,x,y);};
@@ -94,7 +110,7 @@ test('packed browser keeps a released laser visible during grace, then removes i
       window.playLaserFrames=frames=>{
         for(const [ms] of frames){
           strokes.length=0;
-          time=(4000+ms)/1000;
+          time=(4*60000/165+ms)/1000;
           const queue=[...callbacks.values()];
           callbacks.clear();
           queue.forEach(fn=>fn(time*1000));
@@ -103,11 +119,20 @@ test('packed browser keeps a released laser visible during grace, then removes i
         return {width:canvas.width,height:canvas.height,strokes};
       };
     });
+    await page.route('https://assets.scratch.mit.edu/**',r=>r.fulfill({
+      headers:{'Access-Control-Allow-Origin':'*'},contentType:'audio/wav',body:wav,
+    }).catch(()=>{}));
     await page.goto('http://127.0.0.1:'+server.address().port);
-    await page.locator('#project').setInputFiles(beatmapFixture('reference.sb3',readFileSync(source)));
+    await page.waitForFunction(()=>!document.querySelector('#start').disabled,null,{timeout:20000,polling:25});
+    const readyPhase=p=>page.waitForFunction(x=>document.body.dataset.phase===x&&document.querySelector('#song-picker')?.inert===false,p,{polling:25,timeout:12000});
+    await page.getByRole('button',{name:'PRESS START'}).click();await page.waitForFunction(()=>document.body.dataset.phase==='packs',null,{polling:25});
+    await readyPhase('packs');
+    await page.getByRole('button',{name:'Re:LASER',exact:true}).click();
+    await readyPhase('songs');
     await page.getByRole('button',{name:/^Kill the Night$/i}).click();
+    await readyPhase('difficulty');
     await page.getByRole('button',{name:/^Hard\b/i}).click();
-    await page.waitForFunction(()=>document.body.dataset.phase==='playing');
+    await page.waitForFunction(()=>document.body.dataset.phase==='playing',null,{polling:25,timeout:12000});
     const run=fixture.runs.find(r=>r.mode==='release');
     const released=run.frames.find(([ms,mask])=>ms>1900&&mask===0)[0];
     const shot=run.samples.find(s=>s.ms>=released&&s.active.some(a=>a.from===12));

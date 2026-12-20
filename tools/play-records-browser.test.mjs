@@ -53,7 +53,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' saves record on resu
    window.cancelAnimationFrame=k=>k<0?pending.delete(k):cancelFrame(k);
    window.rebase=()=>{origin=time;};
    window.drawAt=ms=>{
-    time=origin+(4000+ms)/1000;
+    time=origin+(2000+ms)/1000;
     const queue=[...pending.values()];pending.clear();queue.forEach(fn=>fn(time*1000));
    };
   });
