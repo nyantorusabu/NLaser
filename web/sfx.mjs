@@ -87,10 +87,19 @@ export function createNoteCues(records){
   }
   pending.clear();
  }
- function start(context,musicStart,schedule,adjustmentMs=0){
+ function start(context,musicStart,schedule,adjustmentMs=0,fromMs=0){
   stop();
   const offsetMs=defaultSfxOffsetMs+(Number.isFinite(adjustmentMs)?adjustmentMs:0);
   let index=0;
+  // SKIP INTRO / PRACTICE restarts pass the first playable note time so cues
+  // for skipped notes (which may still be in the future during the preroll)
+  // are never scheduled at all.
+  const from=Number.isFinite(Number(fromMs))?Number(fromMs):0;
+  if(from>0){
+   let lo=0,hi=times.length;
+   while(lo<hi){const mid=(lo+hi)>>>1;if(times[mid]<from)lo=mid+1;else hi=mid;}
+   index=lo;
+  }
   function pump(){
    timer=null;
    if(context.state==='closed')return;

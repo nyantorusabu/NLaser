@@ -6,6 +6,7 @@ import {drawOriginalArt,loadOriginalArt,loadEditorArt} from './original-art.mjs'
 // Here the stage origin is top-left. Canvas commands own the visible scene;
 // transparent, focusable hit regions preserve native scrolling and activation.
 export const PICK_COLORS={blue:'#aaccff',active:'#6666ff',side:'#aaaaaa',white:'#ffffff'};
+const ink='#25324d';
 const ROW=60, RADIUS=25, LEFT=111, RAIL_START=59, RAIL_END_PAD=21;
 // MENU.sortSong/aT] and MENU.sortDifficults/a%x. Stable strict Scratch
 // comparisons preserve the authored order for ties in either direction.
@@ -77,6 +78,7 @@ export function pickerLayout(w,h,mode,phase,isAll=false){
    'picker-settings':[0,0,portrait?Math.max(55,44/sx):55,portrait?Math.max(55,44/sy):55],
    'offset-minus':[0,153,27,42],
    'offset-plus':[63,153,26,42],
+   ...(isDifficulty||isSongs?{'picker-skip-intro':[4,197,80,32],'picker-practice':[4,233,80,34]}:{}),
   }};
 }
 export function pickerRailFraction(L,y){
@@ -160,6 +162,20 @@ export function drawPicker(ctx,L,state){
   glyph(ctx,'OFFSET',edge+5,151,7.5,78);
   glyph(ctx,'‹',edge+10,178,10,22,'center');glyph(ctx,state.offset,edge+44,178,10,36,'center');glyph(ctx,'›',edge+75,178,10,22,'center');
   for(const id of ['offset-minus','offset-plus'])if(state.focus===id)focus(ctx,...L.controls[id]);
+  // Original game-menu SKIP INTRO field and PRACTICE control live in the
+  // left rail; the browser input layers sit over these Canvas drawings.
+  const optionX=4,optionW=80;
+  ctx.fillStyle=white;ctx.fillRect(optionX,197,optionW,32);
+  glyph(ctx,'SKIP INTRO',optionX+4,205,5.2,optionW-8,'left',ink);
+  glyph(ctx,state.skipIntro||'0',optionX+optionW-14,218,11,optionW-24,'right',ink);
+  glyph(ctx,'s',optionX+optionW-10,219,6,10,'right',ink);
+  if(state.focus==='picker-skip-intro')focus(ctx,optionX,197,optionW,32);
+  const practice=state.practice??'off';
+  ctx.fillStyle=practice==='off'?white:active;ctx.fillRect(optionX,233,optionW,34);
+  const practiceInk=practice==='off'?ink:white;
+  glyph(ctx,'PRACTICE',optionX+4,241,5.2,optionW-8,'left',practiceInk);
+  glyph(ctx,state.practiceLabel||({off:'-',fc:'FC',aj:'AJ'}[practice]??'-'),optionX+optionW/2,255,12,optionW-12,'center',practiceInk);
+  if(state.focus==='picker-practice')focus(ctx,optionX,233,optionW,34);
  }
  poly(ctx,state.hover==='picker-settings'?active:side,[[0,0],[edge+62,0],[edge+62,34],[0,58]]);
  drawOriginalArt(ctx,'settings',edge+30,22,400,{color:'#fff'});
@@ -260,7 +276,7 @@ export function mountPickerStage(root,canvas,getWasm){
  let pending=false,hover=null,dragging=false,entered=null,exiting=null,adjacent=null,layout=null;
  let titleLanding=null,hasLandedFromTitle=false,editorArtRequested=false;
  const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
- const elements=Object.fromEntries([...root.querySelectorAll('button[id]')].map(el=>[el.id,el]));
+ const elements=Object.fromEntries([...root.querySelectorAll('button[id], input[id]')].map(el=>[el.id,el]));
  function redraw(fromFrame=false){
   if(root.hidden){cancelAdjacent();finishResultEntry();finishTitleLanding();return;}
   const w=root.clientWidth,h=root.clientHeight;
@@ -329,13 +345,15 @@ export function mountPickerStage(root,canvas,getWasm){
    filterCount:+(elements['picker-filter']?.dataset.count??0),
    editMode:elements['picker-edit']&&!elements['picker-edit'].hidden?elements['picker-edit'].getAttribute('aria-pressed')==='true':null,
    title:root.querySelector('#pick-title').textContent,offset:root.querySelector('#offset-readout').textContent,
+   skipIntro:elements['picker-skip-intro']?.value,practice:elements['picker-practice']?.dataset.mode??'off',
+   practiceLabel:elements['picker-practice']?.textContent?.replace(/^PRACTICE\s*/,''),
    sortType:elements['picker-sort-type']?.textContent,sortOrder:elements['picker-sort-order']?.textContent,
    scroll:list.scrollTop/L.sy,selected:locked?-1:buttons.indexOf(selection),hovered:locked?-1:buttons.indexOf(hover),focus:locked?null:selection?.id,hover:locked?null:hover?.id,motion,exiting:adjacentFrame?.phase===0?adjacent?.chosen:exiting?.chosen});
   if(exiting&&(exitElapsed>=1000||reduced.matches))exiting.resolve(true);
  }
  function queue(){if(!pending){pending=true;requestAnimationFrame(()=>{pending=false;redraw(true);});}}
  const observer=new MutationObserver(()=>{redraw();});
- observer.observe(root,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['hidden','aria-pressed']});
+ observer.observe(root,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['hidden','aria-pressed','data-mode']});
  observer.observe(document.body,{attributes:true,attributeFilter:['data-phase','data-screen-mode']});
  const size=new ResizeObserver(()=>redraw());size.observe(root);
  list.addEventListener('scroll',queue,{passive:true});
@@ -344,7 +362,7 @@ export function mountPickerStage(root,canvas,getWasm){
   const next=e.target.closest('button');if(next!==hover){hover=next;queue();}
  });
  root.addEventListener('pointerleave',()=>{hover=null;queue();});
- for(const type of ['focusin','focusout'])root.addEventListener(type,queue);
+ for(const type of ['focusin','focusout','input','change'])root.addEventListener(type,queue);
  const rail=root.querySelector('.pick-scroll-rail');
  const drag=e=>{
   if(!layout)return;

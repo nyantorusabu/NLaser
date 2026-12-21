@@ -89,8 +89,11 @@ body:not([data-phase=title]) .entry{display:none}
 .song-picker :is(header,.selection-tuning,.selection,.selection-tools){display:contents}
 .song-picker :is(h2,.selection-tuning>span,#offset-readout){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .song-picker button{opacity:0;-webkit-tap-highlight-color:transparent}
+.song-picker input#picker-skip-intro{position:absolute;opacity:0;min-width:0;min-height:0;margin:0;padding:0;border:0;background:transparent;color:transparent;caret-color:transparent;font-size:16px;z-index:1;appearance:textfield;-moz-appearance:textfield}
+.song-picker input#picker-skip-intro::-webkit-outer-spin-button,.song-picker input#picker-skip-intro::-webkit-inner-spin-button{appearance:none;margin:0}
+body:not([data-phase=songs]):not([data-phase=difficulty]) :is(#picker-practice,#picker-skip-intro){display:none}
 .song-picker button svg{display:none}
-.song-picker:is(.pick-entering,.pick-exiting) :is(button,#pick-list,.pick-scroll-rail){pointer-events:none}
+.song-picker:is(.pick-entering,.pick-exiting) :is(button,input,#pick-list,.pick-scroll-rail){pointer-events:none}
 .song-picker button[id]{position:absolute;min-width:0;min-height:0;padding:0;z-index:1}
 .song-picker #picker-settings{z-index:2}
 #pick-list{position:absolute;overflow-x:hidden;overflow-y:auto;scrollbar-width:none;overscroll-behavior:contain;padding-bottom:84px;scroll-padding-bottom:84px}
