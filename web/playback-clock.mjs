@@ -105,6 +105,32 @@ export function musicStartTime(contextTime, chartOffsetMs, imported) {
   return contextTime + Math.max(SCHEDULE_AHEAD_SECONDS, RELASER_PREROLL_SECONDS - offset / 1000);
 }
 
+// SKIP INTRO: Re:LASER's Scratch build fast-forwards through the intro by
+// raising the pitch and then slowing down to align. This port never
+// fast-forwards: the recording starts directly at the audio position that
+// still leaves the original four-second preparation before the skip point
+// (`skipMs` chart milliseconds after beat 0), with the same 200 ms
+// schedule-ahead minimum as a normal start. `audioOrigin` is the context time
+// of audio zero, so playbackTimeMs() and SFX cues use one coherent epoch:
+// at `contextTime + 4 s` the chart time equals `skipMs`, and during the
+// preparation the chart clock runs from `skipMs - 4000`. A skip target past
+// the recording (or on the practice meter / non-imported chart) falls back to
+// the normal start clock.
+export function skipIntroStart(contextTime, chartOffsetMs, skipMs, imported = true, audioDurationMs = Infinity) {
+  const offset = Number.isFinite(Number(chartOffsetMs)) ? Number(chartOffsetMs) : 0;
+  const requested = Number.isFinite(Number(skipMs)) ? Math.max(0, Number(skipMs)) : 0;
+  const duration = Number.isFinite(Number(audioDurationMs)) && audioDurationMs > 0 ? Number(audioDurationMs) : Infinity;
+  if (!imported || requested <= 0 || offset + requested > duration) {
+    const musicStart = musicStartTime(contextTime, offset, imported);
+    return { startAt: musicStart, audioStartMs: 0, audioOrigin: musicStart, skipMs: 0 };
+  }
+  const targetAudioMs = offset + requested;
+  const startAt = contextTime + Math.max(SCHEDULE_AHEAD_SECONDS, RELASER_PREROLL_SECONDS - targetAudioMs / 1000);
+  const audioStartMs = Math.max(0, targetAudioMs - (RELASER_PREROLL_SECONDS - SCHEDULE_AHEAD_SECONDS) * 1000);
+  const audioOrigin = startAt - audioStartMs / 1000;
+  return { startAt, audioStartMs, audioOrigin, skipMs: requested };
+}
+
 export function playbackTimeMs(adjustedContextTime, musicStart, inputOffsetMs) {
   return (adjustedContextTime - musicStart) * 1000 - inputOffsetMs;
 }

@@ -46,6 +46,9 @@ struct Engine {
     incoming_open: Vec<usize>, active: Vec<usize>, last_time: Option<f64>,
     order_position: Vec<usize>, expired_unblocked: BinaryHeap<Reverse<usize>>,
     deferred_unblocked: BinaryHeap<Reverse<usize>>, revisiting: Option<usize>,
+    // Targets whose incoming link started in a skipped intro/practice region:
+    // they behave as ordinary notes instead of held link joints.
+    detached: Vec<bool>,
     // (note, kind, log_note, signed error ms, source: 1=manual press incl. link
     // head, 2=held link completion, 3=link break/target miss, 4=note timeout/far miss)
     judgments: Vec<(usize,u8,usize,f64,u8)>,
@@ -85,10 +88,47 @@ impl Engine {
         self.expired_unblocked.clear();
         self.deferred_unblocked.clear();
         self.revisiting=None;
+        self.detached.clear();
+        self.detached.resize(self.notes.len(),false);
         self.progress.resize(self.links.edges.len(),Progress::Pending);
         self.progress.fill(Progress::Pending);
         self.incoming_open.clear();
         self.incoming_open.extend(self.links.incoming.iter().map(Vec::len));
+    }
+    // SKIP INTRO / PRACTICE rewind: notes strictly before `threshold` (the same
+    // authored note-time axis as note_time(), i.e. chart offset + chart ms) are
+    // passed without a judgement, score penalty or combo break. Links touching
+    // a skipped note finish without scoring; a remaining target whose incoming
+    // links all came from skipped notes is detached and played as a normal note.
+    fn skip_before(&mut self, threshold: f64) -> usize {
+        if !threshold.is_finite() { return 0; }
+        let count=self.notes.len();
+        let mut skipped=vec![false;count];
+        let mut total=0usize;
+        for (i,n) in self.notes.iter_mut().enumerate() {
+            if n.time<threshold { n.handled=true; n.state=5; skipped[i]=true; total+=1; }
+        }
+        if total==0 { return 0; }
+        self.detached.resize(count,false);
+        let mut skipped_incoming=vec![0usize;count];
+        let mut playable_incoming=vec![0usize;count];
+        for (index,edge) in self.links.edges.iter().enumerate() {
+            if skipped[edge.from]||skipped[edge.to] {
+                self.progress[index]=Progress::Done;
+                if skipped[edge.from]&&!skipped[edge.to] {skipped_incoming[edge.to]+=1;}
+            } else {
+                playable_incoming[edge.to]+=1;
+            }
+        }
+        for to in 0..count {
+            if skipped[to] {self.incoming_open[to]=0;continue;}
+            self.incoming_open[to]=playable_incoming[to];
+            if skipped_incoming[to]>0&&playable_incoming[to]==0&&!self.links.incoming[to].is_empty() {
+                self.detached[to]=true;
+            }
+        }
+        self.active.clear();
+        total
     }
     fn score(&mut self, note: usize, kind: u8, delta: f64, log_note: usize, source: u8) {
         // The fourth field is the timing error used by the timing bar and Just%:
@@ -151,7 +191,7 @@ impl Engine {
         self.feedback.push(Feedback{kind:4,from,to:from,fraction:0.});
         // A missed independent note counts once. Its immediate links each miss
         // separately; a downstream joint can still be picked up without a head hit.
-        if self.links.incoming[from].is_empty() {self.score(from,4,t-self.notes[from].time,from,4);}
+        if self.links.incoming[from].is_empty()||self.detached.get(from).copied().unwrap_or(false) {self.score(from,4,t-self.notes[from].time,from,4);}
         for j in 0..self.links.outgoing[from].len() {
             let i=self.links.outgoing[from][j];
             if self.progress[i]==Progress::Pending {
@@ -243,7 +283,7 @@ impl Engine {
                 self.miss_note(i,t);
                 continue;
             }
-            if !self.links.incoming[i].is_empty() {
+            if !self.links.incoming[i].is_empty()&&!self.detached.get(i).copied().unwrap_or(false) {
                 if n.time-t<half_frame && Self::lane_hits(held,n.lane,n.width) {
                     self.notes[i].handled=true;
                     self.notes[i].state=1;
@@ -304,6 +344,9 @@ macro_rules! state { ($name:ident,$($body:tt)*)=>{ ENGINE.with(|e| {let mut borr
 #[no_mangle] pub extern "C" fn mark_head(index:usize) {state!(e, if let Some(n)=e.notes.get_mut(index){n.head=true})}
 #[no_mangle] pub extern "C" fn compile() {state!(e,e.compile())}
 #[no_mangle] pub extern "C" fn reset() {state!(e,e.reset())}
+// Pass every note strictly before `time` (authored note time = offset + chart ms)
+// without judging it. Returns how many notes were skipped.
+#[no_mangle] pub extern "C" fn skip_before(time:f64)->usize {state!(e,e.skip_before(time))}
 #[no_mangle] pub extern "C" fn tick(t:f64,mask:u8) {state!(e,e.judge_frame(t,mask,0))}
 #[no_mangle] pub extern "C" fn press(k:u8,t:f64) {state!(e,e.press(k,t))}
 #[no_mangle] pub extern "C" fn judge_frame(t:f64,held:u8,pressed:u8) {state!(e,e.judge_frame(t,held,pressed))}
@@ -487,6 +530,44 @@ mod tests {
         assert!(sources.contains(&(0,4)));
         assert!(sources.iter().any(|&(note,source)|note==1&&source==4));
         assert!(sources.iter().any(|&(note,source)|note==2&&source==3));
+    }
+
+    #[test] fn skip_before_passes_notes_without_judgement_and_detaches_crossing_links() {
+        let mut e=Engine::default();
+        e.configure(120.,100.);
+        // beat1=600, beat2=1100, beat3=1600, beat4=2100, beat5=2600; link 1->2 crosses a 1200 ms skip.
+        for (beat,lane) in [(1.,1.),(2.,2.),(3.,2.),(4.,3.),(5.,4.)] {
+            e.notes.push(Note{beat,time:0.,z:0.,lane,width:1.,head:false,state:0,handled:false});
+        }
+        e.pairs.push((1,2));e.compile();
+        assert_eq!(e.skip_before(1200.),2);
+        assert_eq!((e.notes[0].state,e.notes[1].state),(5,5));
+        assert_eq!((e.notes[0].handled,e.notes[1].handled),(true,true));
+        assert!(e.detached[2]);
+        assert_eq!(e.incoming_open[2],0);
+        assert!(e.progress[0]==Progress::Done);
+        // The skipped notes never create MISS or combo breaks; later notes stay clean.
+        e.judge_frame(1250.,0,0);
+        assert_eq!((e.just,e.far,e.miss,e.combo,e.best),(0,0,0,0,0));
+        assert_eq!(e.judgments.len(),0);
+        assert!(e.offset_average.delta().is_nan());
+        // The detached target is a normal pressable note (not a held joint).
+        e.judge_frame(1600.,2,2);
+        assert_eq!((e.just,e.far,e.miss),(1,0,0));
+        // A later skipped-independent note still judges normally.
+        e.judge_frame(2100.,4,4);
+        assert_eq!(e.just,2);
+        // reset restores every link/state so a later rewind can skip elsewhere.
+        e.reset();
+        assert_eq!(e.skip_before(0.),0);
+        e.judge_frame(560.,1,1);
+        assert_eq!((e.just,e.miss),(1,0));
+        // A detached target that times out is scored as a normal MISS.
+        e.reset();
+        assert_eq!(e.skip_before(1200.),2);
+        e.judge_frame(2300.,0,0);
+        assert!(e.miss>=1);
+        assert!(e.judgments.iter().any(|&(note,kind,_,_,_)|note==2&&kind==4));
     }
 
     #[test] fn beat_time_maps_tempo_markers_backwards_for_the_lead_in() {
