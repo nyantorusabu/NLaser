@@ -158,7 +158,10 @@ impl Engine {
         // The fifth field lets the timing bar keep manual presses and tap misses
         // while excluding Long continuation/completion/target misses.
         self.judgments.push((note,kind,log_note,delta,source));
-        if kind!=4 {self.feedback.push(Feedback{kind,from:note,to:note,fraction:0.});}
+        // A held link completion scores but does not create a success label.
+        // Actual presses still show feedback. MISS glyphs come from the
+        // separate head-timeout and broken-link paths to avoid duplicates.
+        if source==1 && kind!=4 {self.feedback.push(Feedback{kind,from:note,to:note,fraction:0.});}
         self.last=kind; self.delta=delta;
         match kind {
             1 => {self.just+=1; self.combo+=1;}
@@ -652,6 +655,48 @@ mod tests {
         e.judge_frame(1520.,0,0);
         e.judge_frame(1575.,0,0);
         assert_eq!((e.just,e.miss),(3,1),"legacy lane/keyboard links retain the original grace and completion");
+    }
+
+    fn held_chain() -> Engine {
+        let mut e=Engine::default();
+        e.configure(120.,0.);
+        for beat in [1.,2.,3.,4.] {
+            e.notes.push(Note{beat,time:0.,z:0.,lane:1.,width:1.,head:false,state:0,handled:false});
+        }
+        e.pairs.extend([(0,1),(1,2),(2,3)]);
+        e.compile();
+        e
+    }
+
+    #[test] fn held_link_success_counts_but_only_manual_taps_show_a_success_glyph() {
+        let mut e=held_chain();
+        e.judge_frame(490.,1,0); // held without a new press is not a new head
+        assert_eq!(e.just,0);
+        e.judge_frame(500.,1,1);
+        assert_eq!(e.feedback.iter().map(|f|f.kind).collect::<Vec<_>>(),vec![1]);
+        for ms in (520..=2000).step_by(20) {
+            e.judge_frame(f64::from(ms),1,0);
+            assert!(e.feedback.is_empty(),"held success popup at {ms}ms");
+        }
+        assert_eq!((e.just,e.far,e.miss,e.combo),(4,0,0,4));
+        assert_eq!(e.judgments[0].4,2);
+    }
+
+    #[test] fn a_broken_link_retains_miss_and_a_held_joint_restarts_without_a_press() {
+        let mut e=held_chain();
+        e.judge_frame(500.,1,1);
+        let mut miss_popup=false;
+        for ms in (520..=780).step_by(20) {
+            e.judge_frame(f64::from(ms),0,0);
+            miss_popup|=e.feedback.iter().any(|f|f.kind==4);
+        }
+        assert!(miss_popup);
+        assert_eq!((e.miss,e.combo),(1,0));
+        for ms in (800..=2000).step_by(20) {
+            e.judge_frame(f64::from(ms),1,0);
+        }
+        assert_eq!((e.just,e.far,e.miss,e.combo),(3,0,1,2));
+        assert_eq!(e.judgments[0].4,2);
     }
 
     #[test] fn skip_before_passes_notes_without_judgement_and_detaches_crossing_links() {
