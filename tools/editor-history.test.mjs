@@ -54,15 +54,19 @@ test('selection supports additive toggling, rectangular ranges, delete and stabl
  assert.deepEqual(picked,[n1,n2]);assert.deepEqual([...editor.selected],[n1,n2]);
  editor.selectInRect({beatMin:3,laneMin:1,laneMax:1,beatMax:3},{additive:true});
  assert.deepEqual([...editor.selected],[n1,n2,n3]);
- // Linked notes cannot be deleted, and the selection stays intact after the error.
- assert.throws(()=>editor.removeSelected(),/リンク中/);assert.equal(editor.selected.size,3);
- editor.clearSelection();editor.select(n2);editor.select(n4,{additive:true});
+ // Linked notes can be removed too; edges and incoming link ids are cleaned and undo restores them.
+ assert.equal(editor.removeSelected(),true);assert.equal(editor.notes.length,1);
+ assert.deepEqual(editor.value().edges,[]);
+ assert.equal(editor.undo(),true);assert.equal(editor.notes.length,4);
+ assert.deepEqual(editor.value().edges,[[0,2]]);
+ assert.deepEqual(editor.value().notes.map(n=>n.id),[1,2,3,4]);
+ editor.clearSelection();editor.select(editor.at(2,2));editor.select(editor.at(4,3),{additive:true});
  assert.equal(editor.removeSelected(),true);assert.equal(editor.notes.length,2);
  assert.equal(editor.dirty,true);assert.equal(editor.undo(),true);assert.equal(editor.notes.length,4);
  assert.deepEqual(editor.value().notes.map(n=>n.id),[1,2,3,4]);
- editor.select(n2);editor.select(n4,{additive:true});assert.equal(editor.removeSelected(),true);
- editor.selectAll();editor.select(editor.at(1,1),{toggle:true});
- assert.throws(()=>editor.removeSelected(),/リンク中/);
+ editor.selectAll();assert.equal(editor.removeSelected(),true);assert.equal(editor.notes.length,0);
+ assert.equal(editor.undo(),true);assert.equal(editor.notes.length,4);
+ assert.deepEqual(editor.value().edges,[[0,2]]);
 });
 
 test('copy/paste preserves internal link references, stable ids and row order',()=>{
@@ -112,9 +116,14 @@ test('group move is one history entry and linking standalone nodes is undone saf
  assert.equal(editor.linkNotes(editor.at(2,2),editor.at(4,3)),true);
  assert.deepEqual(editor.at(2,2).links,[4]);assert.deepEqual(editor.value().edges,[[0,2],[1,3]]);
  assert.equal(editor.protectedNote(editor.at(2,2)),true);assert.equal(editor.protectedNote(editor.at(4,3)),true);
- assert.throws(()=>editor.move(editor.at(2,2),3,3),/リンク中/);
+ // A linked note still moves; undo restores the link and position.
+ assert.equal(editor.move(editor.at(2,2),3,3),true);assert.equal(editor.undo(),true);
  assert.equal(editor.undo(),true);assert.deepEqual([...editor.value().edges],[[0,2]]);assert.deepEqual(editor.at(2,2).links,[]);
- assert.throws(()=>editor.linkNotes(editor.at(1,1),editor.at(2,2)),/リンク中/);
+ // Linking an already linked head branches (a to b and c).
+ assert.equal(editor.linkNotes(editor.at(1,1),editor.at(2,2)),true);
+ assert.deepEqual(editor.at(1,1).links,[3,2]);assert.equal(editor.value().edges.length,2);
+ assert.equal(editor.unlinkNotes(editor.at(1,1),editor.at(2,2)),true);
+ assert.deepEqual(editor.at(1,1).links,[3]);assert.deepEqual([...editor.value().edges],[[0,2]]);
 });
 
 test('NODENOTE node toggle accepts fractional X-grid lanes inside the playable 1..4 range',()=>{

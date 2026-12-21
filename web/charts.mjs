@@ -124,11 +124,11 @@ export function scratchChartRows(project) {
   return {rows,main};
 }
 
-export function parseProject(project,{preserveModReferences=true}={}) {
+export function parseProject(project,{preserveModReferences=true,includeEmpty=false}={}) {
   const {rows,main}=scratchChartRows(project);
   const mods=project.targets.map(x=>x?.name).filter(n=>typeof n==='string' && /^MOD-/i.test(n));
   const legacy=Object.values(main?.variables??{}).some(x=>Array.isArray(x)&&x[0]==='Editor-TIM');
-  const charts=parseRows(rows,{legacy,preserveModReferences});
+  const charts=parseRows(rows,{legacy,preserveModReferences,includeEmpty});
   const music=project.targets.find(x=>x?.name==='MUSIC');
   const sounds=music ? music.sounds : main?.sounds;
   const soundIndex=new Map(),declaredSounds=new Set();
@@ -155,7 +155,7 @@ export async function readRustLaserMap(file) {
   if (typeof file?.name!=='string'||!file.name.toLowerCase().endsWith('.rlmap'))
     throw Error('拡張子 .rlmap のファイルを選んでください。');
   if (!file.size||file.size>MAX_FILE)throw Error('64 MB以下の空でない .rlmap を選んでください。');
-  const magic=new Uint8Array(await file.slice(0,4).arrayBuffer());
+  const magic=typeof file.slice==='function'?new Uint8Array(await file.slice(0,4).arrayBuffer()):new Uint8Array(0);
   if(magic.length===4&&magic[0]===0x50&&magic[1]===0x4b&&magic[2]===3&&magic[3]===4)
     return readNativeMap(file,(archive,name,limit)=>readScratchMember(archive,name,limit,'RLMAP'),async archive=>{
       const {members,count}=await scratchDirectory.get(archive);
@@ -171,7 +171,7 @@ export async function readRustLaserMap(file) {
   } catch {throw Error('.rlmap をUTF-8のJSONとして読み込めません。');}
   if(data?.kind!=='rustlaser-map'||data.version!==1||!Array.isArray(data.project?.targets))
     throw Error('対応する .rlmap v1 ではありません。');
-  const {charts}=parseProject(data.project);
+  const {charts}=parseProject(data.project,{includeEmpty:true});
   if(!charts.length)throw Error('対応する4キーMapがありません。');
   const title=(typeof data.title==='string'?data.title:file.name.slice(0,-6))
     .replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,180).replace(/[\uD800-\uDBFF]$/u,'')
@@ -187,7 +187,7 @@ function originalLabel(op,displayKey,sortKey){
   // cell (including color/decoration directives), not the rendered label.
   return raw===label?{[displayKey]:label}:{[displayKey]:label,[sortKey]:raw};
 }
-export function parseRows(rows,{legacy=false,preserveModReferences=true}={}) {
+export function parseRows(rows,{legacy=false,preserveModReferences=true,includeEmpty=false}={}) {
   const heightScale=legacy?2:1;
   if(rows.length>MAX_ROWS)throw Error('Mapの行数の上限を超えています。');
   let song=null,chart=null,head=0,guideLinks=0;
@@ -247,7 +247,7 @@ export function parseRows(rows,{legacy=false,preserveModReferences=true}={}) {
       }
     });
   }
-  return charts.filter(c=>c.notes.length);
+  return includeEmpty?charts:charts.filter(c=>c.notes.length);
 }
 
 // One menu entry per authored song header, in original order.

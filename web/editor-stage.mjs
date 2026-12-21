@@ -158,7 +158,7 @@ export function mountChartEditor(root){
  zoom.min=String(Math.sqrt(MIN_ZOOM));zoom.max=String(Math.sqrt(MAX_ZOOM));
  xGrid.min='1';xGrid.max='16';xGrid.step='1';
  let selectedRecording=null,activeRecordingName='',recordingJob=null;
- let localClipboard=null,selectionDrag=null,selectionRect=null,touchMove=null,linkStart=null;
+ let localClipboard=null,selectionDrag=null,selectionRect=null,touchMove=null,linkStart=null,pan=null,panFrame=0;
  const dirty=()=>Boolean(working?.dirty||selectedRecording);
  const setStatus=text=>{if(live.textContent!==text)live.textContent=text;};
  const modPanel=mountEditorMods(root.querySelector('.editor-mods'),{
@@ -228,6 +228,7 @@ export function mountChartEditor(root){
  function paint(){
   if(!working||root.hidden||!ctx)return;
   layout();if(!geometry)return;
+  field.dataset.scrollBeat=String(Number(base.toFixed(4)));
   modal.hidden=!confirming;
   const hideExport=confirming||saving||Boolean(recordingJob)||modPanel.visible||!settings.export;
   if(hideExport&&!exportDetails.hidden)exportDetails.open=false;
@@ -628,10 +629,19 @@ export function mountChartEditor(root){
   const near=palette.graph&&point?noteNearPoint(point):null;
   const hit=near??working.at(cell.beat,cell.lane);
   dragging={id:e.pointerId,start:cell,startPoint:point?{beat:point.beat,lane:point.lane}:null,hit,
+   startClient:{x:e.clientX,y:e.clientY},lastClient:{x:e.clientX,y:e.clientY},lastTime:e.timeStamp||performance.now(),velocity:0,
    note:mode==='move'?hit:null,
    group:mode==='move'&&hit&&working.selected.size>1&&working.selected.has(hit)?[...working.selected]:null};
   field.focus({preventScroll:true});field.setPointerCapture(e.pointerId);paint();
  });
+ const maxBase=()=>Math.min(limit(),Math.max(0,base));
+ const applyPan=dyClient=>{
+  if(!pan||!geometry)return;
+  const dy=dyClient/geometry.sy;
+  base=Math.min(limit(),Math.max(0,pan.startBase-dy/geometry.grid.distance));
+  paint();
+ };
+ const stopPanMomentum=()=>{if(panFrame){cancelAnimationFrame(panFrame);panFrame=0;}};
  field.addEventListener('pointermove',e=>{
   if(selectionDrag?.id===e.pointerId){
    const point=pointAt(e);if(!point||!geometry)return;
@@ -645,10 +655,46 @@ export function mountChartEditor(root){
     laneMin:selectionRect.start.lane,laneMax:selectionRect.end.lane},{additive:true});
    paint();return;
   }
-  if(e.pointerType==='mouse'||dragging?.id===e.pointerId){current=xy(e);paint();}
+  if(pan?.id===e.pointerId){
+   const now=e.timeStamp||performance.now(),dt=Math.max(1,now-pan.lastTime);
+   pan.velocity=(e.clientY-pan.lastY)/dt;pan.lastY=e.clientY;pan.lastTime=now;
+   applyPan(e.clientY-pan.startY);
+   return;
+  }
+  if(dragging?.id===e.pointerId){
+   const dx=e.clientX-dragging.startClient.x,dy=e.clientY-dragging.startClient.y;
+   const distance=Math.hypot(dx,dy);
+   // Touch/pen vertical drags scroll the timeline; taps still toggle or move notes.
+   if(e.pointerType!=='mouse'&&mode!=='select'&&distance>=8&&Math.abs(dy)>=Math.abs(dx)*.75&&!(mode==='move'&&dragging.hit)){
+    stopPanMomentum();
+    pan={id:e.pointerId,startBase:base,startY:dragging.startClient.y,lastY:e.clientY,
+     lastTime:e.timeStamp||performance.now(),velocity:0};
+    dragging=null;current=null;applyPan(e.clientY-pan.startY);
+    return;
+   }
+   if(e.pointerType==='mouse'||dragging?.id===e.pointerId){current=xy(e);paint();}
+  }
  });
  field.addEventListener('pointerleave',()=>{if(!dragging&&!selectionDrag){current=null;paint();}});
  field.addEventListener('pointerup',e=>{
+  if(pan?.id===e.pointerId){
+   const gesture=pan;pan=null;
+   base=snapBeat(Math.min(limit(),Math.max(0,base)),divide);
+   const speed=gesture.velocity;
+   if(gesture.velocity&&Math.abs(speed)>.02&&geometry){
+    let velocity=speed;
+    const glide=()=>{
+     if(velocity===0||!geometry){panFrame=0;return;}
+     const step=velocity*16.7;
+     const next=Math.min(limit(),Math.max(0,base-step/geometry.grid.distance));
+     if(next===base){panFrame=0;return;}
+     base=next;velocity*=.9;paint();
+     if(Math.abs(velocity)>.02)panFrame=requestAnimationFrame(glide);else{panFrame=0;base=snapBeat(base,divide);paint();}
+    };
+    stopPanMomentum();panFrame=requestAnimationFrame(glide);
+   }else paint();
+   return;
+  }
   if(selectionDrag?.id===e.pointerId){
    const drag=selectionDrag;selectionDrag=null;selectionRect=null;
    const point=pointAt(e);if(point)drag.last={beat:point.beat,lane:point.lane};
@@ -698,6 +744,7 @@ export function mountChartEditor(root){
   });
  });
  for(const type of ['pointercancel','lostpointercapture'])field.addEventListener(type,e=>{
+  if(pan?.id===e.pointerId){pan=null;stopPanMomentum();base=snapBeat(Math.min(limit(),Math.max(0,base)),divide);paint();}
   if(dragging?.id===e.pointerId){dragging=null;current=null;paint();}
   if(selectionDrag?.id===e.pointerId){selectionDrag=null;selectionRect=null;paint();}
  });
