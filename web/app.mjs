@@ -1279,7 +1279,8 @@ async function launchChartEditor(song,entry,origin){
     for(const {id,name,language,entry:member} of sources){
      const bytes=archive?await readNativeModMember(archive,member):null;
      if(!bytes)throw Error('この譜面のModソースを読み込めません。');
-     modSources.push(await readModSource(language,new File([bytes],name),id));
+     // Stored archives keep their exact bytes even when outside the safe subset.
+     modSources.push(await readModSource(language,new File([bytes],name),id,{rejectUnsupported:false}));
     }
    }
    source={...score};delete source.nativeSourceIndex;

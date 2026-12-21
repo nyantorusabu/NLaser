@@ -1,5 +1,10 @@
-// Authoring source only. Registering a Mod never makes it run or load anything.
+// Authoring source storage plus static validation through the safe runtime
+// boundary. Registering or inspecting a Mod never evaluates its code.
 import {projectText,readScratchSpriteAsset} from './charts.mjs';
+import {ModError} from './mod-errors.mjs';
+import {parseModTypeScript} from './mod-ts.mjs';
+import {buildHikkakuSprite} from './mod-hikkaku.mjs';
+import {compileScratchTarget} from './mod-scratch-runtime.mjs';
 
 const MiB=1024*1024;
 export const MOD_SOURCE_FORMATS=Object.freeze({
@@ -35,14 +40,17 @@ const scratchPen=new Set(('pen_clear pen_stamp pen_penDown pen_penUp pen_setPenC
 
 // Copy exactly the selected source bytes. Only the explicit choice can
 // distinguish the two .ts formats. No parsing TypeScript through eval/import.
-export async function readModSource(language,file,id){
+export async function readModSource(language,file,id,{rejectUnsupported=true}={}){
  const spec=Object.hasOwn(MOD_SOURCE_FORMATS,language)?MOD_SOURCE_FORMATS[language]:null;
  if(!spec||!validId(id)||!fileName(file?.name)||!file.name.toLowerCase().endsWith(spec.suffix))throw Error('Modの形式とファイルを確認してください。');
  if(!Number.isSafeInteger(file.size)||!file.size||file.size>spec.max)throw Error('Modファイルのサイズが上限を超えています。');
  const bytes=await file.arrayBuffer();
  if(!(bytes instanceof ArrayBuffer)||bytes.byteLength!==file.size)throw Error('Modファイルを読み込めませんでした。');
  const source={id,name:file.name,language,bytes};
- await inspectModSource(source);
+ const inspection=await inspectModSource(source);
+ if(inspection.runtime==='rejected'&&rejectUnsupported)throw Error(inspection.error);
+ // Runtime-only metadata for the editor UI; never part of the saved source.
+ Object.defineProperty(source,'inspection',{value:inspection,enumerable:false,writable:false});
  return source;
 }
 
@@ -95,23 +103,75 @@ async function readSprite(source){
  return {file,sprite,opcodes:[...opcodes].sort(),unsupported:[...unsupported].sort(),extensions:[...extensions],members:spriteAssets(sprite)};
 }
 
+function decodeTypeScript(source){
+ try{
+  const text=decoder.decode(source.bytes);
+  if(!text.trim())throw Error();
+  return text;
+ }catch{throw Error('ModのTypeScriptファイルをUTF-8として読み込めません。');}
+}
+
+function compileTypeScript(source){
+ // A UTF-8 BOM is common in editor files; the stored bytes stay untouched.
+ const text=decodeTypeScript(source).replace(/^\uFEFF/,'');
+ const parsed=parseModTypeScript(source.language,text);
+ if(source.language==='hikkaku-ts'){
+  const sprite=buildHikkakuSprite(parsed);
+  const program=compileScratchTarget(sprite);
+  return {language:source.language,kind:'blocks',text,parsed,sprite,program};
+ }
+ return {language:source.language,kind:'api',text,parsed};
+}
+
+/**
+ * Compile a stored Mod source through the safe validation boundary.
+ * @returns {{language:string,kind:'blocks'|'api',text?:string,parsed?:object,sprite?:object,program?:object}}
+ */
+export async function compileModSource(source){
+ validateModSourceSet([source]);
+ if(source.language==='sprite3'){
+  const {sprite}=await readSprite(source);
+  const program=compileScratchTarget(sprite);
+  return {language:'sprite3',kind:'blocks',sprite,program};
+ }
+ return compileTypeScript(source);
+}
+
 export async function inspectModSource(source){
  validateModSourceSet([source]);
  if(source.language!=='sprite3'){
-  try{if(!decoder.decode(source.bytes).trim())throw Error();}
-  catch{throw Error('ModのTypeScriptファイルをUTF-8として読み込めません。');}
-  return {runtime:'not-enabled',scratchExport:'compiler-required'};
+  try{
+   const compiled=compileTypeScript(source);
+   return {runtime:'limited-sandbox',scratchExport:compiled.language==='hikkaku-ts'?'compiled-blocks':'unsupported-language',
+    imports:compiled.parsed.imports.map(({local,module,imported,namespace})=>({local,module,imported,namespace}))};
+  }catch(error){
+   if(!(error instanceof ModError))throw error;
+   return {runtime:'rejected',error:error.message};
+  }
  }
  const {sprite,opcodes,unsupported,extensions,members}=await readSprite(source);
- return {runtime:'not-enabled',name:sprite.name,scratchExport:unsupported.length?'unsupported-blocks':'check-assets',
+ let runtime='limited-sandbox',runtimeError=null;
+ try{compileScratchTarget(sprite);}
+ catch(error){if(!(error instanceof ModError))throw error;runtime='unsupported-blocks';runtimeError=error.message;}
+ return {runtime,runtimeError,name:sprite.name,scratchExport:unsupported.length?'unsupported-blocks':'check-assets',
   opcodes,unsupported,extensions,assets:[...members]};
 }
 
-// A raw .ts file never enters an SB3. Future static compilers must produce a
-// validated target and resolve all assets before this path is enabled for TS.
+// A raw .ts file never enters an SB3. Hikkaku TypeScript is lowered to
+// validated Scratch-shaped blocks; the dedicated API has no Scratch equivalent.
 export async function buildScratchModCandidate(source){
  validateModSourceSet([source]);
- if(source.language!=='sprite3')return {status:'compiler-required'};
+ if(source.language==='rustlaser-ts')return {status:'unsupported-language'};
+ if(source.language==='hikkaku-ts'){
+  let compiled;
+  try{compiled=compileTypeScript(source);}
+  catch(error){if(!(error instanceof ModError))throw error;return {status:'rejected',message:error.message};}
+  const lower=compiled.program;
+  const outside=[...lower.opcodes].filter(op=>!scratchCore.has(op)&&!scratchPen.has(op));
+  if(outside.length)return {status:'unsupported-blocks',blocks:outside.sort()};
+  const extensions=[...lower.opcodes].some(op=>scratchPen.has(op))?['pen']:[];
+  return {status:'compiled',target:compiled.sprite,opcodes:[...lower.opcodes].sort(),extensions,assets:[]};
+ }
  const {file,sprite,unsupported,extensions,members}=await readSprite(source);
  if(unsupported.length)return {status:'unsupported-blocks',blocks:unsupported};
  const assets=[];let size=0;
