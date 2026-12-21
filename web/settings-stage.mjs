@@ -4,7 +4,7 @@ import {audioPreferences,sfxTiming,SFX_OFFSET_MIN,SFX_OFFSET_MAX,SFX_OFFSET_STEP
 import {MIN_SCROLL_SPEED,MAX_SCROLL_SPEED,SCROLL_SPEED_STEP,normalizeScrollSpeed} from './playfield.mjs';
 // Source: Re:LASER 2.17 OPTION.draw / OPTION.bar. Convert centered,
 // Cartesian Scratch coordinates to the shared Canvas stage's top-left.
-import {PICK_COLORS,glyph,focus,stageViewport} from './picker-stage.mjs';
+import {PICK_COLORS,glyph,focus,stageViewport,easeOut} from './picker-stage.mjs';
 
 // The Account tab opens the separate Nyaitter account stage; it is never the
 // current settings panel (no aria-pressed/aria-controls), so it is drawn as an
@@ -52,15 +52,28 @@ export function settingsLayout(w,h,mode){
  const gameRight=landscape?split-12:width;
  const keyX=mode==='native'?100:120,keyW=mode==='native'?66:40;
  const keyStep=mode==='native'?(gameRight-26-keyX-keyW)/3:50;
+ // Scratch/Full keep the authored OPTION.bar anchors exactly. Native reflows
+ // around the viewport: the SFX OFFSET spur sits near the right edge with its
+ // rounded halo inside the stage and the audio bars stop short of it.
+ const authoredStage=mode!=='native';
+ const spurLength=Math.min(bars['option-sfx-offset'].length,width-80);
+ const spurX=width-32-spurLength/2;
  const placedBars=Object.fromEntries(Object.entries(bars).map(([id,bar])=>{
   const game=bar.y<100,spur=id==='option-sfx-offset';
+  if(authoredStage)return [id,{...bar,x:bar.x+extraX,y:bar.y+(game?0:audioY),length:bar.length}];
   if(landscape&&!game){
-   const length=spur?bar.length:width-split-150;
-   return [id,{...bar,length,x:spur?width-60:split+128+length/2,
+   const length=spur?spurLength:width-split-150;
+   return [id,{...bar,length,x:spur?spurX:split+128+length/2,
     y:spur?112:id==='option-music'?45:75}];
   }
+  if(spur)return [id,{...bar,length:spurLength,x:spurX,y:bar.y+audioY}];
   const growth=game?gameRight-480:extraX*.55;
-  return [id,{...bar,x:bar.x+(spur?extraX:growth/2),y:bar.y+(game?0:audioY),length:bar.length+(spur?0:growth)}];
+  let length=bar.length+growth,x=bar.x+growth/2;
+  if(!game){
+   const left=bar.x-bar.length/2,maxRight=width-79-spurLength;
+   if(left+length>maxRight){length=Math.max(40,maxRight-left);x=left+length/2;}
+  }
+  return [id,{...bar,x,y:bar.y+(game?0:audioY),length}];
  }));
  const controls={'settings-close':[0,0,50,height]};
  for(const [id,{x,y,length}] of Object.entries(placedBars))controls[id]=[x-length/2-10,y-15,length+20,20];
@@ -73,7 +86,7 @@ export function settingsLayout(w,h,mode){
   const col=(width-81)/TABS.length;
   controls[id]=[80+col*i,303+extraY,col-10,35];
  }
- return {...L,controls,bars:placedBars,options:[78,35,mode==='native'?width-90:404,250+extraY],extraX,extraY,audioY,landscape,split,gameRight};
+ return {...L,controls,bars:placedBars,options:[78,35,mode==='native'?width-90:404,250+extraY],extraX,extraY,audioY,landscape,split,gameRight,authoredStage};
 }
 export function roundedStroke(ctx,x1,x2,y,size,color){
  ctx.strokeStyle=color;ctx.lineWidth=size;ctx.lineCap='round';
@@ -84,7 +97,7 @@ function band(ctx,x,y,w,h,color){
  const radius=Math.min(w/2,h/2);
  roundedStroke(ctx,x+radius,x+w-radius,y+h/2,2*radius,color);
 }
-function drawSlider(ctx,extraX,{x,y,length,label},part){
+function drawSlider(ctx,extraX,{x,y,length,label},part,authored=false,width=480){
  const left=x-length/2,right=left+length,marker=left+length*(part?.ratio??0);
  if(label){
   roundedStroke(ctx,left-30,right,y,25,blue);
@@ -92,9 +105,10 @@ function drawSlider(ctx,extraX,{x,y,length,label},part){
   glyph(ctx,label,left-116,y,12,88);
  }else{
   // OPTION.draw jv/jx/jy and its titleless jA bar: a small side spur.
-  roundedStroke(ctx,extraX+370,extraX+480,y,30,white);
-  roundedStroke(ctx,extraX+370,extraX+480,y,25,blue);
-  glyph(ctx,'sfx offset',extraX+402,y-17,8.25,78,'left',blue);
+  const spurLeft=left,spurRight=authored?Math.min(width,left+110):right+16;
+  roundedStroke(ctx,authored?spurLeft:left-16,spurRight,y,30,white);
+  roundedStroke(ctx,authored?spurLeft:left-16,spurRight,y,25,blue);
+  glyph(ctx,'SFX OFFSET',x,y-18,8.25,length+16,'center',blue);
  }
  roundedStroke(ctx,left,right,y-5,4,active);
  dot(ctx,marker,y-5,6,active);dot(ctx,marker,y-5,4,white);
@@ -102,10 +116,13 @@ function drawSlider(ctx,extraX,{x,y,length,label},part){
 }
 export function drawSettings(ctx,L,state,chrome){
  const {width,height,extraX,extraY,audioY,gameRight,landscape,split,controls}=L;
+ const reveal=Math.max(0,Math.min(1,state.reveal??1));
  ctx.fillStyle=white;ctx.fillRect(0,0,width,height);
  ctx.fillStyle=chrome.backActive?active:side;
  ctx.fillRect(0,0,chrome.railWidth,height);
  drawOriginalArt(ctx,'back',25,height/2,chrome.backSize,{color:'#fff'});
+ if(reveal<=0)return;
+ ctx.save();ctx.globalAlpha=reveal;
  if(state.tab==='settings-screen'){
   // OPTION.draw starts the game and audio groups with their own costumes.
   drawOriginalArt(ctx,'option-game',80,20,300,{color:side});
@@ -113,7 +130,7 @@ export function drawSettings(ctx,L,state,chrome){
   drawOriginalArt(ctx,'option-voice',audioX+5,audioHeadingY,400,{color:side});
   roundedStroke(ctx,100,gameRight,20,4,side);
   roundedStroke(ctx,audioX+22,width,audioHeadingY,4,side);
-  for(const [id,bar] of Object.entries(L.bars))drawSlider(ctx,extraX,bar,state.timing.find(part=>part.id===id));
+  for(const [id,bar] of Object.entries(L.bars))drawSlider(ctx,extraX,bar,state.timing.find(part=>part.id===id),L.authoredStage,width);
   const keysY=controls['rebind-1'][1];
   const nativeKeys=controls['rebind-1'][2]>40;
   const keysLeft=nativeKeys?90:105,keysRight=nativeKeys?gameRight-15:325;
@@ -133,8 +150,8 @@ export function drawSettings(ctx,L,state,chrome){
    glyph(ctx,label,x+w/2,y+h/2,10,w-15,'center',selected?white:ink);
   }
  } else {
-  roundedStroke(ctx,101,width,20,4,side);
-  glyph(ctx,state.tab==='settings-touch'?'TOUCH':state.tab==='settings-display'?'DISPLAY':'AUDIO',78,20,8,70,'center',ink);
+  roundedStroke(ctx,101,width,27,4,side);
+  glyph(ctx,state.tab==='settings-touch'?'TOUCH':state.tab==='settings-display'?'DISPLAY':'AUDIO',78,12,8.5,78,'center',ink);
   const [x,y,w,h]=L.options;
   ctx.save();ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip();
   for(const row of state.rows){
@@ -155,6 +172,7 @@ export function drawSettings(ctx,L,state,chrome){
  if(region)focus(ctx,...region);
  if(state.status)glyph(ctx,state.status,276+extraX/2,345+extraY,10,396+extraX,'center',ink);
  else if(chrome.caption)glyph(ctx,chrome.caption,chrome.captionX+extraX/2,chrome.captionY+extraY,chrome.captionSize,425+extraX,'center',active);
+ ctx.restore();
 }
 // UI.slider (am/an): drag speed or SFX offset along its authored inner
 // stroke; the 10-unit padding on either side clamps to that edge.
@@ -233,6 +251,8 @@ export function mountSettingsStage(root,canvas,getWasm){
  }
  audioPreferences.subscribe(refreshVolume);
  let hover=null,pending=false,optionArtRequested=false;
+ let lastTab=null,reveal=1,revealAt=0;
+ const reduce=window.matchMedia('(prefers-reduced-motion: reduce)');
  function queue(){if(!pending){pending=true;requestAnimationFrame(()=>{pending=false;redraw();});}}
  function redraw(){
   if(root.hidden)return;
@@ -255,6 +275,14 @@ export function mountSettingsStage(root,canvas,getWasm){
   for(const panel of optionPanels)place(panel,L.options);
   const activeEl=document.activeElement?.matches(':focus-visible')?document.activeElement:null;
   const current=root.querySelector('button[aria-pressed="true"][aria-controls]')?.id??'settings-screen';
+  if(lastTab!==null&&current!==lastTab&&!reduce.matches){
+   reveal=0;revealAt=performance.now();
+  }
+  lastTab=current;
+  if(revealAt){
+   const t=(performance.now()-revealAt)/180;
+   if(t>=1){reveal=1;revealAt=0;}else reveal=easeOut(t);
+  }
   if(current==='settings-screen'&&!optionArtRequested){optionArtRequested=true;loadOptionArt().then(redraw);}
   const b=root.getBoundingClientRect();
   const panel=optionPanels.find(e=>!e.hidden);
@@ -272,11 +300,12 @@ export function mountSettingsStage(root,canvas,getWasm){
   setStageTextMode(ctx,document.body.dataset.screenMode);
   ctx.setTransform(dw/w*L.sx,0,0,dh/h*L.sy,0,0);
   drawSettings(ctx,L,{tab:current,mode:checked?.value,rows,status:get('settings-status').textContent,
-   focus:focused,
+   focus:focused,reveal,
    keys:[1,2,3,4].map(i=>{const el=buttons['rebind-'+i];return {name:el.textContent,selected:el.getAttribute('aria-pressed')==='true'};}),
    timing:Object.keys(bars).map(id=>{const el=buttons[id];return {id,
     text:get(id+'-readout').textContent,ratio:Math.max(0,Math.min(1,(el.value-el.min)/(el.max-el.min)))};}),
   },chrome);
+  if(revealAt)queue();
  }
  const obs=new MutationObserver(()=>{if(root.hidden)hover=null;else redraw();});
  obs.observe(root,{subtree:true,childList:true,characterData:true,attributes:true,

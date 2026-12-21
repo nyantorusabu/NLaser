@@ -73,7 +73,8 @@ export function pickerLayout(w,h,mode,phase,isAll=false){
   controls:{
    ...(header?{'pick-back':header,
     'picker-sort-type':[right-35,10,30,20],'picker-sort-order':[right-5,10,20,20]}:{}),
-   ...(isAll?{'picker-filter':[0,207,Math.max(88,44/sx),Math.max(39,44/sy)]}:{}),
+   ...(isAll?(()=>{const fw=Math.max(92,44/sx),fh=Math.max(30,44/sy);
+    return {'picker-filter':[right-fw,95-fh-6,fw,fh]};})():{}),
    ...(isDifficulty||isSongs?{'picker-edit':[0,Math.max(0,height-90),110,90]}:{}),
    'picker-settings':[0,0,portrait?Math.max(55,44/sx):55,portrait?Math.max(55,44/sy):55],
    'picker-account':[0,58,88,52],
@@ -130,6 +131,19 @@ export function packLandingFrame(wasm,elapsedMs){
  return active?{rows,top:0,left,right,ring:diameter>0?{radius,diameter}:null}:null;
 }
 export const glyph=drawStageText;
+// Shared Re:LASER motion curve: cubic-bezier(0.22, 1, 0.36, 1).
+export function easeOut(t){
+ const x=Math.max(0,Math.min(1,Number(t)||0));
+ if(x<=0||x>=1)return x;
+ let s=x;
+ for(let i=0;i<8;i++){
+  const err=((1-3*0.36+3*0.22)*s+(3*0.36-6*0.22))*s*s+3*0.22*s-x;
+  const d=(3*(1-3*0.36+3*0.22)*s+2*(3*0.36-6*0.22))*s+3*0.22;
+  if(Math.abs(err)<1e-5||Math.abs(d)<1e-6)break;
+  s=Math.max(0,Math.min(1,s-err/d));
+ }
+ return 3*s*s-2*s*s*s;
+}
 export function poly(ctx,color,points){
  ctx.fillStyle=color;ctx.beginPath();points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));
  ctx.closePath();ctx.fill();
@@ -153,7 +167,8 @@ export function drawPicker(ctx,L,state){
   const backX=isSongs?Math.max(100,L.controls['picker-settings'][2]+36):edge+100;
   const titleX=isSongs?backX+50:edge+148;
   drawOriginalArt(ctx,'back',backX,45,isSongs?800:650,{color:'#fff'});
-  glyph(ctx,state.title,titleX,isSongs?54:60,isSongs?23:18,right-titleX-48);
+  const filterChip=L.controls['picker-filter'];
+  glyph(ctx,state.title,titleX,isSongs?54:60,isSongs?23:18,right-titleX-48-(filterChip?filterChip[2]+8:0));
   if(state.focus==='pick-back')focus(ctx,...L.controls['pick-back']);
  }
  ctx.restore();
@@ -195,9 +210,15 @@ export function drawPicker(ctx,L,state){
   if(state.focus==='picker-account')focus(ctx,ax,ay,aw,ah);
  }
  if(L.controls['picker-filter']){
+  // The filter chip lives in the top bar beside the title, clear of the
+  // left-rail OFFSET / SKIP INTRO / PRACTICE controls.
   const [x,y,w,h]=L.controls['picker-filter'];
-  ctx.fillStyle=state.filterCount?active:side;ctx.fillRect(x,y,w,h);
-  glyph(ctx,state.filterCount?'FILTER '+state.filterCount:'FILTER',x+w/2,y+h/2,10,w-6,'center',white);
+  const on=Boolean(state.filterCount)||state.hover==='picker-filter'||state.focus==='picker-filter';
+  const radius=Math.min(10,h/2);
+  ctx.beginPath();ctx.moveTo(x+radius,y);ctx.arcTo(x+w,y,x+w,y+h,radius);
+  ctx.arcTo(x+w,y+h,x,y+h,radius);ctx.arcTo(x,y+h,x,y,radius);ctx.arcTo(x,y,x+w,y,radius);ctx.closePath();
+  ctx.fillStyle=on?active:white;ctx.fill();
+  glyph(ctx,state.filterCount?'FILTER '+state.filterCount:'FILTER',x+w/2,y+h/2,10,w-8,'center',on?white:side);
   if(state.focus==='picker-filter')focus(ctx,x,y,w,h);
  }
 

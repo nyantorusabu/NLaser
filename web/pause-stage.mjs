@@ -22,15 +22,15 @@ export const PAUSE_OPTIONS = [
 const STAGE = {
   panel: {left: 90, top: 62, width: 300, height: 234},
   headerHeight: 42,
-  titleY: 122,
-  difficultyY: 134,
+  titleY: 116,
+  difficultyY: 130,
   rowLeft: 110,
   rowRight: 370,
   rowRadius: 22,
   rows: [
-    {id: 'resume', label: 'RESUME', aria: '再開', y: 160},
-    {id: 'retry', label: 'RETRY', aria: 'リトライ', y: 208},
-    {id: 'exit', label: 'EXIT', aria: '終了', y: 256},
+    {id: 'resume', label: 'RESUME', aria: '再開', y: 164},
+    {id: 'retry', label: 'RETRY', aria: 'リトライ', y: 212},
+    {id: 'exit', label: 'EXIT', aria: '終了', y: 260},
   ],
 };
 
@@ -152,12 +152,20 @@ export function drawResumeCountIn(ctx, w, h, {mode = 'scratch', remainingMs = 0,
   ctx.save();
   ctx.scale(sx, sy);
   ctx.translate((width - 480) / 2, (height - 360) / 2);
-  const plate = {left: 120, top: 136, width: 240, height: 88};
+  const plate = {left: 120, top: 136, width: 240, height: 88, radius: 12};
+  const radius = plate.radius;
+  ctx.beginPath();
+  ctx.moveTo(plate.left + radius, plate.top);
+  ctx.arcTo(plate.left + plate.width, plate.top, plate.left + plate.width, plate.top + plate.height, radius);
+  ctx.arcTo(plate.left + plate.width, plate.top + plate.height, plate.left, plate.top + plate.height, radius);
+  ctx.arcTo(plate.left, plate.top + plate.height, plate.left, plate.top, radius);
+  ctx.arcTo(plate.left, plate.top, plate.left + plate.width, plate.top, radius);
+  ctx.closePath();
   ctx.fillStyle = '#000000c8';
-  ctx.fillRect(plate.left, plate.top, plate.width, plate.height);
+  ctx.fill();
   ctx.strokeStyle = PAUSE_COLORS.blue;
   ctx.lineWidth = 2;
-  ctx.strokeRect(plate.left + 1, plate.top + 1, plate.width - 2, plate.height - 2);
+  ctx.stroke();
   drawStageText(ctx, 'READY', 240, 161, 24, 180, 'center', PAUSE_COLORS.white);
   const count = Math.max(0, state.beats), pipWidth = 30, pipHeight = 8, gap = 10;
   const span = count * pipWidth + Math.max(0, count - 1) * gap;

@@ -43,7 +43,7 @@ export function mountEditorMods(modal,{getChart,changed,onClose}){
    const [x,y,ew,eh]=box(el);
    if(eh===0||y+eh<ly||y>ly+lh)continue;
    if(kind==='heading'){
-    glyph(ctx,title,x,y+eh/2,10,ew,'left',ink);
+    glyph(ctx,title,x,y+eh/2+1,10.5,ew,'left',ink);
     continue;
    }
    roundedStroke(ctx,x+10,x+ew-10,y+eh/2,eh-6,el.matches(':focus-visible')?active:'#e6efff');

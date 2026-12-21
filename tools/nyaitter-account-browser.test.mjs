@@ -89,10 +89,13 @@ test('Chromium keeps the packaged account unavailable while the Canvas Account s
  assert.equal(await phase(page),'account');
  assert.equal(await buttonHidden(page,'account-link'),true);
  assert.equal(await buttonHidden(page,'account-unlink'),true);
- // Canvas scene: light-blue header, white stage, vivid-blue NOT CONFIGURED heading.
+ // Canvas scene: picker-style light-blue header, white stage, light-blue state
+ // capsule with white NOT CONFIGURED pixel label, and the info card.
  assert.deepEqual(await pixel(page,'#account-canvas',10,10),LIGHT);
  assert.deepEqual(await pixel(page,'#account-canvas',10,300),[255,255,255,255]);
- assert.ok(await countColor(page,'#account-canvas',[102,102,255],90,96,300,30)>100);
+ assert.deepEqual(await pixel(page,'#account-canvas',400,115),LIGHT);
+ assert.ok(await countColor(page,'#account-canvas',[255,255,255],70,110,270,48)>50);
+ assert.deepEqual(await pixel(page,'#account-canvas',60,200),[242,247,255,255]);
  // No visible generic HTML controls: only the Canvas draws.
  assert.equal(await page.locator('#account-stage button').evaluateAll(els=>els.every(el=>getComputedStyle(el).opacity==='0')),true);
  // Escape returns to the title; the screen stays usable.
@@ -139,11 +142,11 @@ test('Chromium Account screen renders unlinked/linked states, starts PKCE link, 
  assert.equal(await buttonHidden(page,'account-link'),false);
  assert.equal(await buttonHidden(page,'account-unlink'),true);
  // Idle capsule is light blue; hovering the invisible native button redraws it active and shifted.
- assert.deepEqual(await pixel(page,'#account-canvas',360,208),LIGHT);
+ assert.deepEqual(await pixel(page,'#account-canvas',400,306),LIGHT);
  const linkBox=await page.locator('#account-link').boundingBox();
  await page.mouse.move(linkBox.x+linkBox.width/2,linkBox.y+linkBox.height/2);
- await page.waitForFunction(()=>{const c=document.querySelector('#account-canvas');const d=c.getContext('2d').getImageData(360,208,1,1).data;return d[0]===102&&d[1]===102&&d[2]===255;},null,{polling:25,timeout:3000});
- assert.deepEqual(await pixel(page,'#account-canvas',360,208),ACTIVE);
+ await page.waitForFunction(()=>{const c=document.querySelector('#account-canvas');const d=c.getContext('2d').getImageData(392,306,1,1).data;return d[0]===102&&d[1]===102&&d[2]===255;},null,{polling:25,timeout:3000});
+ assert.deepEqual(await pixel(page,'#account-canvas',392,306),ACTIVE);
  // Keyboard arrow focus reaches the action button.
  await page.locator('#account-back').focus();
  await page.keyboard.press('ArrowDown');
@@ -165,10 +168,11 @@ test('Chromium Account screen renders unlinked/linked states, starts PKCE link, 
  assert.equal(page.url(),appUrl+'/?debug=open#keep');
  assert.equal(await buttonHidden(page,'account-link'),true);
  assert.equal(await buttonHidden(page,'account-unlink'),false);
- // Canvas shows LINKED heading, name and the UNLINK capsule.
- assert.ok(await countColor(page,'#account-canvas',[102,102,255],90,72,300,30)>100);
- assert.ok(await countColor(page,'#account-canvas',[37,50,77],60,120,360,20)>50);
- assert.deepEqual(await pixel(page,'#account-canvas',360,208),LIGHT);
+ // Canvas shows the vivid LINKED state capsule, ink profile name in the info card and the light UNLINK capsule.
+ assert.ok(await countColor(page,'#account-canvas',[102,102,255],48,107,384,54)>500);
+ assert.deepEqual(await pixel(page,'#account-canvas',400,115),ACTIVE);
+ assert.ok(await countColor(page,'#account-canvas',[37,50,77],48,172,384,116)>50);
+ assert.deepEqual(await pixel(page,'#account-canvas',400,306),LIGHT);
  // Unlink calls POST /unlink and returns the session-backed unlinked view.
  await page.locator('#account-unlink').click();
  await waitStatus(page,'Nyaitterアカウントは未連携です');await settle(page);
@@ -206,7 +210,8 @@ test('Chromium Account screen renders unlinked/linked states, starts PKCE link, 
  await openAccountFromTitle(page);await waitStatus(page,'アカウント情報を取得できませんでした');await settle(page);
  assert.equal(await buttonHidden(page,'account-link'),true);
  assert.equal(await buttonHidden(page,'account-unlink'),true);
- assert.ok(await countColor(page,'#account-canvas',[102,102,255],90,104,300,30)>100);
+ assert.deepEqual(await pixel(page,'#account-canvas',400,115),LIGHT);
+ assert.ok(await countColor(page,'#account-canvas',[255,255,255],70,110,270,48)>50);
  await page.keyboard.press('Escape');await waitPhase(page,'title');
  // An unsafe authorization URL is rejected by the browser client before navigation.
  failures.session=0;apiState={available:true,linked:false};startReply={authorizationUrl:'javascript:alert(1)'};
