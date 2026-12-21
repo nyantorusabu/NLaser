@@ -3,7 +3,7 @@
 // bounded AST interpreter; block functions build inert block data. No eval,
 // new Function, import or host capability is ever touched.
 import {ModUnsupportedError, ModSandboxError} from './mod-errors.mjs';
-import {createInterpreter, nativeFunction, hostObject, createMathObject} from './mod-interpreter.mjs';
+import {createInterpreter, nativeFunction, createMathObject} from './mod-interpreter.mjs';
 import {parseModTypeScript} from './mod-ts.mjs';
 
 export const HIKKAKU_SPRITE_NAME = 'MOD-hikkaku';

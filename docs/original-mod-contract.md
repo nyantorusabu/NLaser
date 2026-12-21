@@ -74,3 +74,24 @@ Keep all Mod enablement off until the real pinned tutorial executes and its
 first/middle/end frames match the original with meaningful clock, key-label,
 lens, icon and text coverage. Then test HOW2 and STG independently. Passing
 these three would still not imply general Scratch or extension compatibility.
+
+## Status update (2026-12-21, P2)
+
+The safe chart-local Mod runtime is now implemented and tested at the boundary described
+above, still **not wired into play** (`web/mod-scratch-runtime.mjs`, `web/mod-api.mjs`,
+`web/mod-hikkaku.mjs`, `web/mod-ts.mjs`, `web/mod-runtime.mjs`; see `docs/mod-runtime.md`).
+`web/mod-host-state.mjs` remains read-only and unused by a loader. `compileScratchTarget`
+rejects the pinned original sprites explicitly instead of half-executing them:
+
+- `MOD-playtutorial` / `MOD-HOW2`: cross-sprite procedures such as `// %s` and the
+  `easyRenderer.image` / `text` / `add` extensions are outside the supported subset
+  (`未対応のプロシージャです` / `未対応の拡張APIです`).
+- `MOD-STG`: `sensing_of` and score/state mutation opcodes are not in the runtime whitelist
+  (`未対応のブロックです: sensing_of`).
+
+Only the explicitly supported primitives (`easyRenderer.line`, `rect`, `line3D`) write rows
+to `easyRenderer`; type 2 (image) and type 3 (text) renderer support is still absent.
+Therefore the original tutorial frame-equality gate in this document is **not** satisfied;
+enabling real Mod playback remains off until that gate is met. Synthetic fixture tests in
+`tools/mod-block-runtime.test.mjs` and `tools/mod-ts-runtime.test.mjs` cover the runtime
+subset and must not be read as real-chart playback compatibility.
