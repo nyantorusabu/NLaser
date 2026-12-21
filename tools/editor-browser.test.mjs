@@ -146,7 +146,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' edits a real local c
   await tap('ノーツを移動');assert.equal(await button('ノーツを移動').getAttribute('aria-pressed'),'true');
   const p=cell(315,215),q=cell(365,172);
   await page.mouse.move(p.x,p.y);await page.mouse.down();await page.mouse.move(q.x,q.y,{steps:3});await page.mouse.up();
-  await tap('Mapを保存');
+  await tap('Mapを保存');await tap('上書き保存');
   await page.waitForFunction(()=>!document.querySelector('[data-tool="save"]').disabled);
   saved=await records();assert.equal(saved.length,2);
   copy=saved.find(p=>p.edited);
@@ -177,7 +177,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' edits a real local c
    await tap('ライアーダンサー');await phase('difficulty');
    await tap('EDIT');await tap('easy 3');await phase('editor');
    await page.touchscreen.tap(...Object.values(cell(315,215)));
-   await tap('Mapを保存');
+   await tap('Mapを保存');await tap('上書き保存');
    await page.waitForFunction(()=>!document.querySelector('[data-tool="save"]').disabled);
    let builtinCopy=(await records()).find(r=>r.edited&&r.title==='ライアーダンサー（編集コピー）');
    assert.ok(builtinCopy);

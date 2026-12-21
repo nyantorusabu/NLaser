@@ -330,6 +330,23 @@ export function openChartEdit(source){
    if(!draft.notes.length)return false;
    return mutate(()=>{detachNotes(new Set(draft.notes));selected=new Set();connections=[];refreshLinked();return true;});
   },
+  updateSelected(patch){
+   if(!patch||typeof patch!=='object')return false;
+   const targets=draft.notes.filter(note=>selected.has(note));
+   if(!targets.length)return false;
+   const updates=[];
+   for(const note of targets){
+    const next={width:note.width??1,height:note.height??0};
+    if('width' in patch)next.width=Number(patch.width);
+    if('height' in patch)next.height=Number(patch.height);
+    if(!Number.isFinite(next.width)||next.width<=0||next.width>1e6)throw Error('幅は 0 より大きく入力してください。');
+    if(!Number.isFinite(next.height)||Math.abs(next.height)>1e6)throw Error('高さが対応範囲を超えています。');
+    if(next.width===(note.width??1)&&next.height===(note.height??0))continue;
+    updates.push([note,next]);
+   }
+   if(!updates.length)return false;
+   return mutate(()=>{for(const [note,next] of updates){note.width=next.width;note.height=next.height;}return true;});
+  },
   select(note,options){
    if(!draft.notes.includes(note))return false;
    const {additive=false,toggle=false}=selectionOptions(options);

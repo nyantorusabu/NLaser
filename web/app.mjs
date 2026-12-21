@@ -17,7 +17,7 @@ import {compileGuides,createGuideTrack} from './chart-guides.mjs';
 import {chartColors} from './color-events.mjs';
 import {drawResultStage,resultMotion} from './result-stage.mjs';
 import {loadResultArt,loadOriginalArt} from './original-art.mjs';
-import {musicStartTime,playbackTimeMs,playEntryOpacity,LEAD_IN_BEATS,bpmAtBeat,resumeLeadInMs} from './playback-clock.mjs';
+import {musicStartTime,playbackTimeMs,playEntryOpacity,LEAD_IN_BEATS,bpmAtBeat,resumeLeadInMs,tempoBeatSpanMs} from './playback-clock.mjs';
 import {cameraProjection, playfieldViewport, stretchCameraProjection, laneX, noteEdges, DEFAULT_SCROLL, normalizeScrollSpeed, LANE_START, LANE_END, drawPlayHud, formatScore, judgmentLife, playHudColor, drawPlaybackProgress, drawTimingErrorBar, formatTimingErrorMs, addPlaybackJudgment, progressHover, readTimingBarPreference, writeTimingBarPreference, addTimingTick, visitAuthoredNote, visitAuthoredLink, compileDrawableLinks, visitDrawableLinks, paintNotePen, touchLayoutBoundaries, normalizeTouchLayout, touchContactMask, sampleTouchRearm} from './playfield.mjs';
 import {drawPauseButton,hitPauseButton,pauseButtonLayout,drawPauseStage,drawResumeCountIn,pauseStageLayout,pauseOptionAt,PAUSE_OPTIONS,countInState} from './pause-stage.mjs';
 import {formatJustPercent,roundJustPercent,createJustPercentTracker,JUST_PERCENT_MISS_MS,readJustDisplayPreference,writeJustDisplayPreference} from './just-percent.mjs';
@@ -112,7 +112,7 @@ for(const radio of document.querySelectorAll('input[name="screen-mode"]')){
   resize();
  });
 }
-let resultSummary=null,resultEpoch=0,resultBackdrop=0,playerEpoch=0,recordingPlay=null;
+let resultSummary=null,resultEpoch=0,resultBackdrop=0,playerEpoch=0,recordingPlay=null,recordingFallback=null;
 let chartEndMs=0, progressPointer=null, backColor=null, touchDividers=[.25,.5,.75], noteCues, effectsBus;
 const playbackJudgments=[];
 const canvasPoint=e=>{
@@ -193,7 +193,7 @@ function clearPickerLoading(){
  pickList.removeAttribute?.('aria-busy');
 }
 function clearHud(){effects=[];playbackJudgments.length=0;progressPointer=null;backColor=null;stop.style.color='';hud={combo:0,points:0,miss:0,far:0};justTracker.reset();lastTimingError=null;timingTicks=[];el('combo').textContent='';el('play-score').textContent='';el('play-just-percent').textContent='';el('play-timing-error').textContent='';}
-function stops(msg){++startGeneration;cancelAnimationFrame(animation);++pauseGeneration;pausedInfo=null;pauseFocus=0;pauseButtonHover=false;currentPlay=null;noteCues?.stop();resultSummary=null;recordingPlay=null;playEntryEpoch=null;stop.style.opacity='';canvas.style.cursor='';pauseStatus.textContent='';setPhase('idle');el('results').hidden=true;try{activeSource?.stop()}catch{}activeSource=null;activeBuffer=null;clearInput();camera?.reset();colors?.reset();clearHud();draw(0);if(msg)change(msg);}
+function stops(msg){++startGeneration;cancelAnimationFrame(animation);++pauseGeneration;pausedInfo=null;pauseFocus=0;pauseButtonHover=false;currentPlay=null;noteCues?.stop();resultSummary=null;recordingPlay=null;recordingFallback=null;playEntryEpoch=null;stop.style.opacity='';canvas.style.cursor='';pauseStatus.textContent='';setPhase('idle');el('results').hidden=true;try{activeSource?.stop()}catch{}activeSource=null;activeBuffer=null;clearInput();camera?.reset();colors?.reset();clearHud();draw(0);if(msg)change(msg);}
 function leavePlay(){
   if(phase!=='playing'&&phase!=='starting'&&phase!=='paused')return;
   const launch=pendingPickerLaunch;
@@ -702,8 +702,8 @@ function showResult(){
   const score=wasm.score_points(0),rank=['F','C','B','A','S','SS','EX','AJ'][wasm.score_rank(0)];
   const justPercent=justTracker.percent();
   const justPercentText=formatJustPercent(justPercent);
-  if(recordingPlay)recordCompletedPlay(recordingPlay,score,rank,undefined,justPercent==null?undefined:roundJustPercent(justPercent,2));
-  recordingPlay=null;
+  if(recordingPlay)recordCompletedPlay(recordingPlay,score,rank,undefined,justPercent==null?undefined:roundJustPercent(justPercent,2),recordingFallback);
+  recordingPlay=null;recordingFallback=null;
   resultSummary={
     recommendedOffset:Number.isFinite(delta)?{value:inputOffset+delta,delta}:null,
     title:chart.title,difficulty:chart.difficulty,
@@ -765,7 +765,7 @@ async function startPlay(launch){
    }
    playEntryEpoch=chart!==practice&&!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches?epoch:null;
    playerEpoch=performance.now();
-   recordingPlay=chart===practice?null:launch.recordKey;
+   recordingPlay=chart===practice?null:launch.recordKey;recordingFallback=chart===practice?null:launch.recordFallback??null;
    change('');setPhase('playing');clearHud();lastHUD='';
    // The playing phase exposes the canvas before its ResizeObserver runs.
    syncCanvasGeometry();
@@ -937,6 +937,15 @@ function showSongs(restoreSong,restoreChart=null,from=phase,focusTarget=pickTitl
    button.addEventListener('focus',()=>{if(button.matches(':focus-visible'))preview();});
    return button;
   });
+  if(editMode){
+   const add=pickerButton('+ 新しい曲',()=>{
+    if(phase!=='songs'||allOpen||pendingPickerLaunch!==null||beginPickerEntry?.betweenBusy?.())return;
+    const chart=blankEditorChart({title:'新しい曲'});
+    const blankSong={title:'新しい曲',charts:[chart]};
+    return launchChartEditor(blankSong,chart,'songs',{blank:true,title:'新しい曲'});
+   });
+   add.dataset.editId='add';items.push(add);
+  }
   showPicker(packs.get(activePack)?.title??'曲を選ぶ',items,'songs',from,focusTarget);
   const restored=rows.findIndex(row=>row.song===restoreSong&&(!restoreChart||row.entry===restoreChart));
   if(restored>=0)focusPicker(items[restored]);
@@ -991,13 +1000,18 @@ filterDialog.addEventListener('close',()=>{
 el('picker-filter-clear').addEventListener('click',()=>{
  for(const option of filterOptions.querySelectorAll('input:checked'))option.checked=false;
 });
-function recordKeyOf(song,entry){
-  return playRecordKey(activePack,song,entry,activePack==='original'?originalCatalogue.revision:null);
+function recordKeysOf(song,entry){
+  const originalRevision=activePack==='original'?originalCatalogue.revision:null;
+  const edited=Boolean(packs.get(activePack)?.edited);
+  const key=playRecordKey(activePack,song,entry,originalRevision,{edited});
+  const fallback=edited?playRecordKey(activePack,song,entry,originalRevision):null;
+  return {key,fallback};
 }
+function recordKeyOf(song,entry){return recordKeysOf(song,entry).key;}
 function readDifficultyRecord(button,song,entry){
-  const key=recordKeyOf(song,entry);
+  const {key,fallback}=recordKeysOf(song,entry);
   if(!key)return button;
-  const data=readPlayRecord(key);
+  const data=readPlayRecord(key,undefined,fallback);
   const just=justDisplayEnabled&&data?.just!=null?data.just.toFixed(2)+'%':null;
   button.dataset.record=data?`${data.best} ${data.rank} · ${data.plays}回`+(just?` · Just ${just}`:''):'NODATA';
   button.setAttribute('aria-description',data?`ハイスコア ${data.best}、ランク ${data.rank}、プレイ回数 ${data.plays}回`+(just?`、Just% ${just}`:''):'プレイ記録なし');
@@ -1024,6 +1038,15 @@ function showDifficulties(song,replayChart=null,replay=phase==='idle',from=repla
     button.dataset.editId=String(song.charts.indexOf(c)+1);
     return readDifficultyRecord(button,song,c);
   });
+  if(editMode&&browsing===song){
+   const base=song.charts[0]??{};
+   const add=pickerButton('+ 難易度を追加',()=>{
+    if(phase!=='difficulty'||browsing!==song||pendingPickerLaunch!==null||beginPickerEntry?.betweenBusy?.())return;
+    const chart=blankEditorChart({title:song.title,difficulty:'NEW LEVEL',level:'1',bpm:base.bpm,offset:base.offset,songRow:base.songRow});
+    return launchChartEditor(song,chart,'difficulty',{title:song.title});
+   });
+   add.dataset.editId='add';items.push(add);
+  }
   showPicker(song.title,items,'difficulty',from,focusTarget);
   menuPreview.prepare();
   void loadResultArt();
@@ -1254,22 +1277,30 @@ async function validateEditorRecording(file){
  catch{throw Error('この音源を読み込めませんでした。');}
  if(!(decoded.duration>0))throw Error('音源が空です。');
 }
-async function launchChartEditor(song,entry,origin){
+function blankEditorChart(base={}){
+ return {title:base.title??'新しい曲',difficulty:base.difficulty??'NORMAL',level:base.level??'1',
+  bpm:Number.isFinite(base.bpm)?base.bpm:120,offset:Number.isFinite(base.offset)?base.offset:0,
+  songRow:Number.isSafeInteger(base.songRow)?base.songRow:0,
+  notes:[],tempo:[],speed:[],colors:[],camera:[],guides:[],edges:[],missingLinks:0};
+}
+async function launchChartEditor(song,entry,origin,options={}){
  if(editorOpening?.generation===selectionGeneration)return;
- const baseId=activePack,basePack=packs.get(baseId),track=trackFor(song);
+ const baseId=activePack,basePack=packs.get(baseId);
+ const blankStart=Boolean(options.blank);
+ let draftTrack=blankStart?null:trackFor(song);
  const job={generation:selectionGeneration};editorOpening=job;
  pickList.setAttribute('aria-busy','true');
  change('Mapを読み込み中…');
  try{
   const [{mountChartEditor},score,priorRecording]=await Promise.all([
-    import('./editor-stage.mjs'),resolvedEditorScore(entry),track?audioRecord(track.id):null,
+    import('./editor-stage.mjs'),resolvedEditorScore(entry),draftTrack?audioRecord(draftTrack.id):null,
   ]);
   const currentEditor=()=>job.generation===selectionGeneration&&phase===origin&&packs.get(baseId)===basePack;
   if(!currentEditor())return;
   let source=score;
-  const packageMap=basePack.packageMaps?.[score?.songRow];
+  const packageMap=blankStart?null:basePack.packageMaps?.[score?.songRow];
   const ownedArchive=()=>sessionPacks.get(baseId)?.archive??readPackArchive(baseId);
-  if(score&&(Number.isSafeInteger(score.nativeSourceIndex)||packageMap?.modSources.length)){
+  if(score&&!blankStart&&(Number.isSafeInteger(score.nativeSourceIndex)||packageMap?.modSources.length)){
    const sources=packageMap?.modSources??(basePack.nativeMods??[]).filter(mod=>mod.chartIndex===score.nativeSourceIndex);
    let archive=sources.length?await ownedArchive():null;
    if(archive&&packageMap?.entry)archive=await (await import('./package-formats.mjs')).readPackageMapArchive(archive,packageMap.entry);
@@ -1288,12 +1319,16 @@ async function launchChartEditor(song,entry,origin){
   if(!currentEditor())return;
   const modRefsKnown=baseId==='original'||basePack.modRefsKnown===true;
   chartEditor??=mountChartEditor(el('chart-editor'));
-  if(!source?.notes?.length)throw Error('編集できる譜面がありません。');
+  if(!source)throw Error('編集できる譜面がありません。');
   clearInput();menuPreview.stop();change('');
-  usePackageMapGlyphs(song);
+  usePackageMapGlyphs(blankStart?null:song);
   el('song-picker').hidden=true;setPhase('editor');
-  let saved=Boolean(basePack.edited),destination=saved?basePack:null,closed=false;
-  const forkId=saved?baseId:'local:edit:'+(globalThis.crypto?.randomUUID?.()??String(Date.now()+Math.random()));
+  let saved=blankStart?false:Boolean(basePack.edited),destination=saved?basePack:null,closed=false;
+  let forkId=saved?baseId:'local:edit:'+(globalThis.crypto?.randomUUID?.()??String(Date.now()+Math.random()));
+  let draftSongTitle=blankStart?(options.title??song.title):song.title;
+  let blankDraft=blankStart,prior=draftTrack?priorRecording:null;
+  const defaultRecordingName=()=>draftTrack?.packaged?'Package収録音源':draftTrack?.embedded?'SB3収録音源':(draftTrack?.approved?.credit??(draftTrack?.remote?'Scratchの原曲':''));
+  let savedTrackId=saved?draftTrack?.id:null;
   const close=()=>{
    closed=true;chartEditor.hide();setEditMode(false);
    if(destination&&saved){
@@ -1308,25 +1343,67 @@ async function launchChartEditor(song,entry,origin){
    else if(origin==='songs')showSongs(nextSong,nextEntry,null);
    else showDifficulties(nextSong,nextEntry,false,null);
   };
-  const defaultRecordingName=track?.packaged?'Package収録音源':track?.embedded?'SB3収録音源':(track?.approved?.credit??(track?.remote?'Scratchの原曲':''));
-  let savedTrackId=saved?track?.id:null;
-  chartEditor.open(source,{close,validateRecording:validateEditorRecording,
-   recordingName:priorRecording?.name??defaultRecordingName,
+  const resolveEditorAudio=async recording=>{
+   const current=destination??basePack,currentId=current.id,local=sessionPacks.get(currentId);
+   const assignedId=savedTrackId??draftTrack?.id;
+   let audioFile=recording??(assignedId?(await audioRecord(assignedId))?.file:null),raw=null;
+   if(current.localGlyphs||(!audioFile&&draftTrack?.embedded))raw=local?.archive??await readPackArchive(currentId);
+   if(!audioFile&&draftTrack?.packaged)audioFile=await (await import('./package-formats.mjs')).readPackagedAudio(await ownedArchive(),draftTrack.packaged);
+   if(!audioFile&&draftTrack?.embedded)audioFile=raw?await readScratchAudio(raw,draftTrack.embedded):null;
+   if(!destination&&packageMap?.entry&&packageMap.glyphs.length)
+    raw=await (await import('./package-formats.mjs')).readPackageMapArchive(await ownedArchive(),packageMap.entry);
+   if(!audioFile&&draftTrack?.remote&&!draftTrack.embedded)audioFile=baseId==='original'?preparedCatalogue.audio.get(draftTrack.remote):
+    local?.recordings.get(draftTrack.remote)??await readPackRecording(currentId,draftTrack.remote);
+   return audioFile;
+  };
+  const callbacks={close,validateRecording:validateEditorRecording,
+   recordingName:prior?.name??defaultRecordingName(),
+   async preview({beat,chart:previewChart,recording},handlers){
+    const audioFile=await resolveEditorAudio(recording);
+    if(!audioFile)throw Error('試聴できる音源がありません。音源を追加してください。');
+    await ensureAudio();
+    const buffer=await audio.decodeAudioData(await audioFile.arrayBuffer());
+    if(!(buffer.duration>0))throw Error('音源が空です。');
+    const node=audio.createBufferSource();node.buffer=buffer;node.connect(musicOutput());
+    let stopped=false;
+    const offsetMs=(Number(previewChart.offset)||0)+tempoBeatSpanMs(previewChart.bpm,previewChart.tempo,0,Math.max(0,Number(beat)||0));
+    let when=audio.currentTime+.05,offsetSec=offsetMs/1000;
+    if(offsetSec<0){when+=-offsetSec;offsetSec=0;}
+    if(offsetSec>=buffer.duration)throw Error('この位置には音源がありません。');
+    node.onended=()=>{if(stopped)return;stopped=true;try{node.disconnect();}catch{}handlers?.onEnd?.();};
+    node.start(when,offsetSec);
+    return {stop(){if(stopped)return;stopped=true;try{node.onended=null;node.stop();}catch{}try{node.disconnect();}catch{}}};
+   },
+   newDraft(kind,current){
+    let nextSource;
+    if(kind==='song'){
+     nextSource=blankEditorChart({title:'新しい曲',difficulty:'NORMAL',level:'1',bpm:120,offset:0});
+     draftSongTitle=nextSource.title;draftTrack=null;prior=null;blankDraft=true;
+    }else if(kind==='level'){
+     nextSource=blankEditorChart({title:current.title,difficulty:'NEW LEVEL',level:'1',bpm:current.bpm,offset:current.offset,
+      songRow:Number.isSafeInteger(current.songRow)?current.songRow:0});
+     draftSongTitle=current.title;blankDraft=false;
+    }else if(kind==='copy'){
+     nextSource={...structuredClone(current),difficulty:`${current.difficulty} コピー`};
+     delete nextSource.sortDifficulty;
+     draftSongTitle=current.title;blankDraft=false;
+    }else return;
+    saved=false;destination=null;savedTrackId=null;
+    forkId='local:edit:'+(globalThis.crypto?.randomUUID?.()??String(Date.now()+Math.random()));
+    callbacks.recordingName=prior?.name??defaultRecordingName();
+    chartEditor.open(nextSource,callbacks);
+   },
    async export(format,chart,{recording,template,approveTemplateArt}={}){
     if(format==='sb3'&&!modRefsKnown&&!chart.modReferences?.length)
      throw Error('旧版で取り込んだBeatMapのModを確認できません。取り込み直してください。');
     const {downloadBeatMap,exportNativeChart,exportScratchChart}=await import('./beatmap-export.mjs');
     const current=destination??basePack,currentId=current.id,local=sessionPacks.get(currentId);
-    const assignedId=savedTrackId??track?.id;
-    let audioFile=recording??(assignedId?(await audioRecord(assignedId))?.file:null),raw=null;
-    if(current.localGlyphs||(!audioFile&&track?.embedded))raw=local?.archive??await readPackArchive(currentId);
-    if(!audioFile&&track?.packaged)audioFile=await (await import('./package-formats.mjs')).readPackagedAudio(await ownedArchive(),track.packaged);
-    if(!audioFile&&track?.embedded)audioFile=raw?await readScratchAudio(raw,track.embedded):null;
+    const assignedId=savedTrackId??draftTrack?.id;
+    let audioFile=recording??(await resolveEditorAudio(recording)),raw=null;
+    if(current.localGlyphs||(!audioFile&&draftTrack?.embedded))raw=local?.archive??await readPackArchive(currentId);
     if(!destination&&packageMap?.entry&&packageMap.glyphs.length)
      raw=await (await import('./package-formats.mjs')).readPackageMapArchive(await ownedArchive(),packageMap.entry);
-    if(!audioFile&&track?.remote&&!track.embedded)audioFile=baseId==='original'?preparedCatalogue.audio.get(track.remote):
-     local?.recordings.get(track.remote)??await readPackRecording(currentId,track.remote);
-    if(!audioFile&&(track?.packaged||track?.embedded||track?.remote))throw Error('現在の音源が見つかりません。PackageまたはMapを取り込み直すか、音源を指定してください。');
+    if(!audioFile&&(draftTrack?.packaged||draftTrack?.embedded||draftTrack?.remote))throw Error('現在の音源が見つかりません。PackageまたはMapを取り込み直すか、音源を指定してください。');
     const preservedGlyphs=current.preparedGlyphs?(local?.glyphs??await readPackGlyphs(currentId)):null;
     const readGlyph=async asset=>preservedGlyphs?.get(asset)??(raw?await readScratchGlyph(raw,asset):null);
     const glyphs=(!destination?packageMap?.glyphs:null)??current.glyphs??[];
@@ -1335,47 +1412,59 @@ async function launchChartEditor(song,entry,origin){
     const args={title:chart.title,chart:portable,recording:audioFile,glyphs,readGlyph,mods:chart.modReferences??[],modSources,template,approveTemplateArt};
     const result=format==='rlmap'?await exportNativeChart(args):await exportScratchChart(args);
     if(!closed&&phase==='editor')downloadBeatMap(result,chart.title,format);
-   },async save(chart,{recording:assignedAudio}={}){
-   const row=Number.isSafeInteger(chart.songRow)?chart.songRow:(track?.row??0);
+   },
+   async save(chart,{recording:assignedAudio,asCopy=false}={}){
+   const isNew=!saved||asCopy;
+   const targetId=isNew?'local:edit:'+(globalThis.crypto?.randomUUID?.()??String(Date.now()+Math.random())):forkId;
+   const nextCopyTitle=base=>{
+    const root=`${String(base||'Map').trim()||'Map'} - cpy`;
+    const used=new Set([...packs.values()].map(pack=>pack.title));
+    if(!used.has(root))return root;
+    for(let n=2;;n++){const candidate=`${root} ${n}`;if(!used.has(candidate))return candidate;}
+   };
+   const row=Number.isSafeInteger(chart.songRow)?chart.songRow:(draftTrack?.row??0);
    const packedChart={...chart,songRow:row};
    const packageGlyphs=packageMap?.glyphs??[];
-   let archive=!saved&&(track?.embedded||basePack.localGlyphs)?await ownedArchive():null;
-   if(!saved&&packageMap?.entry&&packageGlyphs.length)
+   let archive=isNew&&!asCopy&&(draftTrack?.embedded||basePack.localGlyphs)?await ownedArchive():null;
+   if(isNew&&!asCopy&&packageMap?.entry&&packageGlyphs.length)
     archive=await (await import('./package-formats.mjs')).readPackageMapArchive(await ownedArchive(),packageMap.entry);
-   if(!saved&&packageGlyphs.length&&!archive)throw Error('編集コピーのフォントを保存できません。');
-   if(!saved&&!assignedAudio&&!priorRecording&&track?.packaged){
-    const source=await (await import('./package-formats.mjs')).readPackagedAudio(await ownedArchive(),track.packaged);
-    if(!source)throw Error('Packageの音源を保存できません。');
-    assignedAudio=new File([source],track.packaged.member??track.packaged.entry,{type:source.type});
+   if(isNew&&!asCopy&&packageGlyphs.length&&!archive)throw Error('編集コピーのフォントを保存できません。');
+   if(isNew&&!assignedAudio&&!prior&&draftTrack?.packaged){
+    const src=await (await import('./package-formats.mjs')).readPackagedAudio(await ownedArchive(),draftTrack.packaged);
+    if(!src)throw Error('Packageの音源を保存できません。');
+    assignedAudio=new File([src],draftTrack.packaged.member??draftTrack.packaged.entry,{type:src.type});
    }
-   if(!saved&&track?.embedded&&!archive)throw Error('編集コピーの音源を保存できません。');
+   if(isNew&&!asCopy&&draftTrack?.embedded&&!archive)throw Error('編集コピーの音源を保存できません。');
    let recording=null;
-   if(!saved&&track?.remote&&!track.embedded){
-    const blob=baseId==='original'?preparedCatalogue.audio.get(track.remote):
-      sessionPacks.get(baseId)?.recordings.get(track.remote)??await readPackRecording(baseId,track.remote);
+   if(isNew&&draftTrack?.remote&&!draftTrack.embedded){
+    const blob=baseId==='original'?preparedCatalogue.audio.get(draftTrack.remote):
+      sessionPacks.get(baseId)?.recordings.get(draftTrack.remote)??await readPackRecording(baseId,draftTrack.remote);
     if(!(blob instanceof Blob)||!blob.size)throw Error('準備済みの音源がありません。PackageまたはMapを取り込み直してください。');
-    recording=[track.remote,blob];
+    recording=[draftTrack.remote,blob];
    }
-   const glyphs=!saved&&basePack.preparedGlyphs?
+   const glyphs=isNew&&!asCopy&&basePack.preparedGlyphs?
      sessionPacks.get(baseId)?.glyphs??await readPackGlyphs(baseId):null;
-   if(!saved&&basePack.preparedGlyphs&&!glyphs?.size)throw Error('編集コピーのフォントを保存できません。');
-   const next={id:forkId,title:saved?destination.title:`${song.title}（編集コピー）`,edited:true,modRefsKnown,
-     songs:groupSongs([packedChart]),glyphs:saved?destination.glyphs??[]:archive||glyphs?.size?packageMap?.glyphs??basePack.glyphs??[]:[],
-     preparedGlyphs:Boolean(saved?destination.preparedGlyphs:glyphs?.size),
-     localGlyphs:Boolean(saved?destination.localGlyphs:archive&&(basePack.localGlyphs||packageGlyphs.length)),
+   if(isNew&&!asCopy&&basePack.preparedGlyphs&&!glyphs?.size)throw Error('編集コピーのフォントを保存できません。');
+   const keepExisting=saved&&!asCopy&&destination;
+   const next={id:targetId,title:asCopy?nextCopyTitle(chart.title):saved?destination.title:(blankDraft?chart.title:`${draftSongTitle}（編集コピー）`),edited:true,modRefsKnown,
+     songs:groupSongs([packedChart]),glyphs:keepExisting?destination.glyphs??[]:archive||glyphs?.size?packageMap?.glyphs??basePack.glyphs??[]:[],
+     preparedGlyphs:Boolean(keepExisting?destination.preparedGlyphs:glyphs?.size),
+     localGlyphs:Boolean(keepExisting?destination.localGlyphs:archive&&(basePack.localGlyphs||packageGlyphs.length)),
      sourceKind:'standalone-map',sourceFormat:'editor-copy'};
-   if(track?.remote)next.remoteAudio={[row]:track.remote};
-   if(track?.embedded)next.embeddedAudio={[row]:track.embedded};
-   const copyTo=JSON.stringify([forkId,row,chart.title,chart.bpm,chart.offset]);
-   await saveEditorPack(next,{archive,recording,glyphs,assignedAudio,replace:saved,
-     copyFrom:assignedAudio?null:(saved?savedTrackId:track?.id),copyTo});
+   if(draftTrack?.remote)next.remoteAudio={[row]:draftTrack.remote};
+   if(draftTrack?.embedded)next.embeddedAudio={[row]:draftTrack.embedded};
+   const copyTo=JSON.stringify([targetId,row,chart.title,chart.bpm,chart.offset]);
+   const copySource=asCopy?(savedTrackId??draftTrack?.id):(saved?savedTrackId:draftTrack?.id);
+   await saveEditorPack(next,{archive,recording,glyphs,assignedAudio,replace:!isNew,
+     copyFrom:assignedAudio?null:copySource,copyTo});
    if(assignedAudio){
     songAudio.set(copyTo,{name:assignedAudio.name,file:assignedAudio});
     if(trackDecode?.id===copyTo)discardTrackDecode();
     menuPreview.invalidate({id:copyTo});
    }
-   packs.set(forkId,next);destination=next;saved=true;savedTrackId=copyTo;
-  }});
+   packs.set(targetId,next);forkId=targetId;destination=next;saved=true;savedTrackId=copyTo;
+  }};
+  chartEditor.open(source,callbacks);
  }catch(error){
   if(phase==='editor'){
    chartEditor?.hide();setEditMode(false);
@@ -1392,7 +1481,8 @@ async function launchDifficulty(song,entry,chosen,origin='difficulty'){
  if(editMode)return launchChartEditor(song,entry,origin);
  // Unlock playback on this activation; the score and recording are already prepared.
  const audioReady=ensureAudio().then(()=>true,()=>false);
- const launch={song,entry,origin,audioReady,recordKey:recordKeyOf(song,entry),exit:beginPickerEntry?.exit?.(chosen,origin)??null};
+ const recordKeys=recordKeysOf(song,entry);
+ const launch={song,entry,origin,audioReady,recordKey:recordKeys.key,recordFallback:recordKeys.fallback,exit:beginPickerEntry?.exit?.(chosen,origin)??null};
  menuPreview.exit();
  pendingPickerLaunch=launch;pickList.setAttribute?.('aria-busy','true');
  const stillChosen=()=>pendingPickerLaunch===launch&&(phase===origin||phase==='starting');

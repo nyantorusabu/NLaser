@@ -127,7 +127,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' edits with Edit Styl
   await clickCell(laneX(4),beatY(1));
   assert.ok(await button('やり直す').isDisabled());
   // Save commits a history boundary.
-  await tap('Mapを保存');
+  await tap('Mapを保存');await tap('上書き保存');
   await page.waitForFunction(()=>!document.querySelector('[data-tool=save]').disabled);
   await page.waitForFunction(()=>document.querySelectorAll('[data-tool=undo]').length&&document.querySelector('[data-tool=undo]').disabled);
   assert.ok(await button('元に戻す').isDisabled());
@@ -156,11 +156,18 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' edits with Edit Styl
   // the Delete shortcut removes a standalone note and undo restores it.
   await tap('元に戻す');
   await tap('やり直す');
-  await clickCell(laneX(2),beatY(2));
+  await page.waitForTimeout(120);
+  // Linked notes are editable: Delete removes the selected (linked) notes and
+  // cleans their connections; undo restores all of them and redo removes them again.
+  await grid.focus();
   await page.keyboard.press('Delete');
-  await page.waitForTimeout(100);
+  await page.waitForTimeout(150);
   await tap('元に戻す');
-  await page.waitForTimeout(100);
+  await page.waitForTimeout(120);
+  await tap('やり直す');
+  await page.waitForTimeout(120);
+  await tap('元に戻す');
+  await page.waitForTimeout(120);
 
   // NODENOTE node/link operation: link the two standalone nodes at lane 4.
   await tap('ノードをリンク');
@@ -188,7 +195,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' edits with Edit Styl
   assert.deepEqual(exported.notes.map(n=>n.beat),[...exported.notes].map(n=>n.beat).sort((a,b)=>a-b));
 
   // Save again after the link edit and confirm the stored copy matches.
-  await tap('Mapを保存');
+  await tap('Mapを保存');await tap('上書き保存');
   await page.waitForFunction(()=>!document.querySelector('[data-tool=save]').disabled);
   for(let retry=0;retry<30;retry++){saved=await editedEditor();if(saved?.notes.length===10&&saved.edges.length===3)break;await page.waitForTimeout(100);}
   assert.equal(saved.notes.length,10);assert.equal(saved.edges.length,3);

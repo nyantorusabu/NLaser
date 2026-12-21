@@ -90,7 +90,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' imports and removes 
  assert.equal((await packs()).length,1);
  await page.keyboard.press('Escape');await manager.waitFor({state:'hidden'});
  assert.equal(await button('MapのModを管理').evaluate(el=>document.activeElement===el),true);
- await tap('Mapを保存');
+ await tap('Mapを保存');await tap('上書き保存');
  await page.waitForFunction(()=>!document.querySelector('[data-tool="save"]').disabled);
  const saved=await packs();
  assert.deepEqual(saved.find(x=>!x.edited).songs[0],[{difficulty:'EASY',mods:[]},{difficulty:'HARD',mods:[]}]);
@@ -103,7 +103,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' imports and removes 
  await tap('first.ts 再生未対応 · Mapから削除');
  assert.equal(await button('first.ts 再生未対応 · Mapから削除').count(),0);
  assert.deepEqual((await packs()).find(x=>x.edited).songs[0][0].mods,expected);
- await tap('Map編集に戻る');await tap('Mapを保存');
+ await tap('Map編集に戻る');await tap('Mapを保存');await tap('上書き保存');
  await page.waitForFunction(()=>!document.querySelector('[data-tool="save"]').disabled);
  assert.deepEqual((await packs()).find(x=>x.edited).songs[0][0].mods,expected.filter(x=>x.name!=='first.ts'));
  assert.deepEqual(errors,[]);

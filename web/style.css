@@ -152,6 +152,28 @@ body[data-screen-mode=scratch] #chart-editor{height:100%;min-height:0}
 #chart-editor [data-tool=grid]{touch-action:none}
 #chart-editor [role=dialog]{position:absolute;inset:0;z-index:1}
 
+#chart-editor .editor-sheet{position:absolute;inset:0;z-index:4;background:rgba(18,16,40,.34);display:grid;place-items:center;padding:10px;box-sizing:border-box}
+#chart-editor .editor-sheet[hidden]{display:none}
+#chart-editor .editor-sheet-card{width:min(460px,100%);max-height:100%;overflow:auto;overscroll-behavior:contain;background:var(--ed-bg,#fff);color:var(--ed-ink,#232064);border:2px solid var(--ed-accent,#6666ff);padding:10px 12px;display:grid;gap:8px;box-sizing:border-box}
+#chart-editor .editor-sheet-head{display:flex;align-items:center;justify-content:space-between;gap:8px}
+#chart-editor .editor-sheet-head h3{margin:0;font-size:1rem;color:var(--ed-accent,#6666ff)}
+#chart-editor .editor-sheet-head button{min-width:44px;min-height:44px}
+#chart-editor .editor-sheet-body{display:grid;gap:8px}
+#chart-editor .editor-sheet label{display:grid;gap:3px;font-size:.85rem}
+#chart-editor .editor-sheet input,#chart-editor .editor-sheet select{font:inherit;min-height:44px;padding:4px 8px;border:1px solid var(--ed-line,#b8b8c8);background:#fff;color:#232064;box-sizing:border-box;min-width:0;max-width:100%}
+#chart-editor .editor-sheet button{min-height:44px;padding:6px 10px;border:1px solid var(--ed-accent,#6666ff);background:var(--ed-panel,#e6efff);color:#232064;font:inherit;cursor:pointer}
+#chart-editor .editor-sheet button.primary{background:var(--ed-accent,#6666ff);color:#fff}
+#chart-editor .editor-sheet button.danger{border-color:#c0392b;color:#a52013}
+#chart-editor .editor-sheet .sheet-row{display:flex;gap:6px;align-items:end;flex-wrap:wrap}
+#chart-editor .editor-sheet .sheet-row>*{flex:1 1 110px}
+#chart-editor .editor-sheet .sheet-row>button{flex:0 0 auto}
+#chart-editor .editor-sheet .sheet-tabs{display:flex;gap:4px;flex-wrap:wrap}
+#chart-editor .editor-sheet .sheet-tabs button[aria-pressed=true]{background:var(--ed-accent,#6666ff);color:#fff}
+#chart-editor .editor-sheet .sheet-note{font-size:.8rem;opacity:.8;margin:0}
+#chart-editor .editor-sheet-status{min-height:1.2em;margin:0;font-size:.85rem;color:#a52013}
+#chart-editor .editor-sheet-list{display:grid;gap:6px}
+#chart-editor .editor-sheet-item{border:1px solid var(--ed-line,#d0d4dc);padding:6px;display:grid;gap:6px}
+
 #chart-editor .editor-mods{z-index:2}
 #chart-editor .editor-mods [data-mod-back]{left:0;top:0;width:100%;height:52px}
 #chart-editor .editor-mod-scroll{position:absolute;top:52px;bottom:35px;left:0;right:0;overflow:auto;padding:8px 12px;overscroll-behavior:contain;scrollbar-width:none}

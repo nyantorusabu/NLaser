@@ -77,7 +77,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' reflows Native Edit 
   await page.keyboard.press('Tab');assert.equal(await button('保存せずに戻る').evaluate(b=>b===document.activeElement),true);
   await page.keyboard.press('Escape');
   assert.equal(await button('エディターから戻る').evaluate(b=>b===document.activeElement),true);
-  await tap('Mapを保存');
+  await tap('Mapを保存');await tap('上書き保存');
   await page.waitForFunction(()=>!document.querySelector('[data-tool=save]').disabled);
   const notes=await page.evaluate(async()=>{
    const db=await new Promise((resolve,reject)=>{
