@@ -1,10 +1,10 @@
-import {MAX_EXACT_TOUCH_IDS} from './note-touch.mjs';
 // Frame order and f64 time are part of this protocol. In particular, an
 // empty frame changes the next link's half-frame window in the Rust judge.
 export const REPLAY_VERSION=1;
 export const REPLAY_JUDGE_VERSION='ne013-judge-v1';
 export const NOTE_REPLAY_VERSION=2;
 export const NOTE_REPLAY_JUDGE_VERSION='ne013-judge-note-v2';
+export const MAX_EXACT_TOUCH_IDS=32;
 const MAX_EXACT_IDS_PER_REPLAY=1_000_000;
 export const MAX_REPLAY_FRAMES=250000;
 const ranks=['F','C','B','A','S','SS','EX','AJ'];

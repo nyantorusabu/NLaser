@@ -1,6 +1,7 @@
 import {LANE_END,NOTE_HALF_DEPTH,noteEdges,projectNotePen,visitAuthoredNote} from './playfield.mjs';
 
-export const MAX_EXACT_TOUCH_IDS=32;
+import {MAX_EXACT_TOUCH_IDS} from './replay.mjs';
+export {MAX_EXACT_TOUCH_IDS};
 
 export function touchCanvasPoint({clientX,clientY},{left,top,width,height},w,h){
  if(!(width>0&&height>0&&w>0&&h>0))return null;
