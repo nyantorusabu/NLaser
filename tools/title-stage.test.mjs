@@ -25,19 +25,16 @@ test('uses source splash boundaries and quadratic logo entrance through WASM',as
  assert.deepEqual(titleTiming(500,true),{part:'exit',x:-100,y:-25,size:550,angle:125});
  assert.deepEqual(titleTiming(801,true),{part:'departed'});
 });
-test('Full stretches the Scratch coordinate plane; Native reflows list and settings bounds',()=>{
+test('Full preserves settings and picker coordinates within the original plane',()=>{
  for(const [w,h] of [[390,780],[844,390],[1009,467],[325,200]]){
-  const full=pickerLayout(w,h,'full','difficulty'),native=pickerLayout(w,h,'native','difficulty');
-  assert.deepEqual([full.width,full.height,full.sx,full.sy],[480,360,w/480,h/360]);
-  assert.deepEqual([full.rows[0],full.controls['picker-settings'][2]],[111,55]);
-  assert.equal(native.sx,native.sy);
-  assert.equal(native.rows[0]+native.rows[2]+20,native.width);
-  assert.equal(native.rows[1]+native.rows[3],native.height);
-  const fs=settingsLayout(w,h,'full'),ns=settingsLayout(w,h,'native');
-  assert.deepEqual([fs.width,fs.height,fs.controls['settings-screen'][1]],[480,360,303]);
-  assert.equal(ns.controls['settings-screen'][1]+57,ns.height);
-  assert.deepEqual(ns.controls['settings-close'],[0,0,50,ns.height]);
-  assert.equal(ns.options[0]+ns.options[2]+12,ns.width);
+  const fixed=pickerLayout(480,360,'scratch','difficulty'),full=pickerLayout(w,h,'native','difficulty');
+  assert.deepEqual(full.rows,fixed.rows);
+  assert.deepEqual(full.controls,fixed.controls);
+  assert.equal(full.sx,full.sy);
+  assert.equal(full.px,(w-480*full.sx)/2);assert.equal(full.py,(h-360*full.sy)/2);
+  const settings=settingsLayout(w,h,'native');
+  assert.deepEqual(settings.controls,settingsLayout(480,360,'scratch').controls);
+  assert.deepEqual(settings.controls['settings-close'],[0,0,50,360]);
  }
 });
 test('all named original sprites are packaged as images, not recast controls',async()=>{

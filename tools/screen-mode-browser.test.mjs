@@ -4,28 +4,23 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {pathToFileURL} from 'node:url';
 import {join} from 'node:path';
-import {cameraProjection,playfieldViewport,stretchCameraProjection} from '../web/playfield.mjs';
+import {cameraProjection} from '../web/playfield.mjs';
 
 const deps=process.env.RELASER_BROWSER_DEPS;
 const wasm=process.env.RELASER_TEST_WASM;
 const engines=[['Chromium',process.env.RELASER_CHROMIUM_PATH],['WPE WebKit',process.env.RELASER_WEBKIT_PATH]];
 const origin='http://rustlaser.test';
 const sizes=[[960,360],[320,618]];
-const modes=['scratch','native','full'];
+const modes=['scratch','native'];
 const selectedMode=process.env.RELASER_SCREEN_MODE,selectedSize=process.env.RELASER_VIEWPORT_SIZE;
 
-test('only Full changes projected axis ratio; its lane anchors still follow the drawn lanes',()=>{
+test('full-aspect projection stays centered and does not stretch the lane axes',()=>{
  for(const [width,height] of sizes){
-  for(const mode of modes){
-   const L=playfieldViewport(width,height,mode);
-   const raw=cameraProjection([0,0,0,0,0,0],L.width,L.height);
-   const p=stretchCameraProjection(raw,L.x,L.y);
-   const a=p.point([0,0,400]),b=p.point([20,20,400]);
-   assert.deepEqual(a.slice(0,2),[width/2,height/2]);
-   assert.equal(a[2],b[2]);
-   const ratio=(b[0]-a[0])/(a[1]-b[1]);
-   assert.ok(Math.abs(ratio-(mode==='full'?(width/height)/(4/3):1))<1e-10);
-  }
+  const p=cameraProjection([0,0,0,0,0,0],width,height);
+  const a=p.point([0,0,400]),b=p.point([20,20,400]);
+  assert.deepEqual(a.slice(0,2),[width/2,height/2]);
+  assert.equal(a[2],b[2]);
+  assert.ok(Math.abs((b[0]-a[0])/(a[1]-b[1])-1)<1e-10);
  }
 });
 
@@ -122,13 +117,14 @@ for(const [name,exe] of engines)test(name+' keeps browser pixel aspect and modal
    await page.goto(origin+'/?mode='+mode);
    await page.waitForFunction(mode=>document.body.dataset.screenMode===mode&&!document.querySelector('#start').disabled,mode);
    await page.waitForFunction(()=>window.canvasAxes['title:title-canvas:art']?.size>0);
-   const expectedRatio=mode==='full'?(w/480)/(h/360):1;
+   const expectedRatio=1;
    await checkCanvas('#title-canvas',w,h,mode);
    assert.ok((await axes('title:title-canvas:art')).every(x=>Math.abs(x-expectedRatio)<.006));
    const title=await page.locator('#title-canvas').boundingBox();
    const volume=await page.locator('[data-title-volume="music"]').boundingBox();
-   const volumeScaleY=mode==='full'?title.height/360:Math.min(title.width/480,title.height/360);
-   assert.ok(Math.abs(volume.x-title.x)<1&&Math.abs(volume.y+volume.height-title.y-title.height+39*volumeScaleY)<1,
+   const volumeScaleY=Math.min(title.width/480,title.height/360);
+   const titleLeft=title.x+(title.width-480*volumeScaleY)/2,titleBottom=title.y+(title.height+360*volumeScaleY)/2;
+   assert.ok(Math.abs(volume.x-titleLeft)<1&&Math.abs(volume.y+volume.height-titleBottom+39*volumeScaleY)<1,
     JSON.stringify({mode,title,volume}));
    const packName=`display-${w}x${h}-${mode}.sb3`;
    await page.locator('#project').setInputFiles(beatmapFixture(packName,chart));
@@ -138,10 +134,10 @@ for(const [name,exe] of engines)test(name+' keeps browser pixel aspect and modal
    assert.ok((await axes('songs:picker-canvas:circle')).every(x=>Math.abs(x-expectedRatio)<.006));
    const picker=await page.locator('#picker-canvas').boundingBox();
    const rows=await page.locator('#pick-list').boundingBox();
-   const pickerX=mode==='full'?picker.width/480:Math.min(picker.width/480,picker.height/360);
-   const pickerY=mode==='full'?picker.height/360:pickerX;
+   const pickerX=Math.min(picker.width/480,picker.height/360),pickerY=pickerX;
+   const pickerLeft=picker.x+(picker.width-480*pickerX)/2,pickerBottom=picker.y+(picker.height+360*pickerY)/2;
    const back=await page.locator('#pick-back').boundingBox();
-   assert.ok(Math.abs(back.x-picker.x)<1&&Math.abs(back.width-picker.width)<1&&Math.abs(back.height-95*pickerY)<1);
+   assert.ok(Math.abs(back.x-pickerLeft)<1&&Math.abs(back.width-480*pickerX)<1&&Math.abs(back.height-95*pickerY)<1);
    const headerPixel=(factor=.8,y=4)=>page.locator('#picker-canvas').evaluate((c,[x,y])=>{
     const r=c.getBoundingClientRect();
     return [...c.getContext('2d').getImageData((x-r.x)*c.width/r.width,(y-r.y)*c.height/r.height,1,1).data];
@@ -157,7 +153,7 @@ for(const [name,exe] of engines)test(name+' keeps browser pixel aspect and modal
     assert.deepEqual(await headerPixel(),[255,255,255,255]);
     await page.getByRole('button',{name:packName,exact:true}).click();await wait('songs');
    }
-   assert.ok(Math.abs(rows.x+rows.width-picker.x-picker.width+20*pickerX)<1&&Math.abs(rows.y+rows.height-picker.y-picker.height)<1,
+   assert.ok(Math.abs(rows.x+rows.width-pickerLeft-480*pickerX+20*pickerX)<1&&Math.abs(rows.y+rows.height-pickerBottom)<1,
     JSON.stringify({mode,picker,rows}));
    const rail=await page.locator('.pick-scroll-rail').boundingBox();
    await page.waitForFunction(()=>{
@@ -185,11 +181,11 @@ for(const [name,exe] of engines)test(name+' keeps browser pixel aspect and modal
    const settings=await page.locator('#settings-canvas').boundingBox();
    const close=await page.locator('#settings-close').boundingBox();
    const tab=await page.locator('#settings-files').boundingBox();
-   const settingsX=mode==='full'?settings.width/480:Math.min(settings.width/480,settings.height/360);
-   const settingsY=mode==='full'?settings.height/360:settingsX;
-   assert.ok(Math.abs(close.x-settings.x)<1&&Math.abs(close.width-50*settingsX)<1);
-   assert.ok(Math.abs(tab.x+tab.width-settings.x-settings.width+11*settingsX)<1&&
-    Math.abs(tab.y+tab.height-settings.y-settings.height+22*settingsY)<1,JSON.stringify({mode,settings,tab}));
+   const settingsX=Math.min(settings.width/480,settings.height/360),settingsY=settingsX;
+   const settingsLeft=settings.x+(settings.width-480*settingsX)/2,settingsBottom=settings.y+(settings.height+360*settingsY)/2;
+   assert.ok(Math.abs(close.x-settingsLeft)<1&&Math.abs(close.width-50*settingsX)<1);
+   assert.ok(Math.abs(tab.x+tab.width-settingsLeft-(80+(480-81)*5/6-10)*settingsX)<1&&
+    Math.abs(tab.y+tab.height-settingsBottom+22*settingsY)<1,JSON.stringify({mode,settings,tab}));
    // Actual rendered violet rim around the same circular slider marker,
    // sampled horizontally and vertically in the canvas bitmap.
    if(w===320&&mode==='native')assert.deepEqual(await page.evaluate(()=>{
@@ -204,7 +200,7 @@ for(const [name,exe] of engines)test(name+' keeps browser pixel aspect and modal
    }),[true,true]);
    if(mode==='native'&&w>2*h){
     const speed=await page.locator('#option-speed').boundingBox(),music=await page.locator('#option-music').boundingBox();
-    assert.ok(speed.x+speed.width<music.x&&music.y<speed.y,JSON.stringify({speed,music}));
+    assert.ok(music.y>speed.y&&music.x<speed.x,JSON.stringify({speed,music}));
    }
    const keys=await page.locator('#rebind-1').boundingBox();
    assert.ok(keys.width>23&&keys.height>=21);
@@ -226,7 +222,7 @@ for(const [name,exe] of engines)test(name+' keeps browser pixel aspect and modal
    await page.evaluate(()=>{delete canvasAxes['playing:canvas:lane'];stepModeFrame(3.9);});
    await checkCanvas('#canvas',w,h,mode);
    const laneRatio=(await axes('playing:canvas:lane'))[0];
-   const target=mode==='full'?(w/h)/(4/3):1;
+   const target=1;
    assert.ok(Math.abs(laneRatio-target)<.006,JSON.stringify({w,h,mode,laneRatio,target}));
    await page.evaluate(()=>stepModeFrame(7));
    await wait('ended');
@@ -236,14 +232,13 @@ for(const [name,exe] of engines)test(name+' keeps browser pixel aspect and modal
    if(w===320&&mode==='native'){
     const header=await page.locator('#canvas').evaluate(c=>{
      const scale=Math.min(c.width/480,c.height/360);
-     return [...c.getContext('2d').getImageData(c.width*.5,12*scale,1,1).data];
+     return [...c.getContext('2d').getImageData(c.width*.5,(c.height-360*scale)/2+12*scale,1,1).data];
     });
     assert.deepEqual(header,[102,102,255,255]);
    }
    const result=await page.locator('#canvas').boundingBox();
-   const resultX=mode==='full'?result.width/480:Math.min(result.width/480,result.height/360);
-   const resultY=mode==='full'?result.height/360:resultX;
-   const point=[result.x+30*resultX,result.y+30*resultY];
+   const resultX=Math.min(result.width/480,result.height/360),resultY=resultX;
+   const point=[result.x+(result.width-480*resultX)/2+30*resultX,result.y+(result.height-360*resultY)/2+30*resultY];
    assert.equal(await page.evaluate(([x,y])=>document.elementFromPoint(x,y)?.id,point),'result-back');
    await page.touchscreen.tap(...point);await wait('difficulty');
   }

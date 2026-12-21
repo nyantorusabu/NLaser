@@ -50,33 +50,41 @@ export function pickerDifficultyRows(song,{type,order}){
  const rows=song.charts.map((entry,id)=>({entry,key:type==='level'?entry.level:type==='name'?(entry.sortDifficulty??entry.difficulty):id+1}));
  return rows.sort((a,b)=>compareSort(a.key,b.key)*(order==='max'?-1:1)).map(row=>row.entry);
 }
-// Scratch is already letterboxed by CSS. Native exposes the room around a
-// uniform unit; Full maps the original 480×360 stage all the way to each edge.
-export function stageViewport(w,h,mode){
- if(mode==='full')return {width:480,height:360,sx:w/480,sy:h/360};
+// Full exposes the physical aspect ratio without stretching the original plane.
+export function stageViewport(w,h){
  const unit=Math.min(w/480,h/360);
  return {width:w/unit,height:h/unit,sx:unit,sy:unit};
 }
+export function fixedStageViewport(w,h){
+ const {sx,sy}=stageViewport(w,h);
+ return {width:480,height:360,sx,sy,px:(w-480*sx)/2,py:(h-360*sy)/2};
+}
+// The source's boundary covers the half diagonal of its 480×360 stage.
+// Full exposes extra stage units; 4:3 does not.
+export function titleWipeScale(width,height,mode){
+ if(mode!=='native')return 1;
+ const size=Math.hypot(width,height)/600;
+ return size>1+1e-9?size/Math.cos(Math.PI/20):1;
+}
 export function pickerLayout(w,h,mode,phase,isAll=false){
- const {width,height,sx,sy}=stageViewport(w,h,mode);
+ const {width,height,sx,sy,px,py}=fixedStageViewport(w,h);
  const edge=0;
  const isDifficulty=phase==='difficulty',isSongs=phase==='songs';
  const top=isDifficulty||isSongs?104:11;
  const right=width-20;
- const portrait=mode==='native'&&h>w;
  const header=isDifficulty||isSongs?[0,0,width,95]:null;
  const railTop=header?header[3]:0;
  const railStart=header?railTop+22:RAIL_START;
- return {sx,sy,width,height,edge,top,right,first:top+26,isDifficulty,isSongs,header,railTop,
+ return {sx,sy,px,py,width,height,mode,wipeWidth:w/sx,wipeHeight:h/sy,edge,top,right,first:top+26,isDifficulty,isSongs,header,railTop,
   rail:[railStart,Math.max(0,height-railStart-RAIL_END_PAD)],
   rows:[edge+LEFT,top,right-edge-LEFT,height-top],
   controls:{
    ...(header?{'pick-back':header,
     'picker-sort-type':[right-35,10,30,20],'picker-sort-order':[right-5,10,20,20]}:{}),
-   ...(isAll?(()=>{const fw=Math.max(92,44/sx),fh=Math.max(30,44/sy);
+   ...(isAll?(()=>{const fw=92,fh=30;
     return {'picker-filter':[right-fw,95-fh-6,fw,fh]};})():{}),
    ...(isDifficulty||isSongs?{'picker-edit':[0,Math.max(0,height-90),110,90]}:{}),
-   'picker-settings':[0,0,portrait?Math.max(55,44/sx):55,portrait?Math.max(55,44/sy):55],
+   'picker-settings':[0,0,55,55],
    'picker-account':[0,58,88,52],
    'offset-minus':[0,153,27,42],
    'offset-plus':[63,153,26,42],
@@ -85,7 +93,7 @@ export function pickerLayout(w,h,mode,phase,isAll=false){
 }
 export function pickerRailFraction(L,y){
  const [start,height]=L.rail;
- return height?Math.max(0,Math.min(1,(y/L.sy-start)/height)):0;
+ return height?Math.max(0,Math.min(1,((y-L.py)/L.sy-start)/height)):0;
 }
 // MENU.draw.sub evaluates max(0, .6 - TIME.game.sub)^2 for entry.
 // Returning along an adjacent menu keeps the shared left rail in place.
@@ -295,8 +303,10 @@ export function drawPicker(ctx,L,state){
  ctx.restore();
  // The source draws the ring on layer 999, above the rails and capsules.
  if(motion.ring){
-  const {radius,diameter}=motion.ring;ctx.save();
-  ctx.strokeStyle=blue;ctx.lineWidth=diameter;ctx.lineJoin='round';ctx.beginPath();
+  const scale=titleWipeScale(L.wipeWidth,L.wipeHeight,L.mode);
+  const radius=motion.ring.radius*scale,diameter=motion.ring.diameter*scale;
+  ctx.save();
+  ctx.strokeStyle=PICK_COLORS.blue;ctx.lineWidth=diameter;ctx.lineJoin='round';ctx.beginPath();
   for(let i=0;i<20;i++){
    const angle=i*Math.PI/10;
    const x=width/2+Math.sin(angle)*radius,y=height/2-Math.cos(angle)*radius;
@@ -363,7 +373,7 @@ export function mountPickerStage(root,canvas,getWasm){
   const dw=Math.round(w*scale),dh=Math.round(h*scale);
   if(canvas.width!==dw||canvas.height!==dh){canvas.width=dw;canvas.height=dh;}
   const place=(el,[x,y,bw,bh])=>{
-   const s=el.style;for(const [k,v] of Object.entries({left:x*L.sx,top:y*L.sy,width:bw*L.sx,height:bh*L.sy})){
+   const s=el.style;for(const [k,v] of Object.entries({left:L.px+x*L.sx,top:L.py+y*L.sy,width:bw*L.sx,height:bh*L.sy})){
     const px=v+'px';if(s[k]!==px)s[k]=px;
    }
   };
@@ -374,7 +384,9 @@ export function mountPickerStage(root,canvas,getWasm){
   const buttons=[...list.children];
   const selection=document.activeElement?.matches(':focus-visible')?document.activeElement:null;
   setStageTextMode(ctx,document.body.dataset.screenMode);
-  ctx.setTransform(dw/w*L.sx,0,0,dh/h*L.sy,0,0);
+  ctx.setTransform(dw/w,0,0,dh/h,0,0);
+  ctx.fillStyle=PICK_COLORS.white;ctx.fillRect(0,0,w,h);
+  ctx.translate(L.px,L.py);ctx.scale(L.sx,L.sy);
   const locked=Boolean(adjacent||exiting||returnMotion||titleLanding);
   drawPicker(ctx,L,{rows:buttons.map(b=>({name:b.querySelector('.pick-name')?.textContent,level:b.querySelector('.pick-level strong')?.textContent,detail:b.querySelector('.pick-detail')?.textContent,record:b.dataset?.record,editId:b.dataset?.editId,packageTitle:b.dataset?.packageTitle})),
    filterCount:+(elements['picker-filter']?.dataset.count??0),

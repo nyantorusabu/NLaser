@@ -14,7 +14,9 @@ test('OPTION.draw anchors the back rail and four keys on the authored stage',()=
  assert.deepEqual(stage.controls['option-sfx-offset'],[360,240,120,20]);
  const portrait=settingsLayout(390,780,'native');
  assert.equal(portrait.sx,portrait.sy,'portrait settings do not distort art or text');
- assert.ok(portrait.extraY>0,'portrait adds room around the original settings');
+ assert.ok(portrait.py>0,'portrait adds room around the original settings');
+ assert.deepEqual(portrait.controls,stage.controls);
+ assert.deepEqual(settingsLayout(1560,480,'native').controls,stage.controls);
 });
 test('OPTION.bar emits the original spacing and rail sizes without a DOM',async()=>{
  const wasm=(await WebAssembly.instantiate(await readFile(new URL('../web-dist/rustlaser.wasm',import.meta.url)))).instance.exports;

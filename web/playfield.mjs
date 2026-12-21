@@ -50,26 +50,6 @@ export function cameraProjection(camera, width, height) {
   return {toCamera,segment, centerX:width/2, centerY:height/2, point:p=>{const q=toCamera(p);return q[2]>=1?pixel(q):null;}};
 }
 
-// Full stretches the authored 4:3 playfield and HUD together. Native keeps
-// the projected geometry uniform and reflows the viewport controls.
-export function playfieldViewport(width,height,mode){
-  const unit=Math.min(width/480,height/360);
-  if(mode!=='full'||!(unit>0))return {width,height,x:1,y:1};
-  const laneWidth=480*unit, laneHeight=360*unit;
-  return {width:laneWidth,height:laneHeight,x:width/laneWidth,y:height/laneHeight};
-}
-
-export function stretchCameraProjection(projection,x,y){
-  if(x===1&&y===1)return projection;
-  const stretch=([px,py,factor])=>[px*x,py*y,factor];
-  return {
-    ...projection,
-    centerX:projection.centerX*x,centerY:projection.centerY*y,
-    point(p){const point=projection.point(p);return point&&stretch(point);},
-    segment(a,b){return projection.segment(a,b)?.map(stretch)??null;},
-  };
-}
-
 // Reproduce the original tapered drawLINE as a series of round pen strokes.
 // A wider end that contains the smaller circle needs only the final dot.
 export function spatialLineStrokes(first,second) {
@@ -303,10 +283,11 @@ export function drawPlayHud(ctx, projection, w, h, chart, hud, effects, t, color
   setStageTextMode(ctx,mode);
   // Reserve the right 46-unit HUD gutter for the in-Canvas Pause button so
   // the title, difficulty and optional Just% column never sit under it.
-  const right=(mode==='native'?w-10*scale:w/2+230*scale)-46*scale;
+  const right=w/2+184*scale;
   const limit=339*scale;
-  const top=mode==='native'?0:h/2-180*scale;
-  const text=(value,x,y,size,alpha=.3,limit,stretch=1)=>{
+  const top=h/2-180*scale;
+  const text=(value,x,y,size,alpha=.3,limit,authoredStretch=1)=>{
+    const stretch=mode==='native'?1:authoredStretch;
     if(typeof ctx.drawImage==='function'&&typeof ctx.translate==='function'){
       ctx.save();ctx.globalAlpha=alpha;
       if(stretch!==1)ctx.scale(stretch,1);
@@ -361,16 +342,15 @@ export function touchLaneBoundaries(projection, width) {
 const authoredTouchDividers=[151.84212,240,328.15788];
 const authoredTouchOverlap=[[151,153],[239,242],[328,330]];
 const equalTouchOverlap=[[119,122],[239,242],[359,362]];
-const touchStageWidth=(width,height,screenMode)=>screenMode==='full'?width:Math.min(width,height*4/3);
+const touchStageWidth=(width,height)=>Math.min(width,height*4/3);
 export function normalizeTouchLayout(mode){
   return mode==='equal'||mode==='dynamic'?mode:'fixed';
 }
 export function touchLayoutBoundaries(mode,width,height,screenMode,projection){
   if(!(width>0&&height>0)||mode==='equal')return [.25,.5,.75];
   if(mode==='dynamic')return touchLaneBoundaries(projection,width);
-  // Match the untouched 480px stage. Native Full extends around it; Full
-  // stretches the original lane layer to fill the canvas.
-  const stageWidth=touchStageWidth(width,height,screenMode);
+  // Match the untouched 480px stage in either mode.
+  const stageWidth=touchStageWidth(width,height);
   return authoredTouchDividers.map(x=>.5+(x/480-.5)*stageWidth/width);
 }
 
@@ -385,7 +365,7 @@ export function touchContactMask(x,{left,width,height},dividers,layout,screenMod
   const lane=touchLane(x,left,width,dividers);
   if(lane===null)return 0;
   if(layout==='fixed'||layout==='equal'){
-    const stageWidth=layout==='equal'?width:touchStageWidth(width,height,screenMode);
+    const stageWidth=layout==='equal'?width:touchStageWidth(width,height);
     if(stageWidth>0){
       const pixel=Math.floor(240+(x-left-width/2)*480/stageWidth);
       // The original Type 1 and Type 2 costumes are hit-tested individually.
@@ -429,10 +409,10 @@ function progressLayout(w,h,mode) {
 }
 
 export function progressHover(clientX, clientY, rect, mode) {
-  const {width:w,height:h,x:sx,y:sy}=playfieldViewport(rect.width,rect.height,mode);
+  const {width:w,height:h}=rect;
   const {left,top,width,scale}=progressLayout(w,h,mode);
   if(!(scale>0))return null;
-  const x=(clientX-rect.left)/sx-left,y=(clientY-rect.top)/sy-top;
+  const x=clientX-rect.left-left,y=clientY-rect.top-top;
   return x>=0&&x<=width&&y>=0&&y<20*scale ? 480*x/width-240 : null;
 }
 

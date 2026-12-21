@@ -39,14 +39,9 @@ const STAGE = {
 // least 44 CSS px even on the small 480x360 canvas.
 export function pauseButtonLayout(w, h, mode = 'native', {pixelRatio = 1} = {}) {
   const ratio = Number.isFinite(pixelRatio) && pixelRatio > 0 ? pixelRatio : 1;
-  if (mode === 'full') {
-    const vx = w / 480, vy = h / 360;
-    const halfX = Math.max(20 * vx, 22 * ratio), halfY = Math.max(20 * vy, 22 * ratio);
-    return {cx: w - 30 * vx, cy: 30 * vy, halfX, halfY, unitX: vx, unitY: vy};
-  }
   const scale = Math.min(w / 480, h / 360);
   const half = Math.max(20 * scale, 22 * ratio);
-  return {cx: w - 30 * scale, cy: 30 * scale, halfX: half, halfY: half, unitX: scale, unitY: scale};
+  return {cx:Math.min(w-half,w/2+210*scale),cy:Math.max(half,h/2-150*scale),halfX:half,halfY:half,unitX:scale,unitY:scale};
 }
 
 export function hitPauseButton(x, y, layout) {

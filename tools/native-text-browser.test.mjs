@@ -14,7 +14,7 @@ const pack=scratchZip([{name:'project.json',bytes:Buffer.from(JSON.stringify({ta
 ]}))}]);
 
 for(const [engine,exe] of [['Chromium',process.env.RELASER_CHROMIUM_PATH],['WPE WebKit',process.env.RELASER_WEBKIT_PATH]]){
- test(engine+' preserves the original font shape in Native Full, not Full', {skip:!deps||!exe,timeout:95000}, async t=>{
+ test(engine+' preserves the original font shape in Full and renders 4:3', {skip:!deps||!exe,timeout:95000}, async t=>{
   const bundle=process.env.RELASER_TEXT_BUNDLE;
   const {default:app}=await import(bundle?pathToFileURL(bundle):'../dist/server/index.js');
   const server=createServer(async(req,res)=>{
@@ -82,12 +82,12 @@ for(const [engine,exe] of [['Chromium',process.env.RELASER_CHROMIUM_PATH],['WPE 
    assert.ok(Math.abs(x.sx/x.sy-1)<.01,JSON.stringify(x));
   await page.locator('#picker-settings').click();await wait('settings');
   await page.evaluate(()=>{
-   const radio=document.querySelector('input[name=screen-mode][value=full]');
+   const radio=document.querySelector('input[name=screen-mode][value=scratch]');
    radio.checked=true;radio.dispatchEvent(new Event('change',{bubbles:true}));
    window.fontDraws={};
   });
   await page.locator('#settings-close').click();await wait('songs');
   const full=await collect();
-  assert.ok(full.atlas.some(x=>Math.abs(x.sx/x.sy-1)>.25),'Full alone intentionally stretches the authored stage');
+  assert.ok(full.atlas.length,'4:3 draws the same title glyphs');
  });
 }

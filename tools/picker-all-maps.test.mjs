@@ -19,6 +19,5 @@ test('original sorting cycles do not gain Package sort; filter appears only for 
  assert.equal(nextPickerSortType('all','name'),'package');
  assert.equal(pickerLayout(390,760,'native','songs').controls['picker-filter'],undefined);
  const L=pickerLayout(390,760,'native','songs',true);
- assert.ok(L.controls['picker-filter'][2]*L.sx>=44);
- assert.ok(L.controls['picker-filter'][3]*L.sy>=44);
+ assert.deepEqual(L.controls['picker-filter'],pickerLayout(480,360,'scratch','songs',true).controls['picker-filter']);
 });

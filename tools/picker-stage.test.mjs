@@ -2,14 +2,15 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {pickerLayout,drawPicker,PICK_COLORS,pickerEntrance,difficultyExit,pickerRailFraction} from '../web/picker-stage.mjs';
 test('Scratch row definitions keep each mode’s coordinate transform',()=>{
- for(const [mode,w,h] of [['scratch',480,360],['native',390,780],['native',844,390],['full',390,780]]){
+ for(const [mode,w,h] of [['scratch',480,360],['native',390,780],['native',844,390]]){
   const l=pickerLayout(w,h,mode,'difficulty');
   assert.equal(l.rows[0],l.edge+111);
   assert.equal(l.rows[0]+l.rows[2],l.right);
   assert.equal(l.first-l.top,26);
-  assert.ok(Math.abs(l.height*l.sy-h)<1e-8);
-  if(mode==='full')assert.deepEqual([l.width,l.height,l.sx,l.sy],[480,360,w/480,h/360]);
-  else assert.equal(l.sx,l.sy);
+  assert.ok(Math.abs(l.height*l.sy+2*l.py-h)<1e-8);
+  assert.ok(Math.abs(l.width*l.sx+2*l.px-w)<1e-8);
+  assert.deepEqual([l.width,l.height],[480,360]);
+  assert.equal(l.sx,l.sy);
  }
 });
 test('draws difficulty pills at the Scratch renderer positions and clips the list',()=>{
@@ -75,9 +76,9 @@ test('the song header is the Back target; packs have no header',()=>{
 });
 
 test('scroll input maps the painted track in both viewport orientations',()=>{
- for(const mode of ['scratch','native','full'])for(const [w,h] of [[480,360],[390,780],[960,360]]){
+ for(const mode of ['scratch','native'])for(const [w,h] of [[480,360],[390,780],[960,360]]){
   const L=pickerLayout(w,h,mode,'songs'),[top,length]=L.rail;
-  const at=t=>pickerRailFraction(L,(top+length*t)*L.sy);
+  const at=t=>pickerRailFraction(L,L.py+(top+length*t)*L.sy);
   for(const [input,output] of [[-.5,0],[0,0],[.5,.5],[1,1],[1.5,1]])
    assert.ok(Math.abs(at(input)-output)<1e-10);
  }

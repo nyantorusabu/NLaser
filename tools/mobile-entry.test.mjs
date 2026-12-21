@@ -8,7 +8,7 @@ import {once} from 'node:events';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {parseProject} from '../web/charts.mjs';
-import {normalizeTouchLayout,playfieldViewport,sampleTouchRearm,touchContactMask,touchLane,touchLaneBoundaries,touchLayoutBoundaries} from '../web/playfield.mjs';
+import {normalizeTouchLayout,sampleTouchRearm,touchContactMask,touchLane,touchLaneBoundaries,touchLayoutBoundaries} from '../web/playfield.mjs';
 
 test('screen-wide touch zones follow the judgment line, including its outer margins',()=>{
  const span=touchLaneBoundaries({point:([x])=>[195+x*1.2,0]},390);
@@ -45,14 +45,14 @@ test('default tap zones stay on the original Type 1 lines even when the camera m
  same(touchLayoutBoundaries('fixed',480,360,'scratch',moved),base);
  same(touchLayoutBoundaries('fixed',480,360,'scratch',offStage),base);
  same(touchLayoutBoundaries('fixed',960,360,'native',moved),[391.84212/960,.5,568.15788/960]);
- same(touchLayoutBoundaries('fixed',960,360,'full',offStage),base);
+ same(touchLayoutBoundaries('fixed',960,360,'native',offStage),[391.84212/960,.5,568.15788/960]);
  assert.deepEqual(touchLayoutBoundaries('equal',480,360,'scratch',moved),[.25,.5,.75]);
  assert.deepEqual(touchLayoutBoundaries('dynamic',480,360,'scratch',moved),[260/480,310/480,360/480]);
  const fixed=x=>touchContactMask(x,{left:0,width:480,height:360},base,'fixed','scratch');
  assert.deepEqual([149,151,152.5,153,154,238,239,240,242,243,327,328,330,331].map(fixed),
   [1,3,3,3,2,2,6,6,6,4,4,12,12,8]);
- const full=touchLayoutBoundaries('fixed',960,360,'full',offStage);
- assert.equal(touchContactMask(304,{left:0,width:960,height:360},full,'fixed','full'),3);
+ const full=touchLayoutBoundaries('fixed',960,360,'native',offStage);
+ assert.equal(touchContactMask(392,{left:0,width:960,height:360},full,'fixed','native'),3);
  const equal=x=>touchContactMask(x,{left:0,width:480,height:360},[.25,.5,.75],'equal','native');
  assert.deepEqual([118,119,122,123,238,239,242,243,358,359,362,363].map(equal),[1,3,3,2,2,6,6,4,4,12,12,8]);
  assert.equal(touchContactMask(-1,{left:0,width:480,height:360},base,'fixed','scratch'),0);
@@ -229,17 +229,15 @@ test('mobile opens on the title, enters the original catalogue and plays four la
   assert.ok(Math.abs(scratch.css-4/3)<.01);
   await page.getByRole('button',{name:'プレイを終了して戻る'}).tap();
   await wait('difficulty');
-  await mode('full');
+  await mode('native');
   await page.getByRole('button',{name:/^hard/i}).tap();
   await wait('playing');
   const full=await measure();
   assert.ok(full.css<1&&Math.abs(full.css-full.internal)<.01);
-  const stretched=playfieldViewport(full.width,full.height,'full');
-  assert.ok(Math.abs(stretched.width/stretched.height-4/3)<.01&&stretched.x!==stretched.y);
-  assert.equal(await page.evaluate(()=>localStorage.getItem('rustlaser-screen-mode')),'full');
+  assert.equal(await page.evaluate(()=>localStorage.getItem('rustlaser-screen-mode')),'native');
   await page.reload();
   await ready();await wait('title');
-  assert.equal(await page.locator('body').getAttribute('data-screen-mode'),'full');
+  assert.equal(await page.locator('body').getAttribute('data-screen-mode'),'native');
   assert.equal(await page.evaluate(()=>localStorage.getItem('rustlaser-scroll-speed')),'5.5');
   await page.getByRole('button',{name:'PRESS START'}).tap();
   await wait('packs');

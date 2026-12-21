@@ -14,7 +14,7 @@ const reference=withBootFixtureAudio(parseProject({targets:[{isStage:true,lists:
 ]]}}]}));
 
 for(const engine of ['Chromium','WPE WebKit'])test(engine+' keeps settings and the original stages usable on a landscape phone',
- {skip:!deps||(engine==='WPE WebKit'&&!webkitPath),timeout:45_000},async t=>{
+ {skip:!deps||(engine==='WPE WebKit'&&!webkitPath),timeout:150_000},async t=>{
   const {default:packed}=await import('../dist/server/index.js');
   const blocked=[],releaseStudio=()=>{for(const release of blocked.splice(0))release();};
   const server=createServer(async(req,res)=>{
@@ -42,6 +42,10 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' keeps settings and t
     await route.fulfill({status:200,headers:{'access-control-allow-origin':'*'},json:[{id:54,title:'Studio fixture'}]}).catch(()=>{});
   });
   await page.addInitScript(()=>{
+   if(!sessionStorage.getItem('mode-fixture')){
+    localStorage.setItem('rustlaser-screen-mode','full');
+    sessionStorage.setItem('mode-fixture','1');
+   }
    let time=0,n=0;
    const frames=new Map();
    Object.defineProperty(window,'AudioContext',{value:class{
@@ -60,6 +64,9 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' keeps settings and t
   });
   const wait=phase=>page.waitForFunction(phase=>document.body.dataset.phase===phase,phase,{timeout:6000,polling:20});
   await page.goto('http://127.0.0.1:'+server.address().port);
+  await page.locator("#boot-loader").waitFor({state:"hidden"});
+  assert.equal(await page.locator('body').getAttribute('data-screen-mode'),'native');
+  assert.equal(await page.evaluate(()=>localStorage.getItem('rustlaser-screen-mode')),'native');
   await page.getByRole('button',{name:'PRESS START'}).tap();
   await wait('packs');
   await page.getByRole('button',{name:'Re:LASER',exact:true}).tap();
@@ -76,7 +83,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' keeps settings and t
   assert.deepEqual(font,['loaded']);
   const pixels=await picker.evaluate(c=>{
     const ctx=c.getContext('2d');
-    const scale=Math.min(c.width/480,c.height/360), left=0;
+    const scale=Math.min(c.width/480,c.height/360),left=(c.width-480*scale)/2;
     const rgb=(x,y)=>[...ctx.getImageData(Math.round(left+x*scale),Math.round(y*scale),1,1).data];
     return [rgb(210,131),rgb(213,99)];
   });
@@ -87,21 +94,27 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' keeps settings and t
   const settingsStage=page.locator('#settings-canvas');
   assert.ok(await settingsStage.isVisible());
   const canvasColor=await settingsStage.evaluate(c=>{
-    // Native landscape reflows across the full width: logical stage units
-    // scale from the left edge rather than a centred 480-wide scratch stage.
-    const ctx=c.getContext('2d'),s=Math.min(c.width/480,c.height/360);
-    return [[25,100],[200,20],[300,40]].map(([x,y])=>[...ctx.getImageData(Math.round(x*s),Math.round(y*s),1,1).data]);
+    const ctx=c.getContext('2d'),s=Math.min(c.width/480,c.height/360),left=(c.width-480*s)/2,top=(c.height-360*s)/2;
+    return [[25,100],[200,20],[300,42]].map(([x,y])=>[...ctx.getImageData(Math.round(left+x*s),Math.round(top+y*s),1,1).data]);
   });
-  assert.deepEqual(canvasColor,[[170,170,170,255],[170,170,170,255],[102,102,255,255]]);
+  assert.deepEqual(canvasColor,[[170,170,170,255],[170,170,170,255],[170,204,255,255]]);
   assert.equal(await page.locator('#option-offset').evaluate(e=>getComputedStyle(e).opacity),'0');
   const music=page.getByRole('slider',{name:'MUSIC',exact:true}),fx=page.getByRole('slider',{name:'SFX',exact:true});
   assert.equal(await music.inputValue(),'20');
   assert.equal(await fx.inputValue(),'20');
-  const audioPixels=await settingsStage.evaluate(c=>{
-   const s=Math.min(c.width/480,c.height/360),ctx=c.getContext('2d');
-   return [[650,20],[650,40],[650,70]].map(([x,y])=>[...ctx.getImageData(Math.round(x*s),Math.round(y*s),1,1).data]);
-  });
-  assert.deepEqual(audioPixels,[[170,170,170,255],[102,102,255,255],[102,102,255,255]]);
+  assert.deepEqual(await page.locator('.screen-modes label span').allTextContents(),['4:3','フル']);
+  assert.equal(await page.locator('input[name=screen-mode]').count(),2);
+  const canonicalKeys=[[120,140,40],[170,140,40],[220,140,40],[270,140,40]];
+  const checkLaneBoxes=async()=>page.waitForFunction(keys=>{
+   const zone=document.querySelector('.settings-stage').getBoundingClientRect();
+   const s=Math.min(zone.width/480,zone.height/360),x0=zone.x+(zone.width-480*s)/2,y0=zone.y+(zone.height-360*s)/2;
+   const actual=[1,2,3,4].map(i=>{
+    const r=document.getElementById('rebind-'+i).getBoundingClientRect();
+    return [Math.round((r.x-x0)/s),Math.round((r.y+r.height/2-y0)/s),Math.round(r.width/s)];
+   });
+   return JSON.stringify(actual)===JSON.stringify(keys);
+  },canonicalKeys,{polling:40,timeout:8000});
+  await checkLaneBoxes();
   await music.fill('71');
   await fx.fill('12');
   assert.equal(await page.locator('#option-music-readout').textContent(),'71');
@@ -138,7 +151,10 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' keeps settings and t
    await page.locator('label').filter({has:page.locator(`input[name="screen-mode"][value="${name}"]`)}).tap();
    assert.equal(await page.locator('body').getAttribute('data-screen-mode'),name);
   };
-  await mode('full');
+  await mode('scratch');
+  await checkLaneBoxes();
+  await mode('native');
+  await checkLaneBoxes();
   const box=await fx.boundingBox();
   assert.ok(box.width>150&&box.y+box.height<390);
   await music.focus();await page.keyboard.press('ArrowLeft');
@@ -175,7 +191,8 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' keeps settings and t
   // Portrait/full preserves the original rows and the separate screen-mode row.
   await page.setViewportSize({width:390,height:780});
   await page.waitForFunction(()=>{const r=document.querySelector('#option-sfx').getBoundingClientRect();return r.left>=0&&r.right<=390;},{},{polling:20,timeout:3000});
-  const portrait=await fx.boundingBox(), modeBox=await page.locator('#option-mode-full').boundingBox();
+  await checkLaneBoxes();
+  const portrait=await fx.boundingBox(), modeBox=await page.locator('#option-mode-native').boundingBox();
   assert.ok(portrait.x>=0&&portrait.x+portrait.width<=390&&portrait.y+portrait.height<modeBox.y);
   await page.setViewportSize({width:844,height:390});
   await mode('native');

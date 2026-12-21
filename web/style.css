@@ -32,39 +32,10 @@ canvas{display:block;width:100%;height:auto;aspect-ratio:800/475}
 body[data-phase=ended] :is(.track,.keys,details,footer,#status){display:none}
 .result{position:absolute;inset:0;pointer-events:none;container-type:size}
 #result-back{display:block}
-body:is([data-screen-mode=native],[data-screen-mode=full]) #result-back{
- --result-x:var(--stage-unit);--result-y:var(--stage-unit);
- --result-hit-x:calc(40 * var(--result-x));--result-hit-y:calc(40 * var(--result-y));
- left:max(0px,calc(30 * var(--result-x) - var(--result-hit-x) / 2));
- top:max(0px,calc(30 * var(--result-y) - var(--result-hit-y) / 2));
- width:var(--result-hit-x);height:var(--result-hit-y);translate:none
-}
-body[data-screen-mode=full] #result-back{--result-x:calc(100cqw / 480);--result-y:calc(100cqh / 360)}
-@media(pointer:coarse){
- body:is([data-screen-mode=native],[data-screen-mode=full]) #result-back{
-  --result-hit-x:max(44px,calc(40 * var(--result-x)));--result-hit-y:max(44px,calc(40 * var(--result-y)))
- }
-}
-
 body:is([data-phase=playing],[data-phase=paused],[data-picker-exit]) #status{display:none}
 body[data-phase=starting] #canvas{visibility:hidden}
 body[data-phase=starting] #stop{color:var(--stage-ink)}
 body:is([data-phase=starting],[data-phase=playing]) #stop{display:grid}
-body[data-screen-mode=native] #stop{
- left:max(calc(env(safe-area-inset-left,0px) + 30 * var(--stage-unit)),calc(var(--hit) / 2));
- top:max(calc(env(safe-area-inset-top,0px) + 30 * var(--stage-unit)),calc(20 * var(--stage-unit) + var(--hit) / 2))
-}
-body[data-screen-mode=full] #stop{
- --stop-unit-x:calc(100cqw / 480);--stop-unit-y:calc(100cqh / 360);
- --stop-width:calc(40 * var(--stop-unit-x));--stop-height:calc(40 * var(--stop-unit-y));
- width:var(--stop-width);height:var(--stop-height);left:calc(30 * var(--stop-unit-x));top:calc(30 * var(--stop-unit-y))
-}
-body[data-screen-mode=full] #stop svg{width:calc(32 * var(--stop-unit-x));height:calc(32 * var(--stop-unit-y))}
-@media(pointer:coarse){body[data-screen-mode=full] #stop{
- --stop-width:max(44px,calc(40 * var(--stop-unit-x)));--stop-height:max(44px,calc(40 * var(--stop-unit-y)));
- left:max(calc(var(--stop-width) / 2),calc(30 * var(--stop-unit-x)));
- top:max(calc(var(--stop-height) / 2),calc(30 * var(--stop-unit-y)))
-}}
 body:is([data-phase=starting],[data-phase=playing],[data-phase=paused],[data-phase=ended]) #canvas{height:100dvh;aspect-ratio:auto;touch-action:none}
 body[data-picker-exit] .field,body:is([data-phase=title],[data-phase=songs],[data-phase=difficulty],[data-phase=packs]) .field{display:none}
 body:not([data-phase=title]) .entry{display:none}

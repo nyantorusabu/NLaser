@@ -1,6 +1,6 @@
 import {loadGlyphAssets,onGlyphAssets,setStageTextMode} from './glyph-stage.mjs';
 import {drawOriginalArt,loadOriginalArt} from './original-art.mjs';
-import {glyph,stageViewport} from './picker-stage.mjs';
+import {glyph,stageViewport,titleWipeScale} from './picker-stage.mjs';
 import {mountTitleAudio} from './title-audio.mjs';
 
 export const titleIntroMs=2600;
@@ -55,13 +55,12 @@ export function mountTitleStage(root,canvas,wasm,onMusic=()=>{}){
     Object.assign(el.style,{left:left+'px',top:top+'px',width:width+'px',height:height+'px'});
   };
   place(start,0,0,w,h);
-  const ax=mode==='native'?(480-width)/2:0,ay=mode==='native'?(height-360)/2:0;
-  audioPanel.layout(x+ax*sx,y+ay*sy,sx,sy,state.part==='title'&&!exiting);
+  audioPanel.layout(x,y,sx,sy,state.part==='title'&&!exiting);
   const showAccount=state.part==='title'&&!exiting;
   if(account){
    account.hidden=!showAccount;
    if(showAccount){
-    let left=x+(ax+90)*sx,top=y+(ay+129)*sy,width=136*sx,height=38*sy;
+    let left=x+90*sx,top=y+129*sy,width=136*sx,height=38*sy;
     if(window.matchMedia('(pointer: coarse)').matches){
      const min=44;
      if(width<min){left-=(min-width)/2;width=min;}
@@ -74,7 +73,7 @@ export function mountTitleStage(root,canvas,wasm,onMusic=()=>{}){
   ctx.setTransform(dw/w,0,0,dh/h,0,0);ctx.fillStyle='#fff';ctx.fillRect(0,0,w,h);
   ctx.save();ctx.translate(x,y);ctx.scale(sx,sy);
   if(exiting){
-   drawOriginalArt(ctx,'icon',state.x,state.y,state.size,{color:'#aaccff',angle:state.angle});
+   drawOriginalArt(ctx,'icon',state.x,state.y,50+(state.size-50)*titleWipeScale(width,height,mode),{color:'#aaccff',angle:state.angle});
   }else if(state.part==='creator')drawOriginalArt(ctx,'creator',0,0,800,{alpha:state.alpha});
   else if(state.part==='icon'){
    for(const offset of state.trail)drawOriginalArt(ctx,'icon',offset,-50,50,{color:'#aaccff',alpha:.5});
@@ -86,7 +85,7 @@ export function mountTitleStage(root,canvas,wasm,onMusic=()=>{}){
    const wordmarkWidth=state.zoom*99/200;
    glyph(ctx,brand,20,state.logoY,wordmarkWidth/Array.from(brand).length,wordmarkWidth,'center','#6666ff');
    ctx.save();ctx.globalAlpha=state.press;glyph(ctx,'PRESS START',0,50,12,260,'center','#777');ctx.restore();
-   ctx.save();ctx.translate(ax,ay);audioPanel.draw(ctx);
+   ctx.save();audioPanel.draw(ctx);
    if(showAccount){
     // Same capsule/pixel palette as the pause and picker rows, bottom-right
     // of the 480x360 title box, clear of PRESS START and the volume rows.

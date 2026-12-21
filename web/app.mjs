@@ -19,7 +19,7 @@ import {drawResultStage,resultMotion} from './result-stage.mjs';
 import {loadResultArt,loadOriginalArt} from './original-art.mjs';
 import {musicStartTime,playbackTimeMs,playEntryOpacity,LEAD_IN_BEATS,bpmAtBeat,resumeLeadInMs,skipIntroStart,tempoBeatSpanMs} from './playback-clock.mjs';
 import {PRACTICE_FADE_MS,PRACTICE_LABELS,cyclePracticeMode,normalizeSkipIntroSeconds,practiceFadeAlpha,practiceFailure,practiceRestartTargetMs,readPracticeMode,readSkipIntroMs,writePracticeMode,writeSkipIntroMs} from './practice-mode.mjs';
-import {cameraProjection, playfieldViewport, stretchCameraProjection, laneX, noteEdges, DEFAULT_SCROLL, normalizeScrollSpeed, LANE_START, LANE_END, drawPlayHud, formatScore, judgmentLife, playHudColor, drawPlaybackProgress, drawTimingErrorBar, formatTimingErrorMs, addPlaybackJudgment, progressHover, readTimingBarPreference, writeTimingBarPreference, addTimingTick, visitAuthoredNote, visitAuthoredLink, compileDrawableLinks, visitDrawableLinks, paintNotePen, touchLayoutBoundaries, normalizeTouchLayout, touchContactMask, sampleTouchRearm} from './playfield.mjs';
+import {cameraProjection, laneX, noteEdges, DEFAULT_SCROLL, normalizeScrollSpeed, LANE_START, LANE_END, drawPlayHud, formatScore, judgmentLife, playHudColor, drawPlaybackProgress, drawTimingErrorBar, formatTimingErrorMs, addPlaybackJudgment, progressHover, readTimingBarPreference, writeTimingBarPreference, addTimingTick, visitAuthoredNote, visitAuthoredLink, compileDrawableLinks, visitDrawableLinks, paintNotePen, touchLayoutBoundaries, normalizeTouchLayout, touchContactMask, sampleTouchRearm} from './playfield.mjs';
 import {drawPauseButton,hitPauseButton,pauseButtonLayout,drawPauseStage,drawResumeCountIn,pauseStageLayout,pauseOptionAt,PAUSE_OPTIONS,countInState} from './pause-stage.mjs';
 import {formatJustPercent,roundJustPercent,createJustPercentTracker,JUST_PERCENT_MISS_MS,readJustDisplayPreference,writeJustDisplayPreference} from './just-percent.mjs';
 import {createNyaitterAccountClient,consumeNyaitterLinkOutcome} from './nyaitter-account.mjs';
@@ -114,14 +114,16 @@ const menuPreview=createMenuPreview({
 });
 try {
  const saved=globalThis.localStorage?.getItem('rustlaser-screen-mode');
- if(['scratch','native','full'].includes(saved))screenMode=saved;
+ if(saved==='scratch')screenMode='scratch';
+ // The retired stretched choice now opens in Full, without stretching.
+ else if(saved==='full')globalThis.localStorage?.setItem('rustlaser-screen-mode','native');
 }catch{}
 document.body.dataset.screenMode=screenMode;
 for(const radio of document.querySelectorAll('input[name="screen-mode"]')){
  if(!radio.value)continue;
  radio.checked=radio.value===screenMode;
  radio.addEventListener('change',()=>{
-  if(!radio.checked||!['scratch','native','full'].includes(radio.value))return;
+  if(!radio.checked||!['scratch','native'].includes(radio.value))return;
   screenMode=radio.value;document.body.dataset.screenMode=screenMode;
   try {globalThis.localStorage?.setItem('rustlaser-screen-mode',screenMode);}catch{}
   resize();
@@ -390,9 +392,8 @@ function draw(t, palette = (phase==='playing'||phase==='ended') && colors ? colo
   }
   if(!camera)return;
   const base=active?wasm.position(t):0;
-  const laneViewport=playfieldViewport(w,h,screenMode);
-  const projection=cameraProjection(active?camera.sample(t):camera.home,laneViewport.width,laneViewport.height);
-  const screenProjection=stretchCameraProjection(projection,laneViewport.x,laneViewport.y);
+  const screenProjection=cameraProjection(active?camera.sample(t):camera.home,w,h);
+  const projection=screenProjection;
   if(active){
     const cuts=touchLayoutBoundaries(tapLayout,w,h,screenMode,screenProjection);
     const moved=cuts.some((cut,i)=>cut!==touchDividers[i]);
@@ -424,7 +425,6 @@ function draw(t, palette = (phase==='playing'||phase==='ended') && colors ? colo
     ctx.closePath();ctx.fill();
   };
   ctx.save();
-  if(laneViewport.x!==1||laneViewport.y!==1)ctx.scale(laneViewport.x,laneViewport.y);
   const laneColor=palette?palette.lane:'#a397ba';
   const noteColor=palette?palette.notes:'#ede7fb';
   const lanePressed=palette?palette.lanePressed:fieldDefaults.accent;
@@ -462,7 +462,7 @@ function draw(t, palette = (phase==='playing'||phase==='ended') && colors ? colo
       const [i,k]=chart.edges[link], first=records[i], second=records[k];
       spans.push([first,zOf(first),second,zOf(second)]);
     });
-    const unit=Math.min(laneViewport.width/480,laneViewport.height/360);
+    const unit=Math.min(w/480,h/360);
     const edge=(from,to)=>paintNotePen(ctx,projection,unit,from,to);
     const drawNoteLayer=(shadow,color)=>{
       if(!color)return;
@@ -485,13 +485,9 @@ function draw(t, palette = (phase==='playing'||phase==='ended') && colors ? colo
   if(phase==='playing'||phase==='paused'){
     const uiColor=playHudColor(palette?.background??fieldDefaults.field);
     if(backColor!==uiColor){backColor=uiColor;stop.style.color=uiColor;}
-    const {width:hudWidth,height:hudHeight,x:sx,y:sy}=laneViewport;
-    const stretch=sx!==1||sy!==1;
-    if(stretch){ctx.save();ctx.scale(sx,sy);}
-    drawPlayHud(ctx,projection,hudWidth,hudHeight,chart,hud,effects,t,uiColor,chart===practice ? undefined : {labels,mask:shownMask},screenMode,justDisplayEnabled?{justPercent:justTracker.percent()}:undefined);
-    if(chart!==practice)drawPlaybackProgress(ctx,hudWidth,hudHeight,t-chart.offset,chartEndMs,uiColor,progressPointer,playbackJudgments,screenMode);
-    if(timingBarEnabled)drawTimingErrorBar(ctx,hudWidth,hudHeight,uiColor,lastTimingError,{ticks:timingTicks,nowMs:t});
-    if(stretch)ctx.restore();
+    drawPlayHud(ctx,projection,w,h,chart,hud,effects,t,uiColor,chart===practice ? undefined : {labels,mask:shownMask},screenMode,justDisplayEnabled?{justPercent:justTracker.percent()}:undefined);
+    if(chart!==practice)drawPlaybackProgress(ctx,w,h,t-chart.offset,chartEndMs,uiColor,progressPointer,playbackJudgments,screenMode);
+    if(timingBarEnabled)drawTimingErrorBar(ctx,w,h,uiColor,lastTimingError,{ticks:timingTicks,nowMs:t});
     modLayer?.draw(t,ctx,w,h,screenProjection);
     if(phase==='playing'&&!practiceFade){
       const ratio=canvas.clientWidth>0?canvas.width/canvas.clientWidth:1;
@@ -525,10 +521,8 @@ function draw(t, palette = (phase==='playing'||phase==='ended') && colors ? colo
     // The original result keeps the completed seekbar and judgement marks
     // above the blue title bar. It is not a new seek control.
     if(chart!==practice){
-      ctx.save();ctx.scale(laneViewport.x,laneViewport.y);
-      drawPlaybackProgress(ctx,laneViewport.width,laneViewport.height,chartEndMs,chartEndMs,
+      drawPlaybackProgress(ctx,w,h,chartEndMs,chartEndMs,
         playHudColor(palette?.background??fieldDefaults.field),null,playbackJudgments,screenMode);
-      ctx.restore();
     }
   }
   if(practiceFade){

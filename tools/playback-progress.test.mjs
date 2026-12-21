@@ -147,17 +147,14 @@ test('recorded original Kill the Night / Hard MISS spans match on the same rende
   assert.equal(next,r.snapshots.length);
 });
 
-test('Native reflows the playback bar; Full uses the stretched original hover coordinates',()=>{
+test('Full extends the playback bar without changing its unit',()=>{
   const portrait={left:12,top:34,width:360,height:780};
   const wide={left:12,top:34,width:960,height:360};
   assert.equal(progressHover(12+270,34+4,portrait,'native'),120);
-  assert.equal(progressHover(12+270,34+4,portrait,'full'),120);
   assert.equal(progressHover(12+270,34+4,portrait,'scratch'),null);
   assert.equal(progressHover(12+270,34+19,portrait,'native'),null);
-  assert.equal(progressHover(12+270,34+19,portrait,'full'),120);
   assert.equal(progressHover(12+900,34+6,wide,'scratch'),null);
   assert.equal(progressHover(12+900,34+6,wide,'native'),210);
-  assert.equal(progressHover(12+900,34+6,wide,'full'),210);
   assert.equal(progressHover(12,34,wide,'native'),-240);
   assert.equal(progressHover(12+480,34,wide,'native'),0);
   assert.equal(progressHover(12+960,34,wide,'native'),240);

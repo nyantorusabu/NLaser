@@ -6,7 +6,7 @@ const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-7,`${a} != ${b}`);
 
 test('in-Canvas Pause button layout stays in the top-right HUD gutter with a 44 CSS px hit target',()=>{
   const native=pauseButtonLayout(1920,900,'native',{pixelRatio:1});
-  close(native.cx,1920-30*2.5);
+  close(native.cx,1920/2+210*2.5);
   close(native.cy,30*2.5);
   assert.equal(native.halfX>=20*2.5,true);
   assert.equal(hitPauseButton(native.cx,native.cy,native),true);
@@ -16,21 +16,22 @@ test('in-Canvas Pause button layout stays in the top-right HUD gutter with a 44 
   assert.equal(small.halfX,22);
   assert.equal(hitPauseButton(450,30,small),true);
   assert.equal(hitPauseButton(420,30,small),false);
-  // Full mode maps the stretch with independent x/y stage units.
-  const full=pauseButtonLayout(2048,945,'full',{pixelRatio:1});
-  close(full.cx,2048-30*2048/480);
+  const portrait=pauseButtonLayout(320,720,'native');
+  assert.ok(portrait.cy-portrait.halfY>=0&&portrait.cx+portrait.halfX<=320);
+  const full=pauseButtonLayout(2048,945,'native',{pixelRatio:1});
+  close(full.cx,2048/2+210*945/360);
   close(full.cy,30*945/360);
 });
 
 test('Pause menu option hit testing follows the drawn 480x360 capsules in every screen mode',()=>{
-  for(const mode of ['scratch','native','full']){
+  for(const mode of ['scratch','native']){
     const w=480,h=360;
     const L=pauseStageLayout(w,h,mode);
     assert.deepEqual(L.rows.map(row=>row.id),PAUSE_OPTIONS.map(option=>option.id));
     for(const [index,option] of PAUSE_OPTIONS.entries()){
       const center=pauseOptionCenter(L,option.id);
       assert.equal(pauseOptionAt(L,center.x,center.y),option.id);
-      // The hovered/focused capsule shifts 8 units left; still inside.
+      // Both states keep the same horizontal hit region.
       assert.equal(pauseOptionAt(L,center.x-20,center.y),option.id);
       // The row pitch is 48 units (44px cap + 4px gap) and the hit boxes meet.
       const edge=PAUSE_OPTIONS[index+1]?pauseOptionCenter(L,PAUSE_OPTIONS[index+1].id).y-24:null;
@@ -59,11 +60,11 @@ test('resume count-in remaining beats round up from four to one and fade out',()
 });
 
 test('Pause button and menu draw the original blue/white/ink palette without HTML panels',()=>{
-  const rects=[],texts=[],ctx={
+  const rects=[],texts=[],buttonStrokes=[],ctx={
     fillStyle:'',strokeStyle:'',lineWidth:0,lineCap:'',globalAlpha:1,textAlign:'',textBaseline:'',font:'',
     fillRect(...a){rects.push({style:this.fillStyle,alpha:this.globalAlpha,a});},
     strokeRect(...a){rects.push({stroke:this.strokeStyle,a});},
-    beginPath(){},arc(){},arcTo(){},moveTo(){},lineTo(){},stroke(){},fill(){},closePath(){},
+    beginPath(){},arc(){},arcTo(){},moveTo(){},lineTo(){},stroke(){buttonStrokes.push({fill:this.strokeStyle,cap:this.lineCap});},fill(){},closePath(){},
     fillText(t,x,y){texts.push(String(t));},save(){},restore(){},scale(){},translate(){},
   };
   drawPauseButton(ctx,480,360,{mode:'scratch',color:'#ffffff',hovered:false,pixelRatio:1});
@@ -75,7 +76,8 @@ test('Pause button and menu draw the original blue/white/ink palette without HTM
   assert.ok(rects.every(r=>r.alpha===.55));
   rects.length=0;texts.length=0;
   drawPauseStage(ctx,480,360,{mode:'scratch',chart:{title:'Pause Test',difficulty:'NORMAL'},focus:1});
-  const styles=rects.map(r=>r.style||r.stroke);
+  const styles=[...rects.map(r=>r.style||r.stroke),...buttonStrokes.map(b=>b.fill)];
+  assert.ok(buttonStrokes.every(b=>b.cap==='round'),'Both button ends are round');
   assert.ok(styles.includes(PAUSE_COLORS.blue),'PAUSED header and focused capsule use active blue');
   assert.ok(styles.includes(PAUSE_COLORS.light),'idle capsules use light blue');
   assert.equal(rects.some(r=>r.stroke),false,'no rectangular HTML-like focus box around the pill');

@@ -5,13 +5,13 @@ import {audioPreferences,sfxTiming,SFX_OFFSET_MIN,SFX_OFFSET_MAX,SFX_OFFSET_STEP
 import {MIN_SCROLL_SPEED,MAX_SCROLL_SPEED,SCROLL_SPEED_STEP,normalizeScrollSpeed} from './playfield.mjs';
 // Source: Re:LASER 2.17 OPTION.draw / OPTION.bar. Convert centered,
 // Cartesian Scratch coordinates to the shared Canvas stage's top-left.
-import {PICK_COLORS,glyph,focus,stageViewport,easeOut} from './picker-stage.mjs';
+import {PICK_COLORS,glyph,focus,fixedStageViewport,easeOut} from './picker-stage.mjs';
 
 // The Account tab opens the separate Nyaitter account stage; it is never the
 // current settings panel (no aria-pressed/aria-controls), so it is drawn as an
 // idle tab while the Canvas and navigation stay in this module's layout.
 const TABS=[['settings-screen','画面'],['settings-touch','タッチ'],['settings-display','表示'],['settings-system','システム'],['settings-files','音源'],['settings-account','アカウント']];
-const MODES=[['scratch','Scratch 4:3'],['native','ネイティブフル'],['full','フル']];
+const MODES=[['scratch','4:3'],['native','フル']];
 const {blue,white,side,active}=PICK_COLORS;
 const ink='#25324d';
 // OPTION.draw's focus captions. Only expose controls the browser actually has.
@@ -43,51 +43,20 @@ const bars={
  'option-sfx':{label:'SFX',x:305,y:235,length:150},
  'option-sfx-offset':{label:'',x:420,y:255,length:100},
 };
-export function settingsLayout(w,h,mode){
- const L=stageViewport(w,h,mode),{width,height}=L;
- const extraX=mode==='native'?width-480:0;
- const extraY=mode==='native'?height-360:0;
- const landscape=mode==='native'&&width>=760;
- const audioY=extraY*.45;
- const split=landscape?78+(width-78)/2:0;
- const gameRight=landscape?split-12:width;
- const keyX=mode==='native'?100:120,keyW=mode==='native'?66:40;
- const keyStep=mode==='native'?(gameRight-26-keyX-keyW)/3:50;
- // Scratch/Full keep the authored OPTION.bar anchors exactly. Native reflows
- // around the viewport: the SFX OFFSET spur sits near the right edge with its
- // rounded halo inside the stage and the audio bars stop short of it.
- const authoredStage=mode!=='native';
- const spurLength=Math.min(bars['option-sfx-offset'].length,width-80);
- const spurX=width-32-spurLength/2;
- const placedBars=Object.fromEntries(Object.entries(bars).map(([id,bar])=>{
-  const game=bar.y<100,spur=id==='option-sfx-offset';
-  if(authoredStage)return [id,{...bar,x:bar.x+extraX,y:bar.y+(game?0:audioY),length:bar.length}];
-  if(landscape&&!game){
-   const length=spur?spurLength:width-split-150;
-   return [id,{...bar,length,x:spur?spurX:split+128+length/2,
-    y:spur?112:id==='option-music'?45:75}];
-  }
-  if(spur)return [id,{...bar,length:spurLength,x:spurX,y:bar.y+audioY}];
-  const growth=game?gameRight-480:extraX*.55;
-  let length=bar.length+growth,x=bar.x+growth/2;
-  if(!game){
-   const left=bar.x-bar.length/2,maxRight=width-79-spurLength;
-   if(left+length>maxRight){length=Math.max(40,maxRight-left);x=left+length/2;}
-  }
-  return [id,{...bar,x,y:bar.y+(game?0:audioY),length}];
- }));
+export function settingsLayout(w,h){
+ const L=fixedStageViewport(w,h),{width,height}=L;
  const controls={'settings-close':[0,0,50,height]};
- for(const [id,{x,y,length}] of Object.entries(placedBars))controls[id]=[x-length/2-10,y-15,length+20,20];
- for(let i=0;i<4;i++)controls['rebind-'+(i+1)]=[keyX+keyStep*i,120+extraY*.17,keyW,40];
- for(let i=0;i<3;i++){
-  const col=133+extraX/3;
-  controls['option-mode-'+MODES[i][0]]=[80+col*i,271+extraY,col-10,30];
+ for(const [id,{x,y,length}] of Object.entries(bars))controls[id]=[x-length/2-10,y-15,length+20,20];
+ for(let i=0;i<4;i++)controls['rebind-'+(i+1)]=[120+50*i,120,40,40];
+ for(const [i,[value]] of MODES.entries()){
+  const col=(width-81)/MODES.length;
+  controls['option-mode-'+value]=[80+col*i,271,col-10,30];
  }
  for(const [i,[id]] of TABS.entries()){
   const col=(width-81)/TABS.length;
-  controls[id]=[80+col*i,303+extraY,col-10,35];
+  controls[id]=[80+col*i,303,col-10,35];
  }
- return {...L,controls,bars:placedBars,options:[78,35,mode==='native'?width-90:404,250+extraY],extraX,extraY,audioY,landscape,split,gameRight,authoredStage};
+ return {...L,controls,bars,options:[78,35,404,250]};
 }
 export function roundedStroke(ctx,x1,x2,y,size,color){
  ctx.strokeStyle=color;ctx.lineWidth=size;ctx.lineCap='round';
@@ -98,7 +67,7 @@ function band(ctx,x,y,w,h,color){
  const radius=Math.min(w/2,h/2);
  roundedStroke(ctx,x+radius,x+w-radius,y+h/2,2*radius,color);
 }
-function drawSlider(ctx,extraX,{x,y,length,label},part,authored=false,width=480){
+function drawSlider(ctx,{x,y,length,label},part,width){
  const left=x-length/2,right=left+length,marker=left+length*(part?.ratio??0);
  if(label){
   roundedStroke(ctx,left-30,right,y,25,blue);
@@ -106,9 +75,9 @@ function drawSlider(ctx,extraX,{x,y,length,label},part,authored=false,width=480)
   glyph(ctx,label,left-116,y,12,88);
  }else{
   // OPTION.draw jv/jx/jy and its titleless jA bar: a small side spur.
-  const spurLeft=left,spurRight=authored?Math.min(width,left+110):right+16;
-  roundedStroke(ctx,authored?spurLeft:left-16,spurRight,y,30,white);
-  roundedStroke(ctx,authored?spurLeft:left-16,spurRight,y,25,blue);
+  const spurLeft=left,spurRight=Math.min(width,left+110);
+  roundedStroke(ctx,spurLeft,spurRight,y,30,white);
+  roundedStroke(ctx,spurLeft,spurRight,y,25,blue);
   glyph(ctx,'SFX OFFSET',x,y-18,8.25,length+16,'center',blue);
  }
  roundedStroke(ctx,left,right,y-5,4,active);
@@ -116,7 +85,7 @@ function drawSlider(ctx,extraX,{x,y,length,label},part,authored=false,width=480)
  glyph(ctx,part?.text,x,y+6,label?8:11.25,110,'center',white);
 }
 export function drawSettings(ctx,L,state,chrome){
- const {width,height,extraX,extraY,audioY,gameRight,landscape,split,controls}=L;
+ const {width,height,controls}=L;
  const reveal=Math.max(0,Math.min(1,state.reveal??1));
  ctx.fillStyle=white;ctx.fillRect(0,0,width,height);
  ctx.fillStyle=chrome.backActive?active:side;
@@ -127,15 +96,13 @@ export function drawSettings(ctx,L,state,chrome){
  if(state.tab==='settings-screen'){
   // OPTION.draw starts the game and audio groups with their own costumes.
   drawOriginalArt(ctx,'option-game',80,20,300,{color:side});
-  const audioX=landscape?split:78,audioHeadingY=landscape?20:180+audioY;
+  const audioX=78,audioHeadingY=180;
   drawOriginalArt(ctx,'option-voice',audioX+5,audioHeadingY,400,{color:side});
-  roundedStroke(ctx,100,gameRight,20,4,side);
+  roundedStroke(ctx,100,width,20,4,side);
   roundedStroke(ctx,audioX+22,width,audioHeadingY,4,side);
-  for(const [id,bar] of Object.entries(L.bars))drawSlider(ctx,extraX,bar,state.timing.find(part=>part.id===id),L.authoredStage,width);
+  for(const [id,bar] of Object.entries(L.bars))drawSlider(ctx,bar,state.timing.find(part=>part.id===id),width);
   const keysY=controls['rebind-1'][1];
-  const nativeKeys=controls['rebind-1'][2]>40;
-  const keysLeft=nativeKeys?90:105,keysRight=nativeKeys?gameRight-15:325;
-  ctx.fillStyle=blue;ctx.fillRect(keysLeft,keysY-17.5,keysRight-keysLeft,55);
+  ctx.fillStyle=blue;ctx.fillRect(105,keysY-17.5,220,55);
   glyph(ctx,'KEYBINDS',120,keysY-9,9,198);
   for(let i=0;i<4;i++){
    const id='rebind-'+(i+1),[x,y,w,h]=controls[id], selected=state.keys[i]?.selected;
@@ -171,8 +138,8 @@ export function drawSettings(ctx,L,state,chrome){
  }
  const region=controls[state.focus];
  if(region)focus(ctx,...region);
- if(state.status)glyph(ctx,state.status,276+extraX/2,345+extraY,10,396+extraX,'center',ink);
- else if(chrome.caption)glyph(ctx,chrome.caption,chrome.captionX+extraX/2,chrome.captionY+extraY,chrome.captionSize,425+extraX,'center',active);
+ if(state.status)glyph(ctx,state.status,276,345,10,396,'center',ink);
+ else if(chrome.caption)glyph(ctx,chrome.caption,chrome.captionX,chrome.captionY,chrome.captionSize,425,'center',active);
  ctx.restore();
 }
 // UI.slider (am/an): drag speed or SFX offset along its authored inner
@@ -294,7 +261,7 @@ export function mountSettingsStage(root,canvas,getWasm){
   if(root.hidden)return;
   const wasm=getWasm?.();if(!wasm?.settings_focus_frame)return;
   const w=root.clientWidth,h=root.clientHeight;if(!w||!h)return;
-  const L=liveLayout=settingsLayout(w,h,document.body.dataset.screenMode);
+  const L=liveLayout=settingsLayout(w,h);
   const scale=Math.min(window.devicePixelRatio||1,2);
   const dw=Math.round(w*scale),dh=Math.round(h*scale);
   if(canvas.width!==dw||canvas.height!==dh){canvas.width=dw;canvas.height=dh;}
@@ -302,8 +269,8 @@ export function mountSettingsStage(root,canvas,getWasm){
   const place=(el,[x,y,bw,bh])=>{if(!el)return;
    const minKeyTarget=coarse&&el.id.startsWith('rebind-')?44:0;
    const height=Math.max(bh*L.sy,minKeyTarget);
-   const top=y*L.sy-(height-bh*L.sy)/2;
-   for(const [k,v] of Object.entries({left:x*L.sx,top,width:bw*L.sx,height})){
+   const top=L.py+y*L.sy-(height-bh*L.sy)/2;
+   for(const [k,v] of Object.entries({left:L.px+x*L.sx,top,width:bw*L.sx,height})){
     const px=v+'px';if(el.style[k]!==px)el.style[k]=px;
    }
   };
@@ -325,7 +292,7 @@ export function mountSettingsStage(root,canvas,getWasm){
   const rows=panel?[...panel.querySelectorAll('button,label,a,#music-name,#music-context,.option-readout')]
    .filter(e=>e.getClientRects().length).map(e=>{
     const bb=e.getBoundingClientRect();
-    return {text:e.textContent,box:[(bb.left-b.left)/L.sx,(bb.top-b.top)/L.sy,bb.width/L.sx,bb.height/L.sy],
+    return {text:e.textContent,box:[(bb.left-b.left-L.px)/L.sx,(bb.top-b.top-L.py)/L.sy,bb.width/L.sx,bb.height/L.sy],
      hover:e===hover,button:e.matches('button,label,a'),selected:e.getAttribute('aria-pressed')==='true',
      focus:e===activeEl||(e.tagName==='LABEL'&&e.htmlFor&&e.htmlFor===activeEl?.id)};
    }):[];
@@ -334,7 +301,9 @@ export function mountSettingsStage(root,canvas,getWasm){
   const focusPart=hover?.id??focused;
   const chrome=settingsFocusFrame(wasm,current==='settings-screen'||focusPart==='settings-close'?focusPart:'');
   setStageTextMode(ctx,document.body.dataset.screenMode);
-  ctx.setTransform(dw/w*L.sx,0,0,dh/h*L.sy,0,0);
+  ctx.setTransform(dw/w,0,0,dh/h,0,0);
+  ctx.fillStyle=white;ctx.fillRect(0,0,w,h);
+  ctx.translate(L.px,L.py);ctx.scale(L.sx,L.sy);
   drawSettings(ctx,L,{tab:current,mode:checked?.value,rows,status:get('settings-status').textContent,
    focus:focused,reveal,
    keys:[1,2,3,4].map(i=>{const el=buttons['rebind-'+i];return {name:el.textContent,selected:el.getAttribute('aria-pressed')==='true'};}),

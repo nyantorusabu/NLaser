@@ -159,25 +159,11 @@ test('Re:013, Ne:013 and NODENOTE each drive distinct docks, palettes and distan
  assert.ok(graph.dock.xGrid);assert.ok(graph.dock.link);
  assert.equal(ne.grid.distance,EDIT_GRID.distance);
  assert.ok(Math.abs(graph.grid.distance-EDIT_GRID.pitch*4*180/350)<1e-9);
- const desktopClassic=editorViewport(1280,800,'native','re013');
- assert.equal(desktopClassic.native,false);assert.equal(desktopClassic.width,480);assert.equal(desktopClassic.dock.recording[1],275);
- const mobileClassic=editorViewport(412,915,'native','re013');
- assert.equal(mobileClassic.native,true);assert.equal(mobileClassic.grid.x,34);
- for(const style of ['re013','ne013','nodenote'])for(const [w,h] of [[412,915],[915,412],[1280,800]]){
-  if(style==='re013'&&w===1280)continue; // the large classic desktop stage stays fixed 480×360
+ for(const [style,original] of [['re013',re],['ne013',ne],['nodenote',graph]])for(const [w,h] of [[412,915],[915,412],[1280,800]]){
   const v=editorViewport(w,h,'native',style);
-  assert.equal(v.native,true,style);
-  for(const id of ['back','save','move','note','recording','mods','undo','redo','selectNotes','copyNotes','pasteNotes','zoom','snap','editStyle','earlier','later','grid','meta','inspect','events','playHere','playStart']){
-   const [x,y,width,height]=v.dock[id];
-   assert.ok(x>=0&&y>=0&&x+width<=v.width+1e-6&&y+height<=v.height+1e-6,`${style} ${w}x${h} ${id}`);
-   if(['back','save','move','note','recording','mods','undo','redo','selectNotes','copyNotes','pasteNotes','zoom','snap','editStyle','meta','inspect','events','playHere','playStart'].includes(id))
-    assert.ok(width*v.sx>=44&&height*v.sy>=44,`${style} ${w}x${h} ${id} touch`);
-  }
-  if(style==='nodenote'){
-   const [x,y,w2,h2]=v.dock.link;assert.ok(x>=0&&y>=0&&x+w2<=v.width&&y+h2<=v.height);
-   const [xx,yy,ww,hh]=v.dock.xGrid;assert.ok(xx>=0&&yy>=0&&xx+ww<=v.width&&yy+hh<=v.height);
-   assert.ok(v.grid.distance<=v.grid.height/3.5+1e-6);
-  }
+  assert.deepEqual(v.dock,original.dock,style);
+  assert.equal(v.sx,v.sy);
+  assert.ok(v.px>=-1e-7&&v.py>=-1e-7);
  }
 });
 

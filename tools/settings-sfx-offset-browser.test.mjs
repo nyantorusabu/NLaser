@@ -40,7 +40,7 @@ test('original SFX time preference preserves the ten-ms Scratch grid and writes 
  assert.deepEqual([volume.get('music'),volume.get('sfx')],[37,78]);
  const layout=settingsLayout(480,360,'scratch');
  assert.deepEqual(layout.controls['option-sfx-offset'],[360,240,120,20]);
- assert.ok(layout.controls['option-mode-full'][1]>267.5,'browser controls remain below the original SFX bar');
+ assert.ok(layout.controls['option-mode-native'][1]>267.5,'browser controls remain below the original SFX bar');
 });
 
 const deps=process.env.RELASER_BROWSER_DEPS,webkitPath=process.env.RELASER_WEBKIT_PATH;

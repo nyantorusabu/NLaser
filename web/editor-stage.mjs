@@ -3,7 +3,7 @@ import {mountEditorMods} from './editor-mod-stage.mjs';
 import {openChartEdit,editorCell,EDIT_GRID,EDIT_DIVISIONS,snapBeat,parseNoteClipboard,serializeNoteClipboard} from './editor-model.mjs';
 import {createStylePreferences} from './style-preferences.mjs';
 import {drawOriginalArt,loadEditorArt,loadOptionArt} from './original-art.mjs';
-import {glyph,stageViewport} from './picker-stage.mjs';
+import {glyph,fixedStageViewport} from './picker-stage.mjs';
 
 const grid=EDIT_GRID;
 // Original left panel (main/apF): distance slider m@ is sqrt(10)..sqrt(1000),
@@ -50,113 +50,15 @@ export function snapGraphLane(lane,division=4){
 export function editorViewport(w,h,screenMode,editStyle='ne013',distance=grid.distance){
  // The recovered v22 call site passed the distance as the fourth argument.
  if(typeof editStyle==='number'){distance=editStyle;editStyle='ne013';}
- const stage=stageViewport(w,h,screenMode),zoom=boundedDistance(distance),graph=editStyle==='nodenote',classic=editStyle==='re013';
- if(screenMode!=='native'||(classic&&stage.sx>=1.5)){
-  const field={...grid,top:0,height:360,distance:graph?grid.pitch*4*180/350*zoom/grid.distance:zoom};
-  return {
-   width:480,height:360,px:(w-480*stage.sx)/2,py:(h-360*stage.sy)/2,native:false,
-   sx:stage.sx,sy:stage.sy,dock:classic?classicDock:graph?nodenoteDock:originalDock,
-   grid:field,
-   title:[14,79,212],difficulty:[14,102,212],status:graph?[10,303,214]:[10,300,214],recordingLabel:[14,126,212],
-   tools:[0,10,classic?174:240,40],history:classic?[0,145,230,40]:[0,145,94,40],clipboard:classic?null:[0,190,158,40],
-   timingPanel:classic?[24,193,176,74]:null,noteBox:[0,315,232,40],dialog:[115,105,250,150],
-   exportBox:classic?[132,10,40,40]:[200,10,40,40],
-  };
- }
- // Uniform scaling retains icon proportions. Native reflows the tools around
- // the expanded lanes instead of stretching the original 480×360 composition.
- const sx=Math.max(1,Math.min(1.6,stage.sx)),width=w/sx,height=h/sx;
- const portrait=w<h||h<245||(h<300&&width<638),pad=8,touch=44,rail=52;
- const primaryCount=graph?14:13;
- const usableColumns=Math.max(1,Math.floor((width-pad*2)/touch));
- if(!portrait){
-  // Landscape: one or two full-width tool rows above the grid, then a clean
-  // left stack of cards (sliders, history, clipboard) with the map title and
-  // status below them so nothing overlaps the lanes or the stage labels.
-  const columns=Math.max(1,Math.min(16,usableColumns)),primaryRows=Math.ceil(primaryCount/columns);
-  const left=Math.max(152,Math.min(width*.3,220)),pitch=Math.max(1,(width-left-rail)/4);
-  const gap=6,top=pad+primaryRows*touch+pad;
-  const toolbarSlot=n=>[pad+n%columns*touch,pad+Math.floor(n/columns)*touch,touch,touch];
-  const panelTop=top+pad;
-  const sliderCount=graph?3:2;
-  const sliderWidth=Math.max(60,Math.floor((left-pad*2-(sliderCount-1)*gap)/sliderCount));
-  const sliderRect=i=>[pad+i*(sliderWidth+gap),panelTop,sliderWidth,touch];
-  const slidersPanel=[pad,panelTop,left-pad*2,touch];
-  const historyY=panelTop+touch+gap;
-  const clipboardY=historyY+touch+gap;
-  const infoY=clipboardY+touch+gap+10;
-  const dock={
-   back:toolbarSlot(0),save:toolbarSlot(1),move:toolbarSlot(2),note:toolbarSlot(3),
-   recording:toolbarSlot(4),mods:toolbarSlot(5),
-   editStyle:toolbarSlot(7),meta:toolbarSlot(8),inspect:toolbarSlot(9),events:toolbarSlot(10),
-   playHere:toolbarSlot(11),playStart:toolbarSlot(12),more:toolbarSlot(8),
-   ...(graph?{xGrid:sliderRect(2),link:toolbarSlot(13)}:{}),
-   zoom:sliderRect(0),snap:sliderRect(1),
-   undo:[pad,historyY,touch,touch],redo:[pad+touch+4,historyY,touch,touch],
-   selectNotes:[pad,clipboardY,touch,touch],copyNotes:[pad+touch+4,clipboardY,touch,touch],pasteNotes:[pad+2*(touch+4),clipboardY,touch,touch],
-   earlier:[width-touch-pad,height-touch*2-pad,touch,touch],
-   later:[width-touch-pad,height-touch-pad,touch,touch],
-   grid:[left,top,pitch*4,Math.max(1,height-top)],
-   outside:[0,0,width,height],
-  };
-  const dialogW=Math.min(260,width-pad*2),dialogX=(width-dialogW)/2,dialogY=(height-160)/2;
-  Object.assign(dock,{discard:[width/2-80,dialogY+52,70,70],confirm:[width/2+10,dialogY+52,70,70]});
-  return {
-   width,height,px:0,py:0,native:true,sx,sy:sx,dock,
-   grid:{...grid,x:left,y:height-30,pitch,top,height:height-top,
-    distance:graph?Math.min(pitch*4*180/350,Math.max(48,(height-top)/3.5))*zoom/grid.distance:zoom},
-   title:[pad+4,infoY,left-pad*2-86],difficulty:[pad+4,infoY+18,left-pad*2-40],
-   recordingLabel:[pad+4,infoY+34,left-pad*2-8],
-   status:[pad+4,Math.min(height-pad-12,infoY+52),left-pad*2],
-   tools:[0,0,width,top],
-   slidersPanel,slidersOnPanel:true,
-   history:[pad,historyY,left-pad*2,touch],clipboard:[pad,clipboardY,left-pad*2,touch],timingPanel:null,
-   noteBox:null,
-   dialog:[dialogX,dialogY,dialogW,160],
-   exportBox:toolbarSlot(6),
-  };
- }
- const left=34;
- const columns=Math.max(1,Math.min(8,usableColumns));
- const primaryRows=Math.ceil(primaryCount/columns),secondaryRows=Math.ceil(5/columns);
- const toolbarExtra=(primaryRows+secondaryRows-1)*touch+4;
- const toolbarSlot=n=>[pad+n%columns*touch,pad+Math.floor(n/columns)*touch,touch,touch];
- const secondarySlot=n=>[pad+n%columns*touch,pad+primaryRows*touch+4+Math.floor(n/columns)*touch,touch,touch];
- const top=174+toolbarExtra,bottom=height;
- const pitch=Math.max(1,(width-left-rail)/4);
- const sliderCount=graph?3:2;
- const portraitSliderWidth=(width-pad*(sliderCount+1))/sliderCount;
- const sliderRect=i=>[pad+i*(portraitSliderWidth+pad),130+toolbarExtra,portraitSliderWidth,touch];
- const dock={
-  back:toolbarSlot(0),save:toolbarSlot(1),move:toolbarSlot(2),note:toolbarSlot(3),
-  recording:toolbarSlot(4),mods:toolbarSlot(5),
-  undo:secondarySlot(0),redo:secondarySlot(1),
-  selectNotes:secondarySlot(2),copyNotes:secondarySlot(3),pasteNotes:secondarySlot(4),
-  zoom:sliderRect(0),snap:sliderRect(1),
-  meta:toolbarSlot(8),inspect:toolbarSlot(9),events:toolbarSlot(10),playHere:toolbarSlot(11),playStart:toolbarSlot(12),more:toolbarSlot(8),
-  ...(graph?{xGrid:sliderRect(2),link:toolbarSlot(13)}:{}),
-  editStyle:toolbarSlot(7),
-  earlier:[width-touch-pad,height-touch*2-pad,touch,touch],
-  later:[width-touch-pad,height-touch-pad,touch,touch],
-  grid:[left,top,pitch*4,Math.max(1,bottom-top)],
-  outside:[0,0,width,height],
- };
- const dialogW=Math.min(260,width-pad*2),dialogX=(width-dialogW)/2,dialogY=(height-160)/2;
- Object.assign(dock,{discard:[width/2-80,dialogY+52,70,70],confirm:[width/2+10,dialogY+52,70,70]});
- const toolbarBottom=pad+primaryRows*touch+4+secondaryRows*touch+2;
+ const stage=fixedStageViewport(w,h),zoom=boundedDistance(distance),graph=editStyle==='nodenote',classic=editStyle==='re013';
+ const field={...grid,top:0,height:360,distance:graph?grid.pitch*4*180/350*zoom/grid.distance:zoom};
  return {
-  width,height,px:0,py:0,native:true,
-  sx,sy:sx,dock,grid:{...grid,x:left,y:bottom-30,pitch,top,height:bottom-top,
-   distance:graph?Math.min(pitch*4*180/350,Math.max(48,(bottom-top)/3.5))*zoom/grid.distance:zoom},
-  title:[pad,72+toolbarExtra,width-pad*2],
-  difficulty:[pad,94+toolbarExtra,width-pad*2],
-  recordingLabel:[pad,109+toolbarExtra,width-pad*2],
-  status:[pad,122+toolbarExtra,width-pad*2],
-  tools:[0,0,width,toolbarBottom],
-  slidersPanel:[pad,130+toolbarExtra,width-pad*2,touch],slidersOnPanel:true,
-  history:null,clipboard:null,timingPanel:null,noteBox:null,
-  dialog:[dialogX,dialogY,dialogW,160],
-  exportBox:toolbarSlot(6),
+  ...stage,dock:classic?classicDock:graph?nodenoteDock:originalDock,
+  grid:field,
+  title:[14,79,212],difficulty:[14,102,212],status:graph?[10,303,214]:[10,300,214],recordingLabel:[14,126,212],
+  tools:[0,10,classic?174:240,40],history:classic?[0,145,230,40]:[0,145,94,40],clipboard:classic?null:[0,190,158,40],
+  timingPanel:classic?[24,193,176,74]:null,noteBox:[0,315,232,40],dialog:[115,105,250,150],
+  exportBox:classic?[132,10,40,40]:[200,10,40,40],
  };
 }
 export function editorViewportCell(layout,x,y,base=0,divide=grid.divide){
@@ -558,7 +460,7 @@ export function mountChartEditor(root){
   buttons.move.setAttribute('aria-pressed',String(mode==='move'));
   buttons.selectNotes.setAttribute('aria-pressed',String(mode==='select'));
   buttons.link.setAttribute('aria-pressed',String(mode==='link'));
-  const {width,height,grid:fieldGrid,dock,title,difficulty,status,tools,history,clipboard,timingPanel,noteBox,dialog,native}=geometry;
+  const {width,height,grid:fieldGrid,dock,title,difficulty,status,tools,history,clipboard,timingPanel,noteBox,dialog}=geometry;
   const {x:left,top,pitch,distance:spacing}=fieldGrid;
   const yAt=beat=>fieldGrid.y-(beat-base)*spacing;
   const laneX=lane=>left+(lane-.5)*pitch;
@@ -826,8 +728,7 @@ export function mountChartEditor(root){
   const [saveX,saveY,saveW,saveH]=dock.save;
   const saveLabel=saving?'…':dirty()?'not saved':'saved!';
   if(changed||saving){
-   if(native)color(ctx,saveLabel,title[0]+title[2]+84,title[1],8.5,76,canvasInk,'right');
-   else color(ctx,saveLabel,saveX+saveW/2,saveY+saveH+5,8,60,canvasInk,'center');
+   color(ctx,saveLabel,saveX+saveW/2,saveY+saveH+5,8,60,canvasInk,'center');
   }
   if(live.textContent)color(ctx,live.textContent,status[0],status[1],10,status[2],canvasInk);
   if(confirming){

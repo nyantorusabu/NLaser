@@ -131,3 +131,7 @@
 - アカウント連携: NeLaser-Nyaitter-account-link-evidence.zip（READMEとパッチをrecoveryに保持）。旧base suite 124 pass/126 skip/3 fail。3失敗は未変更baseでも再現（Studio paging shape、packed player phase、rlmap oversized fixture）。現行版でも再測定する。2026-12-21: eca9e4dへ統合し、契約テスト6/6と新規Canvas UI Chromiumテスト3/3が通過。既存関連テストでは `title-stage`・`options-source`・`picker-stage`・`picker-all-maps`（ユニット）・`picker-motion-browser`・`settings-stage-browser`・`pause-browser`・`screen-mode-browser` 等が通過（このうち `picker-motion-browser` はPickerのACCOUNTカプセルがCanvasテストの計測用 `fillRect(h=50)` を拾ったため描画をパス化して解消）。一方、settings-focus-browser / options-extras-browser / picker-all-maps-browser / picker-exit-browser / menu-preview-browser は未変更の main（eca9e4d）でも同じ失敗/タイムアウトを再現し、今回の変更由来ではない。WPE WebKitは環境未設定でSKIP。
 - 回収後の限定テスト: 21 pass, 2 skip（mobile export browser）。Rust/WASMビルド、全Suite、実機、サイト再公開は未実施。公開版v22のGitソースと回収された差分は別途保全済み。
 - これは取得できたログと証拠に基づく引継ぎ。未取得のDots内部ログ/ファイルが戻ったら項目を追加・修正する。最新の実装状況ではなく、確認できた最後の要求までを網羅することが目標。
+
+## 画面モード（2026-12-21 18:57 JST）
+- [x] 最新の指定は「4:3」「フル」の2択。旧引き伸ばしモードは廃止、旧設定はフルへ移行。4:3、キー割当など他設定は保存のまま。
+- [x] フルの物理キャンバスは縦横比に従うが、操作や描画の論理座標は共通。どの幅でもキーバインドの外枠、キー幅と間隔は4:3と同じ。

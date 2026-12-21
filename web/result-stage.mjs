@@ -1,6 +1,6 @@
 import {drawStageText,setStageTextMode} from './glyph-stage.mjs';
 import {drawOriginalArt} from './original-art.mjs';
-import {stageViewport} from './picker-stage.mjs';
+import {fixedStageViewport} from './picker-stage.mjs';
 
 const BLUE='#6666ff', WHITE='#ffffff', GRAY='#aaaaaa';
 // The source-derived coordinates and scene clock are sampled in Rust.
@@ -26,18 +26,15 @@ function drawRecommendedOffset(ctx,offset,gameMs,reduced){
 export function drawResultStage(ctx,w,h,state,frame,{gameMs=0,reduced=false,mode='scratch',showJustPercent=false,justPercent=''}={}){
 
  const [characterY,angle,wingY,ax,ay,bx,by,cx,cy,dx,dy,scoreDiameter]=frame;
- const {width,height,sx,sy}=stageViewport(w,h,mode);
+ const {width,sx,sy,px,py}=fixedStageViewport(w,h);
  setStageTextMode(ctx,mode);
- const extraX=mode==='native'?width-480:0,extraY=mode==='native'?height-360:0;
  ctx.save();
  ctx.fillStyle='#00000088';ctx.fillRect(0,0,w,h);
- ctx.scale(sx,sy);
- // Keep the original lower result composition by the window's bottom edge.
- // The header and Back remain viewport-anchored, independent of the scene.
- ctx.save();ctx.translate(extraX/2,extraY);
+ ctx.translate(px,py);ctx.scale(sx,sy);
+ ctx.save();
  dot(ctx,240,360,230,WHITE);
- roundStroke(ctx,120,370,-120-extraX/2,wingY,200,WHITE);
- roundStroke(ctx,360,370,600+extraX/2,wingY,200,WHITE);
+ roundStroke(ctx,120,370,-120,wingY,200,WHITE);
+ roundStroke(ctx,360,370,600,wingY,200,WHITE);
  const ribbon=[[ax,ay,0],[bx,by,15],[cx,cy,20],[dx,dy,35]];
  for(let i=1;i<ribbon.length;i++){
   const [ax,ay,aw]=ribbon[i-1],[bx,by,bw]=ribbon[i];
@@ -51,11 +48,11 @@ export function drawResultStage(ctx,w,h,state,frame,{gameMs=0,reduced=false,mode
  }
  drawOriginalArt(ctx,'resultCharacter',240,characterY,90,{angle});
  ctx.restore();
- ctx.fillStyle=BLUE;ctx.fillRect(0,0,width,57);
+ ctx.fillStyle=BLUE;ctx.fillRect(-px/sx,0,w/sx,57);
  drawOriginalArt(ctx,'back',30,30,400,{color:WHITE});
  drawStageText(ctx,state.title,64,20,24,width-84,'left',WHITE);
  drawStageText(ctx,state.difficulty,63,45,16,width-83,'left',WHITE);
- ctx.save();ctx.translate(0,extraY);
+ ctx.save();
  ['JUST','FAR','MISS'].forEach((name,i)=>{
   drawStageText(ctx,name,[20,15,10][i],306+i*20,12,60,'left',BLUE);
   drawStageText(ctx,String(state.counts[i]),[125,120,115][i],306+i*20,12,61,'right',GRAY);
@@ -65,7 +62,6 @@ export function drawResultStage(ctx,w,h,state,frame,{gameMs=0,reduced=false,mode
   drawStageText(ctx,'Just%',10,293,10,52,'left',BLUE);
   drawStageText(ctx,String(justPercent||'--'),125,293,10,61,'right',GRAY);
  }
- ctx.translate(extraX/2,0);
  dot(ctx,240,360,scoreDiameter,BLUE);
  drawStageText(ctx,state.rank,240,300,60,180,'center',WHITE);
  drawStageText(ctx,state.score,240,342,18,145,'center',WHITE);
