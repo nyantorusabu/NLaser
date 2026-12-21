@@ -21,6 +21,7 @@ import {musicStartTime,playbackTimeMs,playEntryOpacity,LEAD_IN_BEATS,bpmAtBeat,r
 import {cameraProjection, playfieldViewport, stretchCameraProjection, laneX, noteEdges, DEFAULT_SCROLL, normalizeScrollSpeed, LANE_START, LANE_END, drawPlayHud, formatScore, judgmentLife, playHudColor, drawPlaybackProgress, drawTimingErrorBar, formatTimingErrorMs, addPlaybackJudgment, progressHover, readTimingBarPreference, writeTimingBarPreference, addTimingTick, visitAuthoredNote, visitAuthoredLink, compileDrawableLinks, visitDrawableLinks, paintNotePen, touchLayoutBoundaries, normalizeTouchLayout, touchContactMask, sampleTouchRearm} from './playfield.mjs';
 import {drawPauseButton,hitPauseButton,pauseButtonLayout,drawPauseStage,drawResumeCountIn,pauseStageLayout,pauseOptionAt,PAUSE_OPTIONS,countInState} from './pause-stage.mjs';
 import {formatJustPercent,roundJustPercent,createJustPercentTracker,JUST_PERCENT_MISS_MS,readJustDisplayPreference,writeJustDisplayPreference} from './just-percent.mjs';
+import {createNyaitterAccountClient,consumeNyaitterLinkOutcome} from './nyaitter-account.mjs';
 
 const builtInPlan=cataloguePlan(originalIndex,approvedAudio);
 export const bootAssetCount=5+builtInPlan.total;
@@ -42,6 +43,12 @@ if(el('title-canvas')?.getContext&&globalThis.MutationObserver){
 if(el('settings-canvas')?.getContext&&globalThis.MutationObserver){
  const {mountSettingsStage}=await import('./settings-stage.mjs');
  mountSettingsStage(el('settings'),el('settings-canvas'),()=>wasm);
+}
+const accountClient=createNyaitterAccountClient();
+let accountStage=null;
+if(el('account-canvas')?.getContext&&globalThis.MutationObserver){
+ const {mountAccountStage}=await import('./account-stage.mjs');
+ accountStage=mountAccountStage(el('account-stage'),el('account-canvas'),accountClient,{onBack:()=>closeAccount()});
 }
 const pads=[...document.querySelectorAll('[data-lane]')];
 const keys=['KeyD','KeyF','KeyJ','KeyK'];
@@ -77,6 +84,10 @@ const justTracker=createJustPercentTracker(JUST_PERCENT_MISS_MS);
 let justDisplayEnabled=false, timingBarEnabled=false;
 try{justDisplayEnabled=readJustDisplayPreference(globalThis.localStorage);}catch{}
 try{timingBarEnabled=readTimingBarPreference(globalThis.localStorage);}catch{}
+// The finish URL is only a navigation hint; the account screen always reads
+// the private session endpoint for the actual link state.
+let accountOutcome=null;
+try{accountOutcome=consumeNyaitterLinkOutcome();}catch{}
 const fingers=new Map(), held=new Set(), fieldPointers=new Map();
 let touchCounts=[0,0,0,0],touchInterrupted=0;
 let beatmapImport=null,tapEnabled=true,tapLayout='fixed';
@@ -95,7 +106,7 @@ let settingsOrigin=null, pendingRebind=-1, selectedTrack=null, trackDecode=null;
 const songAudio=new Map(), unreadableAudio=new WeakSet();
 const menuPreview=createMenuPreview({
  engine:()=>wasm,audio:()=>audio,volume:()=>audioPreferences.get('music'),
- settings:()=>phase==='settings',decode:decodeTrack,discard:discardTrackDecode,
+ settings:()=>phase==='settings'||phase==='account',decode:decodeTrack,discard:discardTrackDecode,
 });
 try {
  const saved=globalThis.localStorage?.getItem('rustlaser-screen-mode');
@@ -160,6 +171,7 @@ stop.addEventListener('pointerenter',()=>{progressPointer=null;});
 el('result-back').addEventListener('click',leaveResult);
 document.addEventListener('keydown',e=>{
   if(e.defaultPrevented||e.code!=='Escape'||phase==='editor'||filterDialog.open)return;
+  if(phase==='account'){closeAccount();return;}
   if(phase==='settings'){if(pendingRebind>=0)cancelRebind();else closeSettings();return;}
   if(phase==='nyaddon'){beatmapImport?.back();return;}
   if(pendingPickerLaunch&&phase===pendingPickerLaunch.origin){
@@ -1510,6 +1522,33 @@ function closeSettings(restore=true){
   refreshRecordLabels();
   if(restore)from?.trigger.focus({preventScroll:true});
 }
+let accountOrigin=null;
+function openAccount(trigger,{force=false}={}){
+  if(phase==='account'||!accountStage)return;
+  if(phase==='title'&&!force&&document.querySelector('.entry')?.classList.contains('title-intro'))return;
+  if((phase==='packs'||phase==='songs'||phase==='difficulty')&&(pendingPickerLaunch||beginPickerEntry?.betweenBusy?.()))return;
+  const from=phase;
+  if(from==='settings'){
+    if(pendingRebind>=0)cancelRebind();
+    settings.hidden=true;
+  }
+  accountOrigin={phase:from,trigger};
+  setPhase('account');
+  change('');
+  const outcome=accountOutcome;accountOutcome=null;
+  accountStage.open({outcome});
+}
+function closeAccount(){
+  if(phase!=='account')return;
+  const from=accountOrigin;
+  accountOrigin=null;
+  accountStage?.close();
+  const back=from?.phase??'title';
+  if(back==='settings'&&settingsOrigin){settings.hidden=false;setPhase('settings');}
+  else setPhase(back);
+  change('');
+  from?.trigger?.focus?.({preventScroll:true});
+}
 function renderRebind(){
   for(let i=0;i<keys.length;i++){
     const control=el('rebind-'+(i+1));
@@ -1546,6 +1585,9 @@ for(const [id] of settingsAreas)el(id).addEventListener('click',()=>setSettingsA
 const settingsPicker=el('picker-settings');
 settingsPicker.addEventListener('click',()=>openSettings(settingsPicker));
 el('settings-close').addEventListener('click',()=>closeSettings());
+for(const id of ['title-account','picker-account','settings-account']){
+ const trigger=el(id);trigger?.addEventListener('click',()=>openAccount(trigger));
+}
 const offsetInput=el('offset'), settingsOffset=el('option-offset'), settingsSpeed=el('option-speed');
 function setOffset(input,persist=true){
  const value=Math.max(-500,Math.min(500,Number(input)||0));
@@ -1628,6 +1670,7 @@ try{
  routeChart(practice);
  new ResizeObserver(resize).observe(canvas);resize();
  setPhase('title');start.disabled=false;
+ if(accountOutcome&&accountStage)openAccount(el('title-account'),{force:true});
  readPacks().then(rows=>{
   let added=false;
   for(const pack of rows)if(!packs.has(pack.id)){packs.set(pack.id,pack);added=true;}

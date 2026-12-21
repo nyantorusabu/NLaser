@@ -21,6 +21,7 @@ export function titleTiming(wasm,elapsedMs,exit=false){
 export function mountTitleStage(root,canvas,wasm,onMusic=()=>{}){
  const ctx=canvas.getContext('2d',{alpha:false});if(!ctx)return;
  const start=root.querySelector('#start');
+ const account=root.querySelector('#title-account');
  const brand=root.querySelector('#game-title').textContent.trim();
  const reduce=window.matchMedia('(prefers-reduced-motion: reduce)');
  let initial=null,pending=false,exiting=null,departed=false;
@@ -56,6 +57,19 @@ export function mountTitleStage(root,canvas,wasm,onMusic=()=>{}){
   place(start,0,0,w,h);
   const ax=mode==='native'?(480-width)/2:0,ay=mode==='native'?(height-360)/2:0;
   audioPanel.layout(x+ax*sx,y+ay*sy,sx,sy,state.part==='title'&&!exiting);
+  const showAccount=state.part==='title'&&!exiting;
+  if(account){
+   account.hidden=!showAccount;
+   if(showAccount){
+    let left=x+(ax+90)*sx,top=y+(ay+129)*sy,width=136*sx,height=38*sy;
+    if(window.matchMedia('(pointer: coarse)').matches){
+     const min=44;
+     if(width<min){left-=(min-width)/2;width=min;}
+     if(height<min){top-=(min-height)/2;height=min;}
+    }
+    place(account,left,top,width,height);
+   }
+  }
   setStageTextMode(ctx,mode);
   ctx.setTransform(dw/w,0,0,dh/h,0,0);ctx.fillStyle='#fff';ctx.fillRect(0,0,w,h);
   ctx.save();ctx.translate(x,y);ctx.scale(sx,sy);
@@ -72,7 +86,21 @@ export function mountTitleStage(root,canvas,wasm,onMusic=()=>{}){
    const wordmarkWidth=state.zoom*99/200;
    glyph(ctx,brand,20,state.logoY,wordmarkWidth/Array.from(brand).length,wordmarkWidth,'center','#6666ff');
    ctx.save();ctx.globalAlpha=state.press;glyph(ctx,'PRESS START',0,50,12,260,'center','#777');ctx.restore();
-   ctx.save();ctx.translate(ax,ay);audioPanel.draw(ctx);ctx.restore();
+   ctx.save();ctx.translate(ax,ay);audioPanel.draw(ctx);
+   if(showAccount){
+    // Same capsule/pixel palette as the pause and picker rows, bottom-right
+    // of the 480x360 title box, clear of PRESS START and the volume rows.
+    const active=account.matches(':hover')||account.matches(':focus-visible');
+    const shift=active?-6:0,r=19,cx=109+shift,right=226+shift,rowY=148;
+    ctx.fillStyle=active?'#6666ff':'#aaccff';
+    ctx.fillRect(cx,rowY-r,Math.max(0,right-cx),r*2);
+    ctx.beginPath();ctx.arc(cx,rowY,r,0,Math.PI*2);ctx.fill();
+    glyph(ctx,'ACCOUNT',(cx-r+right)/2,rowY,13,right-(cx-r)-10,'center','#fff');
+    if(account.matches(':focus-visible')){
+     ctx.strokeStyle='#4a48ae';ctx.lineWidth=1.5;ctx.strokeRect(88,127,140,42);
+    }
+   }
+   ctx.restore();
    if(document.activeElement===start && start.matches(':focus-visible')){
     ctx.strokeStyle='#4a48ae';ctx.lineWidth=2;ctx.strokeRect(-114,29,228,42);
    }
@@ -83,7 +111,7 @@ export function mountTitleStage(root,canvas,wasm,onMusic=()=>{}){
  const observer=new MutationObserver(paint);
  observer.observe(document.body,{attributes:true,attributeFilter:['data-phase','data-screen-mode']});
  const resize=new ResizeObserver(paint);resize.observe(root);
- for(const e of ['focusin','focusout'])root.addEventListener(e,queue);
+ for(const e of ['focusin','focusout','pointerover','pointerout'])root.addEventListener(e,queue);
  loadOriginalArt().then(()=>{initial??=performance.now();paint();});
  onGlyphAssets(queue);loadGlyphAssets();
  document.fonts.load('16px MenuPixel').then(paint,paint);

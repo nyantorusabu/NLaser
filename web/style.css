@@ -75,7 +75,8 @@ body:not([data-phase=title]) .entry{display:none}
 .entry-content{display:contents}
 .entry h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 #start{position:absolute;opacity:0;min-width:0;min-height:0;padding:0;-webkit-tap-highlight-color:transparent}
-.entry.title-intro #start{pointer-events:none}
+.entry.title-intro :is(#start,#title-account){pointer-events:none}
+#title-account{position:absolute;z-index:2;opacity:0;min-width:0;min-height:0;padding:0;margin:0;-webkit-tap-highlight-color:transparent}
 .title-volume{position:absolute;z-index:1}
 .title-volume :is(button,input){position:absolute;margin:0;padding:0;opacity:0;min-width:0;min-height:0}
 .title-volume input{touch-action:none;cursor:ew-resize}
@@ -92,12 +93,18 @@ body:not([data-phase=title]) .entry{display:none}
 .song-picker button svg{display:none}
 .song-picker:is(.pick-entering,.pick-exiting) :is(button,#pick-list,.pick-scroll-rail){pointer-events:none}
 .song-picker button[id]{position:absolute;min-width:0;min-height:0;padding:0;z-index:1}
-.song-picker #picker-settings{z-index:2}
+.song-picker :is(#picker-settings,#picker-account){z-index:2}
 #pick-list{position:absolute;overflow-x:hidden;overflow-y:auto;scrollbar-width:none;overscroll-behavior:contain;padding-bottom:84px;scroll-padding-bottom:84px}
 #pick-list::-webkit-scrollbar{display:none}
 #pick-list button{display:block;min-width:0;width:100%;height:var(--pick-pitch,60px);padding:0}
 .pick-scroll-rail{position:absolute;z-index:1;min-width:0;min-height:0;padding:0;inset:0 0 0 auto;width:4.167%;touch-action:none;cursor:ns-resize}
 body[data-phase=settings] :is(.field,.song-picker,.entry){display:none}
+body[data-phase=account] :is(.field,.song-picker,.entry,.settings-stage){display:none}
+/* Nyaitter account stage: Canvas scene plus invisible native controls. */
+.account-stage{width:100%;height:100dvh;position:relative;overflow:hidden;background:#fff}
+#account-canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;aspect-ratio:auto}
+.account-stage button[id]{position:absolute;opacity:0;min-width:0;min-height:0;padding:0;margin:0;border:0;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+body[data-screen-mode=scratch] .account-stage{height:100%;min-height:0}
 /* Original OPTION stage drawing lives in Canvas. DOM is only the native
    input/focus, readout and scroll layer, shared by all settings panels. */
 .settings-stage{width:100%;height:100dvh;position:relative;overflow:hidden;background:#fff}

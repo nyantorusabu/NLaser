@@ -75,6 +75,7 @@ export function pickerLayout(w,h,mode,phase,isAll=false){
    ...(isAll?{'picker-filter':[0,207,Math.max(88,44/sx),Math.max(39,44/sy)]}:{}),
    ...(isDifficulty||isSongs?{'picker-edit':[0,Math.max(0,height-90),110,90]}:{}),
    'picker-settings':[0,0,portrait?Math.max(55,44/sx):55,portrait?Math.max(55,44/sy):55],
+   'picker-account':[0,58,88,52],
    'offset-minus':[0,153,27,42],
    'offset-plus':[63,153,26,42],
   }};
@@ -164,6 +165,19 @@ export function drawPicker(ctx,L,state){
  poly(ctx,state.hover==='picker-settings'?active:side,[[0,0],[edge+62,0],[edge+62,34],[0,58]]);
  drawOriginalArt(ctx,'settings',edge+30,22,400,{color:'#fff'});
  if(state.focus==='picker-settings')focus(ctx,...L.controls['picker-settings']);
+ {
+  // Account entry sits directly under the Settings gear, clear of the rows
+  // (left gutter ends at x=111) and of the OFFSET polygon below y=110.
+  const [ax,ay,aw,ah]=L.controls['picker-account'];
+  const r=24,cy=ay+ah/2,cx=ax+2+r,right=ax+aw-2;
+  ctx.fillStyle=state.hover==='picker-account'?active:blue;
+  ctx.beginPath();
+  ctx.moveTo(right,cy-r);ctx.lineTo(cx,cy-r);
+  ctx.arc(cx,cy,r,-Math.PI/2,Math.PI/2,true);
+  ctx.lineTo(right,cy+r);ctx.closePath();ctx.fill();
+  glyph(ctx,'ACCOUNT',(ax+2+right)/2,cy,10,right-(ax+2)-8,'center',white);
+  if(state.focus==='picker-account')focus(ctx,ax,ay,aw,ah);
+ }
  if(L.controls['picker-filter']){
   const [x,y,w,h]=L.controls['picker-filter'];
   ctx.fillStyle=state.filterCount?active:side;ctx.fillRect(x,y,w,h);
