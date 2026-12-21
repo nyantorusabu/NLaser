@@ -167,8 +167,8 @@ export function drawPicker(ctx,L,state){
   const optionX=4,optionW=80;
   ctx.fillStyle=white;ctx.fillRect(optionX,197,optionW,32);
   glyph(ctx,'SKIP INTRO',optionX+4,205,5.2,optionW-8,'left',ink);
-  glyph(ctx,state.skipIntro||'0',optionX+optionW-14,218,11,optionW-24,'right',ink);
-  glyph(ctx,'s',optionX+optionW-10,219,6,10,'right',ink);
+  glyph(ctx,state.skipIntro||'0',optionX+optionW-18,218,11,optionW-26,'right',ink);
+  glyph(ctx,'s',optionX+optionW-4,219,6,10,'right',ink);
   if(state.focus==='picker-skip-intro')focus(ctx,optionX,197,optionW,32);
   const practice=state.practice??'off';
   ctx.fillStyle=practice==='off'?white:active;ctx.fillRect(optionX,233,optionW,34);
