@@ -52,19 +52,25 @@ export function settingsLayout(w,h,mode){
  const gameRight=landscape?split-12:width;
  const keyX=mode==='native'?100:120,keyW=mode==='native'?66:40;
  const keyStep=mode==='native'?(gameRight-26-keyX-keyW)/3:50;
- // The SFX OFFSET spur is always anchored to the right edge so its caption
- // and readout stay inside the stage on every aspect ratio.
- const spurLength=Math.min(bars['option-sfx-offset'].length,width-24);
+ // The SFX OFFSET spur is always anchored near the right edge with its
+ // rounded halo fully inside the stage, and the audio bars stop short of it.
+ const spurLength=Math.min(bars['option-sfx-offset'].length,width-80);
+ const spurX=width-32-spurLength/2;
  const placedBars=Object.fromEntries(Object.entries(bars).map(([id,bar])=>{
   const game=bar.y<100,spur=id==='option-sfx-offset';
   if(landscape&&!game){
    const length=spur?spurLength:width-split-150;
-   return [id,{...bar,length,x:spur?width-12-length/2:split+128+length/2,
+   return [id,{...bar,length,x:spur?spurX:split+128+length/2,
     y:spur?112:id==='option-music'?45:75}];
   }
-  if(spur)return [id,{...bar,length:spurLength,x:width-12-spurLength/2,y:bar.y+audioY}];
+  if(spur)return [id,{...bar,length:spurLength,x:spurX,y:bar.y+audioY}];
   const growth=game?gameRight-480:extraX*.55;
-  return [id,{...bar,x:bar.x+growth/2,y:bar.y+(game?0:audioY),length:bar.length+growth}];
+  let length=bar.length+growth,x=bar.x+growth/2;
+  if(!game){
+   const left=bar.x-bar.length/2,maxRight=width-79-spurLength;
+   if(left+length>maxRight){length=Math.max(40,maxRight-left);x=left+length/2;}
+  }
+  return [id,{...bar,x,y:bar.y+(game?0:audioY),length}];
  }));
  const controls={'settings-close':[0,0,50,height]};
  for(const [id,{x,y,length}] of Object.entries(placedBars))controls[id]=[x-length/2-10,y-15,length+20,20];
