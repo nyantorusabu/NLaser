@@ -88,3 +88,7 @@ WPE WebKit は `RELASER_WEBKIT_PATH` 未設定のため全 SKIP、`RELASER_NEKOI
     `settings-speed-browser`、`song-audio-browser`。
   - WPE WebKit の結果は今回も取得できていません（SKIP を合格として扱わない）。
 - 実機（低性能 Android、iOS Safari、実機タッチ・聴感）での Mod ランタイム検証は未実施です。
+
+## 旧 013 の保存データを書き出す
+
+旧サイトを普段使っていたブラウザーで `https://013.nyaitter.jp/migration/` を開きます。旧ゲームの設定・対応するパッケージや譜面・割当音源・成績をファイルとして保存します。サーバーへ送信したり、旧サイトのデータを変更したりはしません。新サイトでは対応するパッケージを先に取り込み、その後に設定・成績を取り込みます。原本のない編集コピーなど、一部の作品は対象外です。
