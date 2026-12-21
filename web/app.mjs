@@ -968,6 +968,15 @@ function showAll(from=phase,trigger=null){
    button.addEventListener('focus',()=>{if(button.matches(':focus-visible'))preview();});
    return button;
   });
+  if(editMode){
+   const add=pickerButton('+ 新しい曲',()=>{
+    if(phase!=='songs'||!allOpen||filterDialog.open||pendingPickerLaunch||beginPickerEntry?.betweenBusy?.())return;
+    const chart=blankEditorChart({title:'新しい曲'});
+    const blankSong={title:'新しい曲',charts:[chart]};
+    return launchChartEditor(blankSong,chart,'songs',{blank:true,title:'新しい曲'});
+   });
+   add.dataset.editId='add';items.push(add);
+  }
   const restored=items.find(button=>button.dataset.mapKey===allKey);
   showPicker('ALL',items,'songs',from,trigger??restored??pickTitle);
   pickList.scrollTop=allScroll;
@@ -1043,7 +1052,7 @@ function showDifficulties(song,replayChart=null,replay=phase==='idle',from=repla
    const add=pickerButton('+ 難易度を追加',()=>{
     if(phase!=='difficulty'||browsing!==song||pendingPickerLaunch!==null||beginPickerEntry?.betweenBusy?.())return;
     const chart=blankEditorChart({title:song.title,difficulty:'NEW LEVEL',level:'1',bpm:base.bpm,offset:base.offset,songRow:base.songRow});
-    return launchChartEditor(song,chart,'difficulty',{title:song.title});
+    return launchChartEditor(song,chart,'difficulty',{title:song.title,fresh:true});
    });
    add.dataset.editId='add';items.push(add);
   }
@@ -1262,7 +1271,12 @@ function setEditMode(value){
  editMode=Boolean(value);pickerEdit?.setAttribute('aria-pressed',String(editMode));
 }
 pickerEdit?.addEventListener('click',()=>{
- if((phase==='songs'||phase==='difficulty')&&editorOpening?.generation!==selectionGeneration&&!pendingPickerLaunch&&!beginPickerEntry?.betweenBusy?.())setEditMode(!editMode);
+ if((phase==='songs'||phase==='difficulty')&&editorOpening?.generation!==selectionGeneration&&!pendingPickerLaunch&&!beginPickerEntry?.betweenBusy?.()){
+  setEditMode(!editMode);
+  if(phase==='songs'&&!allOpen)showSongs(null,null,null,pickerEdit);
+  else if(phase==='songs'&&allOpen)showAll(null,pickerEdit);
+  else if(phase==='difficulty'&&browsing)showDifficulties(browsing,null,false,null,pickerEdit);
+ }
 });
 function resolvedEditorScore(entry){
  return Number.isSafeInteger(entry.originalId)?preparedCatalogue.charts.get(entry.originalId):entry;
@@ -1323,7 +1337,7 @@ async function launchChartEditor(song,entry,origin,options={}){
   clearInput();menuPreview.stop();change('');
   usePackageMapGlyphs(blankStart?null:song);
   el('song-picker').hidden=true;setPhase('editor');
-  let saved=blankStart?false:Boolean(basePack.edited),destination=saved?basePack:null,closed=false;
+  let saved=blankStart||options.fresh?false:Boolean(basePack.edited),destination=saved?basePack:null,closed=false;
   let forkId=saved?baseId:'local:edit:'+(globalThis.crypto?.randomUUID?.()??String(Date.now()+Math.random()));
   let draftSongTitle=blankStart?(options.title??song.title):song.title;
   let blankDraft=blankStart,prior=draftTrack?priorRecording:null;

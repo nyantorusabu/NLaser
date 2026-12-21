@@ -167,10 +167,10 @@ test('Re:013, Ne:013 and NODENOTE each drive distinct docks, palettes and distan
   if(style==='re013'&&w===1280)continue; // the large classic desktop stage stays fixed 480×360
   const v=editorViewport(w,h,'native',style);
   assert.equal(v.native,true,style);
-  for(const id of ['back','save','move','note','recording','mods','undo','redo','selectNotes','copyNotes','pasteNotes','zoom','snap','editStyle','earlier','later','grid']){
+  for(const id of ['back','save','move','note','recording','mods','undo','redo','selectNotes','copyNotes','pasteNotes','zoom','snap','editStyle','earlier','later','grid','meta','inspect','events','playHere','playStart']){
    const [x,y,width,height]=v.dock[id];
    assert.ok(x>=0&&y>=0&&x+width<=v.width+1e-6&&y+height<=v.height+1e-6,`${style} ${w}x${h} ${id}`);
-   if(['back','save','move','note','recording','mods','undo','redo','selectNotes','copyNotes','pasteNotes','zoom','snap','editStyle'].includes(id))
+   if(['back','save','move','note','recording','mods','undo','redo','selectNotes','copyNotes','pasteNotes','zoom','snap','editStyle','meta','inspect','events','playHere','playStart'].includes(id))
     assert.ok(width*v.sx>=44&&height*v.sy>=44,`${style} ${w}x${h} ${id} touch`);
   }
   if(style==='nodenote'){

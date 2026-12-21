@@ -67,37 +67,74 @@ export function editorViewport(w,h,screenMode,editStyle='ne013',distance=grid.di
  // the expanded lanes instead of stretching the original 480×360 composition.
  const sx=Math.max(1,Math.min(1.6,stage.sx)),width=w/sx,height=h/sx;
  const portrait=w<h||h<245||(h<300&&width<638),pad=8,touch=44,rail=52;
- const left=portrait?34:Math.max(152,Math.min(width*.32,220));
- const columns=Math.max(1,Math.min(8,Math.floor((width-pad*2)/touch)));
- const primaryCount=graph?14:13,primaryRows=Math.ceil(primaryCount/columns),secondaryRows=Math.ceil(5/columns);
+ const primaryCount=graph?14:13;
+ const usableColumns=Math.max(1,Math.floor((width-pad*2)/touch));
+ if(!portrait){
+  // Landscape: one or two full-width tool rows above the grid, then sliders
+  // and history rows inside the left panel so nothing overlaps the lanes.
+  const columns=Math.max(1,Math.min(16,usableColumns)),primaryRows=Math.ceil(primaryCount/columns);
+  const left=Math.max(152,Math.min(width*.3,220)),pitch=Math.max(1,(width-left-rail)/4);
+  const top=pad+primaryRows*touch+pad;
+  const toolbarSlot=n=>[pad+n%columns*touch,pad+Math.floor(n/columns)*touch,touch,touch];
+  const panelTop=top+pad;
+  const sliderCount=graph?3:2;
+  const sliderWidth=Math.max(60,Math.floor((left-pad*2-(sliderCount-1)*pad)/sliderCount));
+  const sliderRect=i=>[pad+i*(sliderWidth+pad),panelTop,sliderWidth,touch];
+  const controlsY=panelTop+touch+pad;
+  const styleWidth=Math.min(120,Math.max(80,left-pad*2-52));
+  const historyY=controlsY+touch+pad;
+  const clipboardY=historyY+touch+4;
+  const infoY=clipboardY+touch+pad;
+  const dock={
+   back:toolbarSlot(0),save:toolbarSlot(1),move:toolbarSlot(2),note:toolbarSlot(3),
+   recording:toolbarSlot(4),mods:toolbarSlot(5),
+   editStyle:toolbarSlot(7),meta:toolbarSlot(8),inspect:toolbarSlot(9),events:toolbarSlot(10),
+   playHere:toolbarSlot(11),playStart:toolbarSlot(12),more:toolbarSlot(8),
+   ...(graph?{xGrid:sliderRect(2),link:toolbarSlot(13)}:{}),
+   zoom:sliderRect(0),snap:sliderRect(1),
+   undo:[pad,historyY,touch,touch],redo:[pad+touch+4,historyY,touch,touch],
+   selectNotes:[pad,clipboardY,touch,touch],copyNotes:[pad+touch+4,clipboardY,touch,touch],pasteNotes:[pad+2*(touch+4),clipboardY,touch,touch],
+   earlier:[width-touch-pad,height-touch*2-pad,touch,touch],
+   later:[width-touch-pad,height-touch-pad,touch,touch],
+   grid:[left,top,pitch*4,Math.max(1,height-top)],
+   outside:[0,0,width,height],
+  };
+  const dialogW=Math.min(250,width-pad*2),dialogX=(width-dialogW)/2,dialogY=(height-150)/2;
+  Object.assign(dock,{discard:[width/2-80,dialogY+40,70,70],confirm:[width/2+10,dialogY+40,70,70]});
+  return {
+   width,height,px:0,py:0,native:true,sx,sy:sx,dock,
+   grid:{...grid,x:left,y:height-30,pitch,top,height:height-top,
+    distance:graph?Math.min(pitch*4*180/350,Math.max(48,(height-top)/3.5))*zoom/grid.distance:zoom},
+   title:[pad,infoY,left-pad*2],difficulty:[pad,infoY+18,left-pad*2],
+   recordingLabel:[pad,infoY+36,left-pad*2],
+   status:[pad,Math.min(height-pad-12,infoY+54),left-pad*2],
+   tools:[0,0,width,top],
+   history:[0,historyY-4,left-8,touch+8],clipboard:[0,clipboardY-4,left-8,touch+8],timingPanel:null,
+   noteBox:null,
+   dialog:[dialogX,dialogY,dialogW,150],
+   exportBox:[pad+styleWidth+4,controlsY,Math.min(44,Math.max(0,left-pad*2-styleWidth-4)),touch],
+  };
+ }
+ const left=34;
+ const columns=Math.max(1,Math.min(8,usableColumns));
+ const primaryRows=Math.ceil(primaryCount/columns),secondaryRows=Math.ceil(5/columns);
  const toolbarExtra=(primaryRows+secondaryRows-1)*touch+4;
  const toolbarSlot=n=>[pad+n%columns*touch,pad+Math.floor(n/columns)*touch,touch,touch];
- const activitySlot=(n,y)=>[pad+(n%3)*touch,y+Math.floor(n/3)*touch,touch,touch];
- const secondarySlot=n=>portrait?
-  [pad+n%columns*touch,pad+primaryRows*touch+4+Math.floor(n/columns)*touch,touch,touch]:
-  activitySlot(n,pad+touch+4);
- const top=portrait?174+toolbarExtra:52,bottom=height;
- const wideTools=left>=204;
- const infoY=wideTools?(height<270?[150,162,174]:[160,184,206]):[198,218,238];
+ const secondarySlot=n=>[pad+n%columns*touch,pad+primaryRows*touch+4+Math.floor(n/columns)*touch,touch,touch];
+ const top=174+toolbarExtra,bottom=height;
  const pitch=Math.max(1,(width-left-rail)/4);
  const sliderCount=graph?3:2;
  const portraitSliderWidth=(width-pad*(sliderCount+1))/sliderCount;
- const landscapeSliderWidth=(pitch*4-pad*(sliderCount+1))/sliderCount;
- const sliderRect=i=>portrait?[pad+i*(portraitSliderWidth+pad),130+toolbarExtra,portraitSliderWidth,touch]:
-  [left+pad+i*(landscapeSliderWidth+pad),4,landscapeSliderWidth,touch];
+ const sliderRect=i=>[pad+i*(portraitSliderWidth+pad),130+toolbarExtra,portraitSliderWidth,touch];
  const dock={
-  back:portrait?toolbarSlot(0):[pad,pad,touch,touch],
-  save:portrait?toolbarSlot(1):[pad+touch,pad,touch,touch],
-  move:portrait?toolbarSlot(2):[pad+touch*2,pad,touch,touch],
-  note:portrait?toolbarSlot(3):[pad,height-touch-pad,touch,touch],
-  recording:portrait?toolbarSlot(4):[pad+touch,height-touch-pad,touch,touch],
-  mods:portrait?toolbarSlot(5):[pad+touch*2,height-touch-pad,touch,touch],
+  back:toolbarSlot(0),save:toolbarSlot(1),move:toolbarSlot(2),note:toolbarSlot(3),
+  recording:toolbarSlot(4),mods:toolbarSlot(5),
   undo:secondarySlot(0),redo:secondarySlot(1),
-  selectNotes:secondarySlot(portrait?2:3),copyNotes:secondarySlot(portrait?3:4),pasteNotes:secondarySlot(portrait?4:5),
+  selectNotes:secondarySlot(2),copyNotes:secondarySlot(3),pasteNotes:secondarySlot(4),
   zoom:sliderRect(0),snap:sliderRect(1),
   meta:toolbarSlot(8),inspect:toolbarSlot(9),events:toolbarSlot(10),playHere:toolbarSlot(11),playStart:toolbarSlot(12),more:toolbarSlot(8),
-  ...(graph?{xGrid:sliderRect(2),link:portrait?toolbarSlot(13):activitySlot(2,pad+touch+4)}:{}),
-  editStyle:portrait?toolbarSlot(7):wideTools?[140,pad+touch+4,56,touch]:[80,148,64,touch],
+  ...(graph?{xGrid:sliderRect(2),link:toolbarSlot(13)}:{}),
+  editStyle:toolbarSlot(7),
   earlier:[width-touch-pad,height-touch*2-pad,touch,touch],
   later:[width-touch-pad,height-touch-pad,touch,touch],
   grid:[left,top,pitch*4,Math.max(1,bottom-top)],
@@ -110,15 +147,14 @@ export function editorViewport(w,h,screenMode,editStyle='ne013',distance=grid.di
   width,height,px:0,py:0,native:true,
   sx,sy:sx,dock,grid:{...grid,x:left,y:bottom-30,pitch,top,height:bottom-top,
    distance:graph?Math.min(pitch*4*180/350,Math.max(48,(bottom-top)/3.5))*zoom/grid.distance:zoom},
-  title:portrait?[pad,74+toolbarExtra,width-pad*2]:[pad,infoY[0],left-pad*2],
-  difficulty:portrait?[pad,96+toolbarExtra,width-pad*2]:[pad,infoY[1],left-pad*2],
-  recordingLabel:portrait?[pad,113+toolbarExtra,width-pad*2]:[pad,infoY[2],left-pad*2],
-  status:portrait?[pad,126+toolbarExtra,width-pad*2]:[pad,height-touch-pad-20,left-pad*2],
-  tools:portrait?[0,0,width,toolbarBottom]:[0,pad,left-8,touch],
-  history:portrait?null:[0,pad+touch+4,left-8,2*touch+4],clipboard:null,timingPanel:null,
-  noteBox:portrait?null:[0,height-touch-pad,Math.min(145,left-8),touch],
+  title:[pad,74+toolbarExtra,width-pad*2],
+  difficulty:[pad,96+toolbarExtra,width-pad*2],
+  recordingLabel:[pad,113+toolbarExtra,width-pad*2],
+  status:[pad,126+toolbarExtra,width-pad*2],
+  tools:[0,0,width,toolbarBottom],
+  history:null,clipboard:null,timingPanel:null,noteBox:null,
   dialog:[dialogX,dialogY,dialogW,150],
-  exportBox:portrait?toolbarSlot(6):wideTools?[140,pad,touch,touch]:[pad,148,72,touch],
+  exportBox:toolbarSlot(6),
  };
 }
 export function editorViewportCell(layout,x,y,base=0,divide=grid.divide){
@@ -313,7 +349,8 @@ export function mountChartEditor(root){
   if(styleSelect.value==='nodenote'){
    const presets=elt('div',{class:'sheet-row'});
    for(const value of [0.5,1,1.5,2,3])presets.append(elt('button',{type:'button',text:'幅 '+value,onclick:()=>{
-    width.value=String(value);sheetStatus.textContent='';sheetEdit(()=>working.updateNote(note,{width:value}));renderSheet();
+    sheetStatus.textContent='';const ok=sheetEdit(()=>working.updateNote(note,{width:value}));
+    if(ok!==undefined&&ok!==false)sheetStatus.textContent='更新しました。';renderSheet();
    }}));
    if(incoming.length||outgoing.length)presets.append(elt('button',{type:'button',text:'リンクをすべて解除',onclick:()=>{
     sheetStatus.textContent='';sheetEdit(()=>working.setLinks(note,[]));renderSheet();
@@ -499,8 +536,6 @@ export function mountChartEditor(root){
   const styleNow=styleSelect.value;
   for(const id of ['meta','inspect','events','playHere','playStart'])buttons[id].hidden=false;
   buttons.playHere.setAttribute('aria-pressed',String(previewing));
-  if(styleNow==='nodenote')buttons.inspect.setAttribute('aria-label','ノーツ属性・リンク（幅スナップ）');
-  else buttons.inspect.setAttribute('aria-label','ノーツ属性・リンク');
   buttons.recording.disabled=confirming||saving||modPanel.visible||exportOpen||!settings.validateRecording;
   buttons.save.disabled||=Boolean(recordingJob);
   zoom.disabled=snap.disabled=xGrid.disabled=styleSelect.disabled=confirming||saving||modPanel.visible||exportOpen;
@@ -520,6 +555,7 @@ export function mountChartEditor(root){
   const laneX=lane=>left+(lane-.5)*pitch;
   const xAt=note=>laneX(note.lane);
   const panelInk=palette.graph?palette.ink:blue,panelSoft=palette.graph?'#555':grey;
+  const canvasInk=palette.graph?'#f7f9fa':blue,canvasSoft=palette.graph?palette.soft:grey;
   ctx.save();
   ctx.beginPath();ctx.rect(0,0,width,height);ctx.clip();
   fillPanel(tools);fillPanel(history);fillPanel(clipboard);fillPanel(timingPanel);fillPanel(noteBox);
@@ -652,6 +688,33 @@ export function mountChartEditor(root){
    color(ctx,label,left+10,height-17,8,pitch*4-20,panelInk);ctx.restore();
   }
   if(palette.graph){
+   const guideRows=working.events().guides;
+   const guidePoints=guideRows.map(row=>{
+    const beat=Number(row[0]),lane=Number(row[1]);
+    if(!Number.isFinite(beat)||!Number.isFinite(lane))return null;
+    return {x:laneX(Math.max(.5,Math.min(4.5,lane))),y:yAt(beat),links:typeof row[3]==='string'?row[3].split(','):[]};
+   });
+   if(guidePoints.some(Boolean)){
+    ctx.save();
+    for(const point of guidePoints){
+     if(!point)continue;
+     for(const token of point.links){
+      const index=Number(token),target=Number.isSafeInteger(index)&&index>0?guidePoints[index-1]:null;
+      if(!target)continue;
+      ctx.strokeStyle='#ffffff55';ctx.lineWidth=1.2;ctx.setLineDash([4,3]);
+      ctx.beginPath();ctx.moveTo(point.x,point.y);ctx.lineTo(target.x,target.y);ctx.stroke();ctx.setLineDash([]);
+     }
+    }
+    for(const point of guidePoints){
+     if(!point||point.y<top-10||point.y>height+10)continue;
+     ctx.fillStyle='#99d9f9';ctx.beginPath();
+     ctx.moveTo(point.x,point.y-4);ctx.lineTo(point.x+4,point.y);ctx.lineTo(point.x,point.y+4);ctx.lineTo(point.x-4,point.y);
+     ctx.closePath();ctx.fill();
+    }
+    ctx.restore();
+   }
+  }
+  if(palette.graph){
    const trackX=left,trackW=pitch*4,trackY=fieldGrid.height-1;
    const limitBeat=Math.max(1,working.notes.reduce((peak,n)=>Math.max(peak,n.beat),0)+16);
    ctx.fillStyle='#bfbfbd';ctx.fillRect(trackX,trackY-3,trackW,3);
@@ -665,7 +728,7 @@ export function mountChartEditor(root){
   if(!buttons.recording.hidden){
    const [x,y,w,h]=dock.recording;
    drawOriginalArt(ctx,'option-voice',x+w/2,y+h/2,300,{color:selectedRecording||buttons.recording.matches(':focus-visible')?panelInk:panelSoft});
-   color(ctx,selectedRecording?.name||activeRecordingName,geometry.recordingLabel[0],geometry.recordingLabel[1],9,geometry.recordingLabel[2],panelSoft);
+   color(ctx,selectedRecording?.name||activeRecordingName,geometry.recordingLabel[0],geometry.recordingLabel[1],9,geometry.recordingLabel[2],canvasSoft);
   }
   {
    const [x,y,w,h]=dock.mods;
@@ -740,18 +803,18 @@ export function mountChartEditor(root){
    color(ctx,styleSelect.selectedOptions[0]?.textContent??'',cx,y+h*.68,w<56?7:9,w-4,tint,'center');
    if(styleSelect.matches(':focus-visible')){ctx.strokeStyle=panelInk;ctx.lineWidth=2;ctx.strokeRect(x+1,y+1,w-2,h-2);}
   }
-  color(ctx,view.title,title[0],title[1],12,title[2],panelInk);
-  color(ctx,view.difficulty,difficulty[0],difficulty[1],10,difficulty[2],panelSoft);
+  color(ctx,view.title,title[0],title[1],12,title[2],canvasInk);
+  color(ctx,view.difficulty,difficulty[0],difficulty[1],10,difficulty[2],canvasSoft);
   for(const [id,char] of [['earlier','▲'],['later','▼']]){
    const [x,y,w,h]=dock[id];color(ctx,char,x+w/2,y+h/2,11,20,panelInk,'center');
   }
   const [saveX,saveY,saveW,saveH]=dock.save;
   const saveLabel=saving?'…':dirty()?'not saved':'saved!';
   if(changed||saving){
-   if(native)color(ctx,saveLabel,title[0]+title[2],difficulty[1],8,70,panelInk,'right');
-   else color(ctx,saveLabel,saveX+saveW/2,saveY+saveH+5,8,60,panelInk,'center');
+   if(native)color(ctx,saveLabel,title[0]+title[2],difficulty[1],8,70,canvasInk,'right');
+   else color(ctx,saveLabel,saveX+saveW/2,saveY+saveH+5,8,60,canvasInk,'center');
   }
-  if(live.textContent)color(ctx,live.textContent,status[0],status[1],10,status[2],panelInk);
+  if(live.textContent)color(ctx,live.textContent,status[0],status[1],10,status[2],canvasInk);
   if(confirming){
    ctx.fillStyle='#0003';ctx.fillRect(0,0,width,height);
    ctx.fillStyle=palette.panel;ctx.fillRect(...dialog);
