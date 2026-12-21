@@ -52,12 +52,15 @@ export function settingsLayout(w,h,mode){
  const gameRight=landscape?split-12:width;
  const keyX=mode==='native'?100:120,keyW=mode==='native'?66:40;
  const keyStep=mode==='native'?(gameRight-26-keyX-keyW)/3:50;
- // The SFX OFFSET spur is always anchored near the right edge with its
- // rounded halo fully inside the stage, and the audio bars stop short of it.
+ // Scratch/Full keep the authored OPTION.bar anchors exactly. Native reflows
+ // around the viewport: the SFX OFFSET spur sits near the right edge with its
+ // rounded halo inside the stage and the audio bars stop short of it.
+ const authoredStage=mode!=='native';
  const spurLength=Math.min(bars['option-sfx-offset'].length,width-80);
  const spurX=width-32-spurLength/2;
  const placedBars=Object.fromEntries(Object.entries(bars).map(([id,bar])=>{
   const game=bar.y<100,spur=id==='option-sfx-offset';
+  if(authoredStage)return [id,{...bar,x:bar.x+extraX,y:bar.y+(game?0:audioY),length:bar.length}];
   if(landscape&&!game){
    const length=spur?spurLength:width-split-150;
    return [id,{...bar,length,x:spur?spurX:split+128+length/2,
@@ -83,7 +86,7 @@ export function settingsLayout(w,h,mode){
   const col=(width-81)/TABS.length;
   controls[id]=[80+col*i,303+extraY,col-10,35];
  }
- return {...L,controls,bars:placedBars,options:[78,35,mode==='native'?width-90:404,250+extraY],extraX,extraY,audioY,landscape,split,gameRight};
+ return {...L,controls,bars:placedBars,options:[78,35,mode==='native'?width-90:404,250+extraY],extraX,extraY,audioY,landscape,split,gameRight,authoredStage};
 }
 export function roundedStroke(ctx,x1,x2,y,size,color){
  ctx.strokeStyle=color;ctx.lineWidth=size;ctx.lineCap='round';
@@ -94,7 +97,7 @@ function band(ctx,x,y,w,h,color){
  const radius=Math.min(w/2,h/2);
  roundedStroke(ctx,x+radius,x+w-radius,y+h/2,2*radius,color);
 }
-function drawSlider(ctx,extraX,{x,y,length,label},part){
+function drawSlider(ctx,extraX,{x,y,length,label},part,authored=false,width=480){
  const left=x-length/2,right=left+length,marker=left+length*(part?.ratio??0);
  if(label){
   roundedStroke(ctx,left-30,right,y,25,blue);
@@ -102,8 +105,9 @@ function drawSlider(ctx,extraX,{x,y,length,label},part){
   glyph(ctx,label,left-116,y,12,88);
  }else{
   // OPTION.draw jv/jx/jy and its titleless jA bar: a small side spur.
-  roundedStroke(ctx,left-16,right+16,y,30,white);
-  roundedStroke(ctx,left-16,right+16,y,25,blue);
+  const spurLeft=left,spurRight=authored?Math.min(width,left+110):right+16;
+  roundedStroke(ctx,authored?spurLeft:left-16,spurRight,y,30,white);
+  roundedStroke(ctx,authored?spurLeft:left-16,spurRight,y,25,blue);
   glyph(ctx,'SFX OFFSET',x,y-18,8.25,length+16,'center',blue);
  }
  roundedStroke(ctx,left,right,y-5,4,active);
@@ -126,7 +130,7 @@ export function drawSettings(ctx,L,state,chrome){
   drawOriginalArt(ctx,'option-voice',audioX+5,audioHeadingY,400,{color:side});
   roundedStroke(ctx,100,gameRight,20,4,side);
   roundedStroke(ctx,audioX+22,width,audioHeadingY,4,side);
-  for(const [id,bar] of Object.entries(L.bars))drawSlider(ctx,extraX,bar,state.timing.find(part=>part.id===id));
+  for(const [id,bar] of Object.entries(L.bars))drawSlider(ctx,extraX,bar,state.timing.find(part=>part.id===id),L.authoredStage,width);
   const keysY=controls['rebind-1'][1];
   const nativeKeys=controls['rebind-1'][2]>40;
   const keysLeft=nativeKeys?90:105,keysRight=nativeKeys?gameRight-15:325;
