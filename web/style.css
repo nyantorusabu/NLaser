@@ -129,8 +129,8 @@ body[data-screen-mode=scratch] .account-stage{height:100%;min-height:0}
 .settings-stage :is(button svg,.screen-modes label small){display:none}
 .screen-modes input{position:absolute;inset:0;margin:0;width:100%;height:100%}
 .settings-panel.options{position:absolute;opacity:0;display:flex;flex-direction:column;gap:6px;overflow:auto;overscroll-behavior:contain;scrollbar-width:none}
-.options :is(button,label,a,#music-context,#music-name){flex:none;display:flex;align-items:center;padding:4px 12px;min-height:44px;margin:0;text-align:left;cursor:pointer}
-.options :is(#music-context,#music-name){min-height:34px;cursor:default}
+.options :is(button,label,a,#music-context,#music-name,.option-readout){flex:none;display:flex;align-items:center;padding:4px 12px;min-height:44px;margin:0;text-align:left;cursor:pointer}
+.options :is(#music-context,#music-name,.option-readout){min-height:34px;cursor:default}
 .options #music-actions{display:grid;gap:6px}
 #status:empty,#settings-status:empty{display:none}
 #status{color:var(--relaser-ink);background:#fff;border:2px solid var(--relaser-blue);border-radius:14px;box-shadow:0 10px 28px #14123a33;padding:10px 16px;overflow-wrap:anywhere;margin:0;position:fixed;bottom:max(34px,env(safe-area-inset-bottom));left:50%;translate:-50% 0;width:min(calc(100% - 26px),520px);pointer-events:none;font:600 .9rem MenuJapanese,system-ui,sans-serif;animation:ui-toast-in var(--dur-base) var(--ease-out) both}

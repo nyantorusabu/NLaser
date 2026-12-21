@@ -1,3 +1,4 @@
+import {clearGameDownloadCache} from './download-cache.mjs';
 import {loadGlyphAssets,onGlyphAssets,setStageTextMode} from './glyph-stage.mjs';
 import {drawOriginalArt,loadOriginalArt,loadOptionArt} from './original-art.mjs';
 import {audioPreferences,sfxTiming,SFX_OFFSET_MIN,SFX_OFFSET_MAX,SFX_OFFSET_STEP,normalizeSfxOffset} from './audio-preferences.mjs';
@@ -9,7 +10,7 @@ import {PICK_COLORS,glyph,focus,stageViewport,easeOut} from './picker-stage.mjs'
 // The Account tab opens the separate Nyaitter account stage; it is never the
 // current settings panel (no aria-pressed/aria-controls), so it is drawn as an
 // idle tab while the Canvas and navigation stay in this module's layout.
-const TABS=[['settings-screen','画面'],['settings-touch','タッチ'],['settings-display','表示'],['settings-files','音源'],['settings-account','アカウント']];
+const TABS=[['settings-screen','画面'],['settings-touch','タッチ'],['settings-display','表示'],['settings-system','システム'],['settings-files','音源'],['settings-account','アカウント']];
 const MODES=[['scratch','Scratch 4:3'],['native','ネイティブフル'],['full','フル']];
 const {blue,white,side,active}=PICK_COLORS;
 const ink='#25324d';
@@ -151,7 +152,7 @@ export function drawSettings(ctx,L,state,chrome){
   }
  } else {
   roundedStroke(ctx,101,width,27,4,side);
-  glyph(ctx,state.tab==='settings-touch'?'TOUCH':state.tab==='settings-display'?'DISPLAY':'AUDIO',78,12,8.5,78,'center',ink);
+  glyph(ctx,state.tab==='settings-touch'?'TOUCH':state.tab==='settings-display'?'DISPLAY':state.tab==='settings-system'?'SYSTEM':'AUDIO',78,12,8.5,78,'center',ink);
   const [x,y,w,h]=L.options;
   ctx.save();ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip();
   for(const row of state.rows){
@@ -210,10 +211,45 @@ function bindInnerTrack(input,{length,min,max,step,normalize}){
   update(Number(input.value)-Math.sign(e.deltaY)*step);
  },{passive:false});
 }
+function bindCacheRestart(get){
+ const start=get('option-clear-cache'),confirm=get('confirm-clear-cache'),cancel=get('cancel-clear-cache');
+ const panel=get('settings-system-panel'),status=get('cache-status'),description=get('cache-description');
+ if(!start||!confirm||!cancel||!panel||!status||!description)return;
+ let busy=false;
+ const setStatus=text=>{status.textContent=text;status.hidden=!text;};
+ const showConfirm=armed=>{
+  start.hidden=armed;
+  confirm.hidden=cancel.hidden=!armed;
+  description.textContent=armed?'本体のキャッシュを削除して再起動します。':'譜面・記録・設定は消えません。';
+ };
+ start.addEventListener('click',()=>{
+  if(busy)return;
+  setStatus('');showConfirm(true);cancel.focus({preventScroll:true});
+ });
+ cancel.addEventListener('click',()=>{
+  if(busy)return;
+  showConfirm(false);setStatus('');start.focus({preventScroll:true});
+ });
+ new MutationObserver(()=>{
+  if(panel.hidden&&!busy){showConfirm(false);setStatus('');}
+ }).observe(panel,{attributes:true,attributeFilter:['hidden']});
+ confirm.addEventListener('click',async()=>{
+  if(busy)return;
+  busy=true;confirm.disabled=cancel.disabled=true;setStatus('キャッシュを削除中…');
+  try{
+   await clearGameDownloadCache();
+   location.reload();
+  }catch{
+   busy=false;confirm.disabled=cancel.disabled=false;setStatus('削除できませんでした。もう一度お試しください。');
+   if(!panel.hidden)confirm.focus({preventScroll:true});
+  }
+ });
+}
 export function mountSettingsStage(root,canvas,getWasm){
  const ctx=canvas.getContext('2d',{alpha:false});if(!ctx)return;
  const get=id=>root.querySelector('#'+id);
- const optionPanels=[get('settings-touch-panel'),get('settings-display-panel'),get('settings-files-panel')];
+ const optionPanels=[get('settings-touch-panel'),get('settings-display-panel'),get('settings-files-panel'),get('settings-system-panel')].filter(Boolean);
+ bindCacheRestart(get);
  const buttons=Object.fromEntries([...root.querySelectorAll('button[id], input[type="range"][id], label[id]')].map(el=>[el.id,el]));
  let liveLayout;
  bindInnerTrack(buttons['option-speed'],{
@@ -286,7 +322,7 @@ export function mountSettingsStage(root,canvas,getWasm){
   if(current==='settings-screen'&&!optionArtRequested){optionArtRequested=true;loadOptionArt().then(redraw);}
   const b=root.getBoundingClientRect();
   const panel=optionPanels.find(e=>!e.hidden);
-  const rows=panel?[...panel.querySelectorAll('button,label,a,#music-name,#music-context')]
+  const rows=panel?[...panel.querySelectorAll('button,label,a,#music-name,#music-context,.option-readout')]
    .filter(e=>e.getClientRects().length).map(e=>{
     const bb=e.getBoundingClientRect();
     return {text:e.textContent,box:[(bb.left-b.left)/L.sx,(bb.top-b.top)/L.sy,bb.width/L.sx,bb.height/L.sy],

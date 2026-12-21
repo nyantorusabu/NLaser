@@ -158,6 +158,7 @@
     <button id="settings-screen" aria-controls="settings-view-panel" aria-pressed="true">画面</button>
     <button id="settings-touch" aria-controls="settings-touch-panel" aria-pressed="false">タッチ</button>
     <button id="settings-display" aria-controls="settings-display-panel" aria-pressed="false">表示</button>
+    <button id="settings-system" type="button" aria-controls="settings-system-panel" aria-pressed="false">システム</button>
     <button id="settings-files" aria-controls="settings-files-panel" aria-pressed="false">音源</button>
     <button id="settings-account" type="button">アカウント</button>
    </nav>
@@ -198,6 +199,13 @@
     <section id="settings-display-panel" class="settings-panel options" aria-labelledby="settings-display" hidden>
      <button id="option-just-percent" type="button" aria-label="Just% 表示" aria-pressed="false" aria-description="プレイ中のJust%とリザルトのJust%を表示します">Just% 表示：オフ</button>
      <button id="option-timing-bar" type="button" aria-label="タイミングバー 表示" aria-pressed="false" aria-description="プレイ中にタイミング誤差バーを表示します">タイミングバー：オフ</button>
+    </section>
+    <section id="settings-system-panel" class="settings-panel options" aria-labelledby="settings-system" hidden>
+     <p id="cache-description" class="option-readout">譜面・記録・設定は消えません。</p>
+     <button id="option-clear-cache" type="button" aria-describedby="cache-description">Clear Cache</button>
+     <button id="confirm-clear-cache" type="button" hidden>削除して再起動</button>
+     <button id="cancel-clear-cache" type="button" hidden>キャンセル</button>
+     <p id="cache-status" class="option-readout" role="status" aria-live="polite" hidden></p>
     </section>
     <section id="settings-files-panel" class="settings-panel options" aria-labelledby="settings-files" hidden>
      <p id="music-context"></p>

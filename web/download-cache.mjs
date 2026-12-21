@@ -1,7 +1,8 @@
 const version=1;
 const itemLimit=32*1024*1024,bytesLimit=96*1024*1024,countLimit=64;
 const budgetMs=450;
-let connection;
+let connection, reset;
+let generation=0;
 
 export function chartDownloadKey(revision,id){
  return /^[a-f0-9]{64}$/.test(revision)&&Number.isSafeInteger(id)&&id>=0?'chart:'+revision+':'+id:null;
@@ -16,7 +17,7 @@ export function canStoreDownload(bytes){
  return bytes instanceof ArrayBuffer&&bytes.byteLength>0&&bytes.byteLength<=itemLimit;
 }
 function open(){
- if(!globalThis.indexedDB||!globalThis.crypto?.subtle)return Promise.resolve(null);
+ if(!globalThis.indexedDB)return Promise.resolve(null);
  return connection??=new Promise(resolve=>{
   const request=indexedDB.open('rustlaser-downloads',version);
   request.onupgradeneeded=()=>{
@@ -49,26 +50,28 @@ function withBudget(task,signal,ms=budgetMs){
  });
 }
 export function readDownloaded(key,signal,ms){
- if(!key)return Promise.resolve(null);
+ if(!key||reset||!globalThis.crypto?.subtle)return Promise.resolve(null);
+ const current=generation;
  return withBudget(async()=>{
   const db=await open();
-  if(!db||signal?.aborted)return null;
+  if(!db||signal?.aborted||current!==generation)return null;
   const entry=await new Promise(resolve=>{
    const request=db.transaction('payloads').objectStore('payloads').get(key);
    request.onsuccess=()=>resolve(request.result??null);
    request.onerror=()=>resolve(null);
   });
   if(!canStoreDownload(entry?.bytes)||signal?.aborted)return null;
-  return await digest(entry.bytes)===entry.checksum?entry.bytes:null;
+  return await digest(entry.bytes)===entry.checksum&&current===generation?entry.bytes:null;
  },signal,ms);
 }
 export async function rememberDownloaded(key,bytes,signal){
- if(!key||!canStoreDownload(bytes)||signal?.aborted)return;
+ if(!key||reset||!globalThis.crypto?.subtle||!canStoreDownload(bytes)||signal?.aborted)return;
+ const current=generation;
  try{
   const db=await withBudget(open,signal);
-  if(!db||signal?.aborted)return;
+  if(!db||signal?.aborted||current!==generation)return;
   const checksum=await digest(bytes);
-  if(signal?.aborted)return;
+  if(signal?.aborted||current!==generation)return;
   await new Promise((resolve,reject)=>{
    const tx=db.transaction(['payloads','sizes'],'readwrite');
    tx.oncomplete=resolve;tx.onabort=tx.onerror=()=>resolve();
@@ -76,7 +79,7 @@ export async function rememberDownloaded(key,bytes,signal){
    const request=sizes.getAll();
    request.onsuccess=()=>{
     try{
-     if(signal?.aborted){tx.abort();return;}
+     if(signal?.aborted||current!==generation){tx.abort();return;}
      const old=request.result.filter(row=>row.key!==key).sort((a,b)=>a.timestamp-b.timestamp);
      let total=old.reduce((sum,row)=>sum+row.size,bytes.byteLength);
      for(let i=0;total>bytesLimit||old.length-i>=countLimit;i++){
@@ -89,4 +92,27 @@ export async function rememberDownloaded(key,bytes,signal){
    };
   });
  }catch{} // Cache traffic cannot interrupt play.
+}
+
+
+// Only the rebuildable download store is cleared. Leave the Package database
+// and all settings/records alone. Freeze this tab's writes until it restarts.
+export function clearGameDownloadCache(){
+ if(reset)return reset;
+ generation++;
+ reset=(async()=>{
+  if(!globalThis.indexedDB)return;
+  const db=await withBudget(open,null,5000);
+  if(!db)throw Error('本体キャッシュを開けません。');
+  await new Promise((resolve,reject)=>{
+   const tx=db.transaction(['payloads','sizes'],'readwrite');
+   tx.oncomplete=resolve;
+   tx.onabort=()=>reject(tx.error??Error('本体キャッシュを削除できませんでした。'));
+   try{
+    tx.objectStore('payloads').clear();
+    tx.objectStore('sizes').clear();
+   }catch(error){tx.abort();reject(error);}
+  });
+ })().catch(error=>{reset=null;throw error;});
+ return reset;
 }

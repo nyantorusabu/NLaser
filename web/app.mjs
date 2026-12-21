@@ -1675,7 +1675,7 @@ start.addEventListener('click',async()=>{
   showPacks();
  }finally{start.disabled=false;}
 });
-const settingsAreas=[['settings-screen','settings-view-panel'],['settings-touch','settings-touch-panel'],['settings-display','settings-display-panel'],['settings-files','settings-files-panel']];
+const settingsAreas=[['settings-screen','settings-view-panel'],['settings-touch','settings-touch-panel'],['settings-display','settings-display-panel'],['settings-files','settings-files-panel'],['settings-system','settings-system-panel']].filter(([button,panel])=>el(button)&&el(panel));
 const tapModes=['fixed','equal','dynamic'];
 function renderDisplayOptions(){
  const toggle=el('option-just-percent');
