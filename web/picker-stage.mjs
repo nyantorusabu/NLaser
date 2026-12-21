@@ -130,6 +130,19 @@ export function packLandingFrame(wasm,elapsedMs){
  return active?{rows,top:0,left,right,ring:diameter>0?{radius,diameter}:null}:null;
 }
 export const glyph=drawStageText;
+// Shared Re:LASER motion curve: cubic-bezier(0.22, 1, 0.36, 1).
+export function easeOut(t){
+ const x=Math.max(0,Math.min(1,Number(t)||0));
+ if(x<=0||x>=1)return x;
+ let s=x;
+ for(let i=0;i<8;i++){
+  const err=((1-3*0.36+3*0.22)*s+(3*0.36-6*0.22))*s*s+3*0.22*s-x;
+  const d=(3*(1-3*0.36+3*0.22)*s+2*(3*0.36-6*0.22))*s+3*0.22;
+  if(Math.abs(err)<1e-5||Math.abs(d)<1e-6)break;
+  s=Math.max(0,Math.min(1,s-err/d));
+ }
+ return 3*s*s-2*s*s*s;
+}
 export function poly(ctx,color,points){
  ctx.fillStyle=color;ctx.beginPath();points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));
  ctx.closePath();ctx.fill();
