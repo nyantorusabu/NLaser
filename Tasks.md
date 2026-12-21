@@ -111,6 +111,17 @@
 - [ ] ブラウザ/端末マトリクス、低性能Android、iOS Safari、Chromium、WebKit、デスクトップ入力の通しQAと性能測定。テスト用fixtureと実譜面・実機の区別を維持。
   - 2026-12-21 部分対応: ヘッドレス Chromium で Mod サンドボックスのオフライン性・上限ガードの応答時間を確認（`tools/mod-runtime-browser.test.mjs` 1 pass）。WPE WebKit は `RELASER_WEBKIT_PATH` 未設定で SKIP、実機（低性能 Android / iOS Safari）・デスクトップ実機入力・実時間性能測定は未実施のため未チェックのまま。
 
+## UI刷新・アニメーション統一（2026-12-21, feat/ui-animation-polish）
+
+- [x] 全画面（Title / Picker / Settings / Account / Edit 3スタイル・各シート / Mod / Export）の実ブラウザ監査（1280x800, 412x915, 915x412, 480x360 scratch）と UI 一括刷新。
+  - Account（`web/account-stage.mjs`）を NYADDON 風の中央テキスト1枚から、Picker と同一の上部ライトブルー・ヘッダ（元の戻るアート＋ACCOUNT ピクセル見出し）・状態カプセル（LINKED は #6666ff、他は #aaccff）・情報カード（#f2f7ff / #aaccff 枠 / 左アクセント）・Picker 行トーンのアクションカプセル（idle #aaccff → hover/focus #6666ff + 左シフト、cubic-bezier(0.22,1,0.36,1) 180ms）へ刷新。Escape/戻る・PKCE/state・#account-status 等の契約は不変、`tools/nyaitter-account-browser.test.mjs` の旧ピクセル座標を新レイアウトへ更新して 3/3 pass。
+  - Edit デスクトップ/ランドスケープ：左ドックを白カード（スライダー／履歴／クリップボード）に整理し、NODENOTE の不可視だったスライダーラベルを解消、`OFFSET GRID` タイトルと左カードの重なりを解消、STYLE ラベルの文字サイズ・配置を修正、Export をツールバーへ統合、確認ダイアログを角丸カード化（見出し「未保存の変更」）。固定480x360 NODENOTE のスライダーとクリップボードの重なりも解消。アイコン/テキストボタンに hover/active チップを追加。`editor-viewport` / `editor-history` / `editor-model` / `editor-mobile*` / `editor-styles-undo` 等他の既存ブラウザ・単体テスト通過。
+  - 汎用HTML系の刷新：`.editor-sheet`（角丸・影・blur・ボタン/入力/タブ/リストのRe:LASER調スタイル・開閉アニメ）、`.editor-export-menu`（角丸・影・アニメ・キャンバス側の角丸ハイライト）、`#picker-filter-dialog`（ピクセル見出し・角丸ピルボタン・開閉アニメ）、`#boot-loader`、`#status` トースト、各ステージのフェードイン。共通モーション値 `--ease-out:cubic-bezier(0.22,1,0.36,1)` / 150–240ms と `prefers-reduced-motion` 尊重を `web/style.css` に集約。
+  - Picker ALL の FILTER チップが左レールの SKIP INTRO/PRACTICE と重なっていた問題をヘッダ右の角丸チップへ移動して解消（`picker-all-maps.test.mjs` pass）。
+  - Settings：OPTION 系タブ見出し（TOUCH/DISPLAY/AUDIO）が区切り線に重なって切れていたのを上方へ分離、NODENOTE/ネイティブで SFX OFFSET スパーと MUSIC/SFX バーの重なり・右端切れを解消。Scratch/Full は元 OPTION.bar の座標を厳密維持（`options-source.test.mjs` pass）。タブ切替に 180ms のフェード（Wasm/レイアウト契約は不変）。
+  - Pause：サブタイトル（難易度）と RESUME カプセルの重なりを解消、READY プレートを角丸化（`pause-browser` / `pause-stage.test.mjs` pass）。
+  - 検証：関連 Chromium テスト一式（title/boot/picker-motion/settings-stage/result/account/pause/timing-just/skip-intro-practice/editor-* 等）を逐次実行で全 pass（WPE WebKit は環境未設定で SKIP）。単体テスト 226 件中 217 pass / 6 skip / 3 fail は未変更 main と同一の既存失敗（original charts links / studio pagination / mobile-entry）。`play-entry-browser`#2 も main で既存失敗を再確認。既知の main 既存失敗（settings-speed-browser、menu-preview-browser 等）は未変更。スクショ一式: `/workspace/work/nlaser_screenshots/ui_polish_*.png`（27枚）。
+
 ## 根拠と最終状態
 
 - 12/21 03:04〜03:12 JST: Edit UIの作り込み不足、各Styleの作り込み、未指示の機能も揃えるよう要求。03:07 Codex解禁/Astra-6.3指定（使用可否は環境次第。利用していないモデルを利用したと主張しない）。
