@@ -108,7 +108,8 @@ class BreakSignal {}
 class ContinueSignal {}
 
 export function createInterpreter({limits = {}, builtins = {}} = {}) {
-  const cfg = {...MOD_INTERPRETER_LIMITS, ...limits};
+  const cfg = {...MOD_INTERPRETER_LIMITS};
+  for (const [key, value] of Object.entries(limits)) if (value !== undefined) cfg[key] = value;
   const builtinEntries = Object.entries(builtins);
 
   function makeContext({maxSteps = cfg.maxStepsPerCall, deadline = null} = {}) {

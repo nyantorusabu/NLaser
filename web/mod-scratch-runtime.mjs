@@ -9,7 +9,7 @@ import {decodeModDrawCommands} from './mod-renderer.mjs';
 export const MOD_SANDBOX_LIMITS = Object.freeze({
   stepsPerTick: 5_000, maxTotalSteps: 2_000_000, maxThreads: 64, maxClones: 32,
   maxListLength: 4_000, maxStringLength: 20_000, maxCallDepth: 32, maxBlocks: 4_000,
-  maxDrawRows: 512, maxWaitMs: 3_600_000,
+  maxDrawRows: 512, maxWaitMs: 3_600_000, maxLoopIterations: 2_000, maxObjectKeys: 256,
 });
 
 export const MOD_SANDBOX_PERMISSIONS = Object.freeze(['draw', 'audio', 'input', 'clone', 'motion', 'looks', 'host']);

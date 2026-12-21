@@ -155,7 +155,10 @@ export function createApiRuntime(parsed, {permissions = [], limits = {}, host = 
       throw new ModUnsupportedError(`許可されていないAPIです: ${info.module}.${info.imported}`);
     imports[info.local] = bindings[info.imported];
   }
-  const interpreter = createInterpreter({limits: {maxStepsPerCall: cfg.maxTotalSteps}});
+  const interpreter = createInterpreter({limits: {
+    maxStepsPerCall: cfg.maxTotalSteps, maxCallDepth: cfg.maxCallDepth, maxLoopIterations: cfg.maxLoopIterations,
+    maxArrayLength: cfg.maxListLength, maxObjectKeys: cfg.maxObjectKeys, maxStringLength: cfg.maxStringLength,
+  }});
   // Top-level module code runs once; its scope holds persistent let/const state.
   const {scope} = interpreter.run(parsed.program, imports, {maxSteps: Math.min(cfg.maxTotalSteps, 40_000)});
 

@@ -55,7 +55,7 @@ const ALLOWED_MODULES = Object.freeze({
   'rustlaser-ts': Object.freeze({rustlaser: null}), // null = dedicated API table above
 });
 
-const FORBIDDEN_IDENTIFIERS = new Set(('eval Function globalThis window document self top parent frames ' +
+const FORBIDDEN_IDENTIFIERS = new Set(('eval Function globalThis window document self top parent ' +
   'fetch XMLHttpRequest WebSocket EventSource importScripts require process module exports ' +
   'setTimeout setInterval clearTimeout clearInterval requestAnimationFrame queueMicrotask ' +
   'Promise Proxy Reflect Symbol constructor prototype __proto__ localStorage sessionStorage indexedDB ' +
