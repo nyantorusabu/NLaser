@@ -5,9 +5,11 @@ Re:Laserの全てをScratchVM無しで!ついでにスマホで!ついでに低�
 ## 機能（2026-12-21 時点）
 
 - Re:LASER の全譜面のプレイ（WASM プレイフィールド、タイミングバー、Just%、Canvas 一時停止 UI）
+- SKIP INTRO / PRACTICE FC・AJ（直接シーク再生＋4秒プリロール、失敗時フェード再開。詳細: `docs/p1-skip-intro-practice.md`）
 - 公式スタジオ（Scratch）からの譜面インポート、`.rlmap` / `.rmpack` / SB3 / project.json の読み書き
-- エディタ（Re:013 / Ne:013 / NODENOTE スタイル、Undo/Redo、選択・コピー/貼付、保存・書き出し）
+- エディタ（Re:013 / Ne:013 / NODENOTE スタイルと板ノート、全機能 Edit（リンク編集・イベント・試聴・上書き/コピー保存・モバイル縦スワイプ）、Undo/Redo、選択・コピー/貼付、保存・書き出し、編集譜面の layout hash 記録分離）
 - 譜面ローカル Mod（Sprite3 / Hikkaku TypeScript / 専用 API TypeScript）の登録・原本保存と安全な限定ランタイム
+- Nyaitter アカウント連携の Canvas Account UI（Title / Picker / Settings から到達。未構成でもローカルプレイはそのまま。詳細: `docs/nyaitter-account-link.md`）
 
 ## 安全な Mod ランタイム（P2）
 
@@ -46,6 +48,17 @@ Re:Laserの全てをScratchVM無しで!ついでにスマホで!ついでに低�
   プロシージャ・ブロックのためコンパイル時に明示拒否されます（テスト用 fixture の動作確認であり、
   実譜面の再生互換ではありません）。`mod-renderer` の type 2（image）/ type 3（text）描画は未実装です。
   テスト用 fixture と実譜面・実機の区別は維持しています。
+
+## 統合状態（2026-12-21）
+
+`feat/p1-nyaitter-account`・`feat/p1-skip-practice-play`・`feat/p0-edit-full`・`feat/p2-mod-ts-runtime` を
+`--no-ff` で `main` に統合済み。統合後に Rust/WASM ビルド、単体テスト
+（playback-clock / practice-mode / pause-stage / just-percent / playfield / play-records / editor-model /
+editor-viewport / editor-history / nyaitter-account-link / mod-ts / mod-ts-runtime / mod-block-runtime /
+mod-sources / native-map / package-formats）と Chromium 回帰テスト（pause / timing-just / settings-stage /
+result-stage / nyaitter-account / skip-intro-practice / p1-play-regression / editor-browser / editor-mod /
+editor-mobile / editor-export-mobile / editor-styles-undo / editor-mobile-scroll / editor-full /
+editor-record-separation / mod-runtime）がすべて通過。
 
 ## テスト結果（2026-12-21、`feat/p2-mod-ts-runtime` 作業時）
 

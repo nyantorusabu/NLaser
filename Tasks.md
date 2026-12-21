@@ -73,7 +73,7 @@
 - [ ] .rlmap / .rmpack / legacy chart+audio ZIP / SB3 / project.json のimport/export往復、ローカル音源、Shift_JIS、重複名、壊れたファイル・上限、削除、更新、キャッシュ保持、別Package同名Map、フォント・Modを検証。
 - [ ] Boot時に必要な譜面/録音を準備する方式、選択曲の音声デコード、遅延読込、キャンセル、曲変更、キャッシュ、通信失敗、オフライン、ストレージquotaを実機で再検証。全楽曲を無差別に取得しない。
 - [ ] 高スコア/順位/プレイ回数（ローカルブラウザストレージ）: 低スコア上書き禁止、別Map・別revisionの混同防止、削除範囲、自然終了のみカウント。リーダーボード/アカウントは独立した追加機能。
-  - 2026-12-21 回帰確認: `tools/play-records.test.mjs` 3件（低スコアでbest/rank不変・plays加算、pack/song/difficulty/revision分離、Just%独立4要素目と旧3要素互換）、`tools/play-records-browser.test.mjs`（結果で1回だけ保存・難易度分離・再起動後復元）、`tools/pause-browser.test.mjs`（pause/retry/exitの未完了プレイは記録を変えない）、`tools/skip-intro-practice-browser.test.mjs`（PRACTICEで再スタートした部分走は記録しない、自然完走のSKIP INTROはフル譜面分母スコア666667/Fで1回記録）。削除範囲のブラウザテスト `manage-beatmap-browser` は未変更mainでも失敗（環境依存）のため未チェックのまま。Edit譜面のノート配置ハッシュ記録分離は別ブランチ要件。
+  - 2026-12-21 回帰確認: `tools/play-records.test.mjs` 3件（低スコアでbest/rank不変・plays加算、pack/song/difficulty/revision分離、Just%独立4要素目と旧3要素互換）、`tools/play-records-browser.test.mjs`（結果で1回だけ保存・難易度分離・再起動後復元）、`tools/pause-browser.test.mjs`（pause/retry/exitの未完了プレイは記録を変えない）、`tools/skip-intro-practice-browser.test.mjs`（PRACTICEで再スタートした部分走は記録しない、自然完走のSKIP INTROはフル譜面分母スコア666667/Fで1回記録）。削除範囲のブラウザテスト `manage-beatmap-browser` は未変更mainでも失敗（環境依存）のため未チェックのまま。Edit譜面のノート配置ハッシュ記録分離は「P0 — 実機フィードバック」の該当項目のとおり統合済み。
 - [ ] SKIP INTRO/PRACTICE の部分走記録とオンラインリーダーボードの扱い（Just%分母・スキップ済みノーツの扱い）はリーダーボード仕様とあわせて未確定。
 - [ ] 原作由来の音源・素材の配布権限を確認。権限不明の音源/原作プロジェクトは同梱しない。
 
