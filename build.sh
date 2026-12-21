@@ -11,3 +11,7 @@ cp web/original-art/* web-dist/original-art/
 node tools/original-pack.mjs
 
 node tools/pack-sfx.mjs
+
+# Add only the pinned e84 read-only local-backup page; gameplay stays unchanged.
+mkdir -p web-dist/migration
+cp -R legacy-migration/. web-dist/migration/
