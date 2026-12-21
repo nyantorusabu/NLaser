@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
 import {parseProject} from '../web/charts.mjs';
-import {musicStartTime,playbackTimeMs,RELASER_PREROLL_SECONDS,resumeLeadInMs,bpmAtBeat,tempoBeatSpanMs,tempoLeadInMs,leadInMs,LEAD_IN_BEATS,MIN_LEAD_IN_MS,MAX_LEAD_IN_MS,FALLBACK_BPM} from '../web/playback-clock.mjs';
+import {musicStartTime,playbackTimeMs,RELASER_PREROLL_SECONDS,resumeLeadInMs,bpmAtBeat,tempoBeatSpanMs,tempoLeadInMs,leadInMs,LEAD_IN_BEATS,MIN_LEAD_IN_MS,MAX_LEAD_IN_MS,FALLBACK_BPM,skipIntroStart} from '../web/playback-clock.mjs';
 import * as clock from '../web/playback-clock.mjs';
 
 const close=(actual,expected)=>assert.ok(Math.abs(actual-expected)<1e-7,`${actual} != ${expected}`);
@@ -76,6 +76,59 @@ test('resume count-in is four beats at the paused BPM, tempo-aware and bounded',
   close(resumeLeadInMs(120,[['-2',60]],-3),3500);
 });
 
+test('skip intro starts directly at the skip point with the original four-second preparation',()=>{
+  const launch=100;
+  // offset 140, skip 30 s: source starts at launch+0.2 from audio 26.34 s so the skip
+  // point (30 s after beat 0 = audio 30.14 s) arrives exactly at launch+4 s.
+  const long=skipIntroStart(launch,140,30000,true);
+  assert.equal(long.skipMs,30000);
+  close(long.startAt-launch,.2);
+  close(long.audioStartMs,26340);
+  close(long.audioOrigin,launch+.2-26.34);
+  // Chart clock during preparation: the skip point arrives four seconds after
+  // launch, so chart time at launch is skipMs - 4000; no fast-forward.
+  const chartAt=(c,offset,clock)=>playbackTimeMs(c,clock.audioOrigin,0)-offset;
+  close(chartAt(launch,140,long),26000);
+  close(chartAt(launch+4,140,long),30000);
+  close(playbackTimeMs(launch+4,long.audioOrigin,0),30140);
+  close(playbackTimeMs(launch,long.audioOrigin,0),26140);
+  // The audio position at the schedule time plus elapsed time lands on the target.
+  close(long.audioStartMs+(launch+4-long.startAt)*1000,30140);
+  // A skip shorter than the 3.8 s that can be played from audio zero starts at
+  // audio zero and still reaches the target four seconds after launch.
+  const short=skipIntroStart(launch,0,1000,true);
+  assert.equal(short.audioStartMs,0);
+  close(short.startAt-launch,3);
+  close(chartAt(launch,0,short),-3000);
+  close(chartAt(launch+4,0,short),1000);
+  close(playbackTimeMs(launch+4,short.audioOrigin,0),1000);
+  // Authored offset + skip share the target audio ms.
+  const authored=skipIntroStart(launch,5000,1000,true);
+  close(authored.startAt-launch,.2);
+  close(authored.audioStartMs,2200);
+  close(chartAt(launch,5000,authored),-3000);
+  close(chartAt(launch+4,5000,authored),1000);
+  // Boundary: target audio at exactly 3800 ms has no seek and starts at launch+0.2.
+  const edge=skipIntroStart(launch,800,3000,true);
+  close(edge.audioStartMs,0);
+  close(edge.startAt-launch,.2);
+  close(chartAt(launch,800,edge),-1000);
+  close(chartAt(launch+4,800,edge),3000);
+  // Judgement OFFSET shifts only the chart clock, never the audio origin.
+  close(playbackTimeMs(launch+4,long.audioOrigin,32),30108);
+  // Zero skip, the practice meter and targets beyond the recording use the normal clock.
+  for(const [args,expectedWhen] of [[[launch,140,0,true],launch+4-.14],[[launch,140,30000,false],launch+.2],[[launch,140,30000,true,20000],launch+4-.14],[[launch,0,-5,true],launch+4],[[launch,0,NaN,true],launch+4]]){
+    const clock=skipIntroStart(...args);
+    assert.equal(clock.skipMs,0);
+    assert.equal(clock.audioStartMs,0);
+    close(clock.startAt,expectedWhen);
+    close(clock.audioOrigin,expectedWhen);
+  }
+  // Skip values are clamped to non-negative finite numbers.
+  assert.equal(skipIntroStart(launch,0,1e9,true).skipMs,1e9);
+  assert.equal(skipIntroStart(launch,0,'bad',true).skipMs,0);
+});
+
 test('all original charts keep the four-second start and a WASM-consistent four-beat resume span', {skip:!process.env.RELASER_REFERENCE},async()=>{
   const {charts}=parseProject(JSON.parse(readFileSync(process.env.RELASER_REFERENCE,'utf8')));
   const wasm=(await WebAssembly.instantiate(readFileSync(new URL('../web-dist/rustlaser.wasm',import.meta.url)))).instance.exports;
@@ -108,5 +161,15 @@ test('all original charts keep the four-second start and a WASM-consistent four-
     close(tempoBeatSpanMs(bpm,tempo,0,4),wasm.beat_time(4)-wasm.beat_time(0));
     close(tempoBeatSpanMs(bpm,tempo,4,4),wasm.beat_time(8)-wasm.beat_time(4));
     close(resumeLeadInMs(bpm,tempo,bpm?0:0),resume0);
+    // SKIP INTRO uses the same note-time axis: skipMs chart ms means audio offset+skipMs.
+    const skip=10000;
+    const skipped=skipIntroStart(launch,offset,skip,true,Infinity);
+    close(skipped.skipMs,skip);
+    close(skipped.startAt-launch,.2);
+    close(skipped.audioStartMs,offset+skip-3800);
+    close(playbackTimeMs(launch,skipped.audioOrigin,0),offset+skip-4000);
+    close(playbackTimeMs(launch+4,skipped.audioOrigin,0),offset+skip);
+    // The recording is never fast-forwarded: audio position advances 1:1 from audioStartMs.
+    close(skipped.audioStartMs+(launch+4-skipped.startAt)*1000,offset+skip);
   }
 });

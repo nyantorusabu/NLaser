@@ -17,7 +17,8 @@ import {compileGuides,createGuideTrack} from './chart-guides.mjs';
 import {chartColors} from './color-events.mjs';
 import {drawResultStage,resultMotion} from './result-stage.mjs';
 import {loadResultArt,loadOriginalArt} from './original-art.mjs';
-import {musicStartTime,playbackTimeMs,playEntryOpacity,LEAD_IN_BEATS,bpmAtBeat,resumeLeadInMs} from './playback-clock.mjs';
+import {musicStartTime,playbackTimeMs,playEntryOpacity,LEAD_IN_BEATS,bpmAtBeat,resumeLeadInMs,skipIntroStart} from './playback-clock.mjs';
+import {PRACTICE_FADE_MS,PRACTICE_LABELS,cyclePracticeMode,normalizeSkipIntroSeconds,practiceFadeAlpha,practiceFailure,practiceRestartTargetMs,readPracticeMode,readSkipIntroMs,writePracticeMode,writeSkipIntroMs} from './practice-mode.mjs';
 import {cameraProjection, playfieldViewport, stretchCameraProjection, laneX, noteEdges, DEFAULT_SCROLL, normalizeScrollSpeed, LANE_START, LANE_END, drawPlayHud, formatScore, judgmentLife, playHudColor, drawPlaybackProgress, drawTimingErrorBar, formatTimingErrorMs, addPlaybackJudgment, progressHover, readTimingBarPreference, writeTimingBarPreference, addTimingTick, visitAuthoredNote, visitAuthoredLink, compileDrawableLinks, visitDrawableLinks, paintNotePen, touchLayoutBoundaries, normalizeTouchLayout, touchContactMask, sampleTouchRearm} from './playfield.mjs';
 import {drawPauseButton,hitPauseButton,pauseButtonLayout,drawPauseStage,drawResumeCountIn,pauseStageLayout,pauseOptionAt,PAUSE_OPTIONS,countInState} from './pause-stage.mjs';
 import {formatJustPercent,roundJustPercent,createJustPercentTracker,JUST_PERCENT_MISS_MS,readJustDisplayPreference,writeJustDisplayPreference} from './just-percent.mjs';
@@ -77,8 +78,11 @@ function restorePickerLaunch(launch){
   else showDifficulties(launch.song,launch.entry,false);
 }
 const fieldDefaults={accent:'#f4e28b',field:'#16132a'};
-let audio, musicGain, activeSource, activeBuffer, musicStart, wasm, chart, camera, colors, guides, records, drawOrder, zValues, drawableLinks, endTime, animation=0, phase='idle', mask=0, inputOffset=0, lastHUD='', drawnTime=0, songs=[], selectedSong=null, browsing=null, importRequest=0, startGeneration=0;
+let audio, musicGain, activeSource, activeBuffer, audioOrigin=0, audioStartMs=0, activeSkipMs=0, wasm, chart, camera, colors, guides, records, drawOrder, zValues, drawableLinks, endTime, animation=0, phase='idle', mask=0, inputOffset=0, lastHUD='', drawnTime=0, songs=[], selectedSong=null, browsing=null, importRequest=0, startGeneration=0;
 let pausedInfo=null, pauseGeneration=0, currentPlay=null, pauseFocus=0, pauseButtonHover=false;
+let practiceFade=null, skipIntroMs=0, practiceMode='off';
+try{skipIntroMs=readSkipIntroMs(globalThis.localStorage);}catch{}
+try{practiceMode=readPracticeMode(globalThis.localStorage);}catch{}
 let lastTimingError=null, timingTicks=[];
 const justTracker=createJustPercentTracker(JUST_PERCENT_MISS_MS);
 let justDisplayEnabled=false, timingBarEnabled=false;
@@ -100,7 +104,7 @@ const packs=new Map(),sessionPacks=new Map();
 let preparedCatalogue={charts:new Map(),audio:new Map()};
 let selectionGeneration=0, pendingPickerLaunch=null, playEntryEpoch=null;
 let chartEditor=null,editorOpening=null,editMode=false;
-const pickerEdit=el('picker-edit');
+const pickerEdit=el('picker-edit'),pickerPractice=el('picker-practice'),pickerSkipIntro=el('picker-skip-intro');
 let activePack=null, screenMode='native', scrollSpeed=4;
 let settingsOrigin=null, pendingRebind=-1, selectedTrack=null, trackDecode=null;
 const songAudio=new Map(), unreadableAudio=new WeakSet();
@@ -205,7 +209,7 @@ function clearPickerLoading(){
  pickList.removeAttribute?.('aria-busy');
 }
 function clearHud(){effects=[];playbackJudgments.length=0;progressPointer=null;backColor=null;stop.style.color='';hud={combo:0,points:0,miss:0,far:0};justTracker.reset();lastTimingError=null;timingTicks=[];el('combo').textContent='';el('play-score').textContent='';el('play-just-percent').textContent='';el('play-timing-error').textContent='';}
-function stops(msg){++startGeneration;cancelAnimationFrame(animation);++pauseGeneration;pausedInfo=null;pauseFocus=0;pauseButtonHover=false;currentPlay=null;noteCues?.stop();resultSummary=null;recordingPlay=null;playEntryEpoch=null;stop.style.opacity='';canvas.style.cursor='';pauseStatus.textContent='';setPhase('idle');el('results').hidden=true;try{activeSource?.stop()}catch{}activeSource=null;activeBuffer=null;clearInput();camera?.reset();colors?.reset();clearHud();draw(0);if(msg)change(msg);}
+function stops(msg){++startGeneration;cancelAnimationFrame(animation);++pauseGeneration;pausedInfo=null;pauseFocus=0;pauseButtonHover=false;currentPlay=null;noteCues?.stop();resultSummary=null;recordingPlay=null;playEntryEpoch=null;practiceFade=null;audioStartMs=0;activeSkipMs=0;stop.style.opacity='';canvas.style.cursor='';pauseStatus.textContent='';setPhase('idle');el('results').hidden=true;try{activeSource?.stop()}catch{}activeSource=null;activeBuffer=null;clearInput();camera?.reset();colors?.reset();clearHud();draw(0);if(msg)change(msg);}
 function leavePlay(){
   if(phase!=='playing'&&phase!=='starting'&&phase!=='paused')return;
   const launch=pendingPickerLaunch;
@@ -242,8 +246,8 @@ function activatePauseOption(id){
   else if(id==='exit')leavePlay();
 }
 function pausePlay(){
-  if(phase!=='playing')return;
-  const t=playbackTimeMs(contextTimeNow(),musicStart,inputOffset);
+  if(phase!=='playing'||practiceFade)return;
+  const t=playbackTimeMs(contextTimeNow(),audioOrigin,inputOffset);
   ++pauseGeneration;
   cancelAnimationFrame(animation);
   noteCues?.stop();
@@ -272,7 +276,7 @@ function finishResume(info){
   if(phase!=='paused'||pausedInfo!==info||!info.resuming)return;
   info.resuming=false;pausedInfo=null;
   if(noteCues&&effectsBus){
-    const cues=noteCues,bus=effectsBus,origin=musicStart,adjustment=sfxTiming.get(),ticket=startGeneration;
+    const cues=noteCues,bus=effectsBus,origin=audioOrigin,adjustment=sfxTiming.get(),ticket=startGeneration;
     void bus.preload().then(ready=>{
       if(!ready||ticket!==startGeneration||noteCues!==cues||phase!=='playing')return;
       cues.start(audio,origin,bus.schedule,adjustment);
@@ -299,12 +303,12 @@ function resumePlay(){
     // position, so nothing is skipped, replayed twice or judged early.
     const resumeAt=audio.currentTime+info.resumeMs/1000;
     const pos=(info.t+inputOffset)/1000;
-    musicStart=resumeAt-pos;
+    audioOrigin=resumeAt-pos;audioStartMs=0;activeSkipMs=0;
     if(activeBuffer){
       const source=audio.createBufferSource();
       source.buffer=activeBuffer;source.connect(musicOutput());
       if(pos>=0){if(pos<activeBuffer.duration){source.start(resumeAt,pos);activeSource=source;}}
-      else{source.start(musicStart);activeSource=source;}
+      else{source.start(audioOrigin);activeSource=source;}
     }
     info.resumeAt=resumeAt;
     updatePauseStatus();
@@ -489,7 +493,7 @@ function draw(t, palette = (phase==='playing'||phase==='ended') && colors ? colo
     if(timingBarEnabled)drawTimingErrorBar(ctx,hudWidth,hudHeight,uiColor,lastTimingError,{ticks:timingTicks,nowMs:t});
     if(stretch)ctx.restore();
     modLayer?.draw(t,ctx,w,h,screenProjection);
-    if(phase==='playing'){
+    if(phase==='playing'&&!practiceFade){
       const ratio=canvas.clientWidth>0?canvas.width/canvas.clientWidth:1;
       drawPauseButton(ctx,w,h,{mode:screenMode,color:uiColor,hovered:pauseButtonHover,pixelRatio:ratio});
     }
@@ -527,12 +531,17 @@ function draw(t, palette = (phase==='playing'||phase==='ended') && colors ? colo
       ctx.restore();
     }
   }
+  if(practiceFade){
+    const alpha=practiceFadeAlpha(practiceFade.fade);
+    if(alpha>0){ctx.save();ctx.globalAlpha=alpha;ctx.fillStyle='#fff';ctx.fillRect(0,0,w,h);ctx.restore();}
+  }
 }
 
 function now(){
   if(phase==='paused'&&pausedInfo)return pausedInfo.t;
+  if(practiceFade)return practiceFade.t;
   if(!audio) return 0;
-  return playbackTimeMs(contextTimeNow(),musicStart,inputOffset);
+  return playbackTimeMs(contextTimeNow(),audioOrigin,inputOffset);
 }
 function updateKeys(){
   const previous=mask;
@@ -651,8 +660,23 @@ document.addEventListener('keydown',unlockTitleAudio,{capture:true});
 if(document.addEventListener)bindSfxControls(document,{
  prepare:()=>{void ensureAudio().catch(()=>{});},play:playSfx,
 });
-function frame(){
+function frame(stamp){
   if(phase!=='playing')return;
+  const frameStamp=Number.isFinite(stamp)?stamp:performance.now();
+  if(practiceFade){
+    const elapsed=Math.max(0,frameStamp-practiceFade.lastAt);
+    practiceFade.lastAt=frameStamp;
+    practiceFade.fade+=elapsed/PRACTICE_FADE_MS;
+    if(practiceFade.fade>1){
+      const target=practiceFade.targetMs;
+      practiceFade=null;
+      restartPractice(target);
+      return;
+    }
+    draw(practiceFade.t,practiceFade.palette);
+    animation=requestAnimationFrame(frame);
+    return;
+  }
   const t=now(), points=wasm.score_points(0), palette=colors?.sample(t)??null;
   const tap=sampleTouchRearm(fingers.values(),touchCounts,touchInterrupted);
   touchCounts=tap.counts;
@@ -681,6 +705,17 @@ function frame(){
     addTimingTick(timingTicks,{kind,errorMs,at:t,source});
   }
   draw(t,palette);
+  // Re:LASER PRACTICE: FC restarts on MISS, AJ on any non-JUST judgement.
+  // Check every judged event from the first frame (including link breaks).
+  let practiceFail=null;
+  if(practiceMode!=='off'&&count){
+    const judged=[];
+    for(let i=0;i<count;i++){
+      const note=wasm.judgment_note(i);
+      judged.push({kind:wasm.judgment_kind(i),chartMs:Math.max(0,records[note].time-chart.offset)});
+    }
+    practiceFail=practiceFailure(practiceMode,judged);
+  }
   // The original draws the bar before loading the current frame's judgment log.
   if(chart!==practice)for(let i=0;i<count;i++){
     const kind=wasm.judgment_kind(i);
@@ -697,6 +732,21 @@ function frame(){
   }
   if(t>=endTime+550&&!wasm.has_pending_judgment_revisit()){
     showResult();
+    return;
+  }
+  if(practiceFail){
+    // TY→TZ→T#: a 500 ms fade with a white veil; restart once fade exceeds 1
+    // at max(judged position - 1500 ms, 0). Unfinished/partial runs are not recorded.
+    const targetMs=practiceRestartTargetMs(practiceFail.chartMs);
+    ++startGeneration;
+    noteCues?.stop();
+    try{activeSource?.stop()}catch{}
+    activeSource=null;
+    clearInput();
+    recordingPlay=null;
+    practiceFade={t,fade:0,lastAt:frameStamp,targetMs,palette};
+    draw(t,palette);
+    animation=requestAnimationFrame(frame);
     return;
   }
   animation=requestAnimationFrame(frame);
@@ -744,6 +794,55 @@ function leaveResult(){
   else if(selectedSong)showDifficulties(selectedSong,chart,true,'result');
   else {setPhase('title');start.focus({preventScroll:true});}
 }
+// One audio epoch for the recording, hit-sound cues and judgement clock.
+// Normal starts schedule the recording from audio zero for the original
+// four-second preroll. SKIP INTRO / PRACTICE restarts start the recording
+// directly at the audio position that reaches the skip target at launch+4 s;
+// notes before that target are passed without judging (WASM skip_before) and
+// past hit cues are never scheduled.
+function scheduleAttempt(epoch,requestedSkipMs,ticket){
+  const imported=chart!==practice;
+  const requested=imported?Math.max(0,Math.round(Number(requestedSkipMs)||0)):0;
+  const durationMs=activeBuffer?activeBuffer.duration*1000:Infinity;
+  let clock;
+  if(requested>0)clock=skipIntroStart(epoch,chart.offset,requested,imported,durationMs);
+  else{const start=musicStartTime(epoch,chart.offset,imported);clock={startAt:start,audioStartMs:0,audioOrigin:start,skipMs:0};}
+  const skip=clock.skipMs>0?clock.skipMs:0;
+  audioOrigin=clock.audioOrigin;audioStartMs=clock.audioStartMs;activeSkipMs=skip;
+  if(skip>0)wasm.skip_before(chart.offset+skip);
+  if(activeBuffer){
+    activeSource=audio.createBufferSource();activeSource.buffer=activeBuffer;activeSource.connect(musicOutput());
+    if(clock.audioStartMs>0)activeSource.start(clock.startAt,clock.audioStartMs/1000);
+    else activeSource.start(clock.startAt);
+  }
+  if(noteCues&&effectsBus){
+    const cues=noteCues,bus=effectsBus,origin=audioOrigin,adjustment=sfxTiming.get();
+    const fromMs=skip>0?chart.offset+skip:0;
+    void bus.preload().then(ready=>{
+      if(!ready||ticket!==startGeneration||noteCues!==cues)return;
+      cues.start(audio,origin,bus.schedule,adjustment,fromMs);
+    });
+  }
+  return {skipMs:skip,audioStartMs:clock.audioStartMs,startAt:clock.startAt,audioOrigin};
+}
+function restartPractice(targetMs){
+  if(phase!=='playing'||!activeBuffer)return;
+  const ticket=++startGeneration;
+  try{activeSource?.stop()}catch{}
+  activeSource=null;
+  noteCues?.stop();
+  wasm.reset();
+  clearHud();
+  clearInput();
+  pressed=0;
+  practiceFade=null;
+  const epoch=audio.currentTime;
+  scheduleAttempt(epoch,targetMs,ticket);
+  playEntryEpoch=null;
+  lastHUD='';
+  syncCanvasGeometry();
+  frame();
+}
 async function startPlay(launch){
  if(phase==='playing'||phase==='paused'||pendingPickerLaunch!==launch)return;
  const ticket=++startGeneration;setPhase('starting');
@@ -761,20 +860,12 @@ async function startPlay(launch){
    if(ticket!==startGeneration||pendingPickerLaunch!==launch)return;
    el('song-picker').hidden=true;clearPickerLoading();
    wasm.reset();camera.reset();colors?.reset();pressed=0;inputOffset=Math.max(-500,Math.min(500,Number(el('offset').value)||0));
-   pausedInfo=null;++pauseGeneration;pauseFocus=0;pauseButtonHover=false;canvas.style.cursor='';pauseStatus.textContent='';
+   pausedInfo=null;++pauseGeneration;pauseFocus=0;pauseButtonHover=false;canvas.style.cursor='';pauseStatus.textContent='';practiceFade=null;
    currentPlay={song:launch.song??null,entry:launch.entry??null,recordKey:launch.recordKey??null};
    menuPreview.stop({keepBuffer:true});
    const epoch=audio.currentTime;
-   musicStart=musicStartTime(epoch,chart.offset,chart!==practice);
    activeBuffer=buffer??null;
-   if(buffer){activeSource=audio.createBufferSource();activeSource.buffer=buffer;activeSource.connect(musicOutput());activeSource.start(musicStart);}
-   if(noteCues&&effectsBus){
-    const cues=noteCues,bus=effectsBus,origin=musicStart,adjustment=sfxTiming.get();
-    void bus.preload().then(ready=>{
-     if(!ready||ticket!==startGeneration||noteCues!==cues)return;
-     cues.start(audio,origin,bus.schedule,adjustment);
-    });
-   }
+   scheduleAttempt(epoch,chart===practice?0:skipIntroMs,ticket);
    playEntryEpoch=chart!==practice&&!globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches?epoch:null;
    playerEpoch=performance.now();
    recordingPlay=chart===practice?null:launch.recordKey;
@@ -1253,6 +1344,39 @@ function setEditMode(value){
 pickerEdit?.addEventListener('click',()=>{
  if((phase==='songs'||phase==='difficulty')&&editorOpening?.generation!==selectionGeneration&&!pendingPickerLaunch&&!beginPickerEntry?.betweenBusy?.())setEditMode(!editMode);
 });
+// Original OPTION.skipMs and PRACTICE live in the game menu. Their visible
+// drawing is on the picker Canvas; these native controls are the input layer.
+function renderPracticeOptions(){
+ if(pickerPractice){
+  pickerPractice.dataset.mode=practiceMode;
+  pickerPractice.textContent='PRACTICE '+PRACTICE_LABELS[practiceMode];
+  pickerPractice.setAttribute('aria-pressed',String(practiceMode!=='off'));
+  pickerPractice.setAttribute('aria-label',`PRACTICE：${practiceMode==='off'?'オフ':practiceMode==='fc'?'FC（MISSで即リスタート）':'AJ（JUST以外で即リスタート）'}`);
+ }
+ if(pickerSkipIntro){pickerSkipIntro.value=String(skipIntroMs/1000);pickerSkipIntro.setAttribute('aria-label',`SKIP INTRO ${skipIntroMs/1000}秒（曲の先頭からスキップする秒数）`);}
+}
+pickerPractice?.addEventListener('click',()=>{
+ if(phase!=='songs'&&phase!=='difficulty')return;
+ practiceMode=cyclePracticeMode(practiceMode);
+ writePracticeMode(globalThis.localStorage,practiceMode);
+ renderPracticeOptions();
+});
+pickerSkipIntro?.addEventListener('input',()=>{
+ const seconds=normalizeSkipIntroSeconds(pickerSkipIntro.value===''?0:pickerSkipIntro.value);
+ skipIntroMs=seconds*1000;
+ writeSkipIntroMs(globalThis.localStorage,skipIntroMs);
+});
+pickerSkipIntro?.addEventListener('change',()=>{
+ const seconds=normalizeSkipIntroSeconds(pickerSkipIntro.value);
+ skipIntroMs=seconds*1000;
+ pickerSkipIntro.value=String(seconds);
+ writeSkipIntroMs(globalThis.localStorage,skipIntroMs);
+ pickerSkipIntro.setAttribute('aria-label',`SKIP INTRO ${seconds}秒（曲の先頭からスキップする秒数）`);
+});
+pickerSkipIntro?.addEventListener('keydown',e=>{
+ if(e.code==='Escape'||e.code==='Enter'){e.preventDefault();e.stopPropagation();pickerSkipIntro.blur();}
+});
+renderPracticeOptions();
 function resolvedEditorScore(entry){
  return Number.isSafeInteger(entry.originalId)?preparedCatalogue.charts.get(entry.originalId):entry;
 }
