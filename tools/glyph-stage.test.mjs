@@ -46,6 +46,10 @@ test('bounds local glyph decompression and PNG dimensions before browser decode'
  assert.deepEqual(pngGlyphDimensions(glyphPng('left',64,64)),{w:64,h:64});
  assert.equal(pngGlyphDimensions(glyphPng('left',65,1)),null);
  assert.equal(pngGlyphDimensions(glyphPng('left',1,65)),null);
+ assert.deepEqual(pngGlyphDimensions(glyphPng('left',344,44)),{w:344,h:44});
+ assert.equal(pngGlyphDimensions(glyphPng('left',513,44)),null);
+ assert.equal(pngGlyphDimensions(glyphPng('left',512,128)),null);
+ assert.equal(pngGlyphDimensions(glyphPng('left',344,8)),null);
  const tooLarge=Buffer.alloc(32769);glyphPng('left').copy(tooLarge);
  assert.equal(pngGlyphDimensions(tooLarge),null);
  const zipped=new File([scratchZip([{name:glyphA,bytes:tooLarge,method:8}])],'bad.sb3');
@@ -87,6 +91,9 @@ test('Studio preload validates unique bounded public font bytes and advances the
  const loaded=await prepareStudioGlyphs(planned,{job,done:2,total:5,fetcher,validate:()=>{}});
  assert.equal(requests.length,2);assert.equal(loaded.size,2);assert.ok(loaded.get(glyphA) instanceof ArrayBuffer);
  assert.deepEqual(progress,[[3,5],[4,5]]);
+ const wordmark=await prepareStudioGlyphs([glyphA],{fetcher:()=>new Response(glyphPng('left',344,44)),
+  validate:(_bytes,dimensions)=>assert.deepEqual(dimensions,{w:344,h:44})});
+ assert.equal(wordmark.size,1);
  await assert.rejects(prepareStudioGlyphs([huge],{fetcher:()=>new Response(glyphPng('left',65,7)),validate:()=>assert.fail()}),{name:'StudioGlyphError'});
  await assert.rejects(prepareStudioGlyphs([huge],{fetcher:()=>new Response(glyphPng()),validate:()=>{throw Error('broken');}}),{name:'StudioGlyphError'});
  const many=Array.from({length:257},(_,i)=>[String.fromCodePoint(0x7000+i),i.toString(16).padStart(32,'0')+'.png']);

@@ -42,7 +42,11 @@ export function pngGlyphDimensions(bytes){
  const v=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);
  if(v.getUint32(0)!==0x89504e47||v.getUint32(4)!==0x0d0a1a0a||v.getUint32(8)!==13||v.getUint32(12)!==0x49484452)return null;
  const w=v.getUint32(16),h=v.getUint32(20);
- return w>0&&w<=64&&h>0&&h<=64?{w,h}:null;
+ if(w>0&&w<=64&&h>0&&h<=64)return {w,h};
+ // Scratch's single-character costumes can be wordmarks (e.g. 344×44).
+ // Keep the common glyph bound and admit only bounded horizontal bitmaps
+ // beyond it, before allocating an Image or a drawing buffer.
+ return w>64&&w<=512&&h>=8&&h<=128&&w*h<=32768&&w<=16*h?{w,h}:null;
 }
 async function getLocalGlyph(scope,id){
  // One browser-storage read, one Blob-local directory index, and only the requested PNG bytes.
@@ -78,11 +82,15 @@ function importedGlyph(char){
    image.onload=()=>{
     URL.revokeObjectURL(url);
     if(active!==scope||image.naturalWidth!==w||image.naturalHeight!==h)return;
-    const unit=Math.max(1,w/7,h/7),bitmap=document.createElement('canvas');
+    const wide=w>64;
+    const unit=Math.max(1,w/(wide?96:7),h/7),bitmap=document.createElement('canvas');
     bitmap.width=Math.max(1,Math.round(w/unit));bitmap.height=Math.max(1,Math.round(h/unit));
     const c=bitmap.getContext('2d');c.imageSmoothingEnabled=false;c.drawImage(image,0,0,bitmap.width,bitmap.height);
-    scope.requested.set(char,{image:bitmap,key:scope.generation+':'+char,data:[0,0,bitmap.width,bitmap.height,
-     Math.max(-7,Math.min(14,(Number.isFinite(cx)?cx:w/2)/unit)),Math.max(-7,Math.min(14,(Number.isFinite(cy)?cy:h/2)/unit))]});
+    const pivotX=(Number.isFinite(cx)?cx:w/2)/unit;
+    const pivotY=(Number.isFinite(cy)?cy:h/2)/unit;
+    scope.requested.set(char,{image:bitmap,key:scope.generation+':'+char,advance:wide?bitmap.width:8,
+     data:[0,0,bitmap.width,bitmap.height,Math.max(-7,Math.min(wide?bitmap.width+7:14,pivotX)),
+      Math.max(-7,Math.min(14,pivotY))]});
     repaint();
    };
    image.onerror=()=>URL.revokeObjectURL(url);image.src=url;
@@ -114,19 +122,24 @@ export function drawStageText(ctx,value,x,y,size,max,align='left',color='#fff'){
   return;
  }
  ctx.save();
- const letters=Array.from(text),advance=size,span=letters.length*advance;
+ const scale=size/8;
+ const letters=Array.from(text,char=>{
+  const source=glyphSource(char);
+  const imported=source==='imported'?importedGlyph(char):null;
+  return {char,source,imported,advance:imported?Math.max(size,imported.advance*scale):size};
+ });
+ const span=letters.reduce((width,letter)=>width+letter.advance,0);
  const fit=Math.min(1,max/span);
  ctx.translate(x,y);ctx.scale(fit,uniform?fit:1);ctx.imageSmoothingEnabled=false;
  let p=align==='center'?-span/2:align==='right'?-span:0;
  ctx.fillStyle=color;ctx.textAlign='center';ctx.textBaseline='middle';
  ctx.font=`${size}px MenuJapanese, "Noto Sans JP", "Noto Sans", monospace`;
- for(const char of letters){
+ for(const {char,source,imported:importedData,advance} of letters){
   if(char!==' '&&char!=='　'){
-   const source=glyphSource(char), importedData=source==='imported'?importedGlyph(char):null;
    const entry=source==='original'?originalGlyphs[char]:importedData?.data;
    const image=source==='original'?atlas:importedData?.image;
    if(entry&&image){
-    const [sx,sy,w,h,pivotX,pivotY]=entry,scale=size/8;
+    const [sx,sy,w,h,pivotX,pivotY]=entry;
     ctx.drawImage(tint(image,color,source==='original'?'atlas':importedData.key),sx,sy,w,h,
      p+advance/2-pivotX*scale,-pivotY*scale,w*scale,h*scale);
    }else if(uniform)ctx.fillText(char,p+advance/2,0);
