@@ -23,7 +23,7 @@ const originalDock={back:[10,10,40,40],save:[50,10,40,40],move:[90,10,40,40],rec
  grid:[240,0,200,360],outside:[0,0,480,360],discard:[160,145,70,70],confirm:[250,145,70,70]};
 // NODENOTE keeps the same authored dock but has its own distance multiplier
 // and a second axis grid (X grid in lane units) under the Y beat grid.
-const nodenoteDock={...originalDock,zoom:[40,222,120,24],snap:[40,246,120,24],xGrid:[40,270,120,24],
+const nodenoteDock={...originalDock,zoom:[40,233,120,24],snap:[40,257,120,24],xGrid:[40,281,120,24],
  editStyle:[165,228,68,40],link:[58,315,40,40],meta:[98,315,32,40],inspect:[132,315,32,40],events:[166,315,32,40],
  playHere:[200,315,32,40],more:[98,315,32,40]};
 // Re:013 keeps the original Re:LASER classic dock with the history row beside
