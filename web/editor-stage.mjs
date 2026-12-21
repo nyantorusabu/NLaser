@@ -10,18 +10,22 @@ const grid=EDIT_GRID;
 // stores its square (bs,), and shows distance / 90 (bs#). div (ap@) is integer 1..16.
 const MIN_ZOOM=10,MAX_ZOOM=1000;
 const boundedDistance=value=>Number.isFinite(value)?Math.max(MIN_ZOOM,Math.min(MAX_ZOOM,value)):grid.distance;
-const authored=Object.freeze({background:'#fff',panel:'#eee',accent:'#6666ff',soft:'#aaa',subgrid:'#ddd',head:'#8888dd',chosen:'#2222aa',ghost:'#6666ff25',graph:false});
-const node=Object.freeze({background:'#f7f8fa',panel:'#e6e9ee',accent:'#155677',soft:'#5d6977',subgrid:'#d1d7de',head:'#1e6d76',chosen:'#5e2ba5',ghost:'#15567725',graph:true});
+const authored=Object.freeze({background:'#fff',panel:'#eee',accent:'#6666ff',soft:'#aaa',subgrid:'#ddd',head:'#8888dd',chosen:'#2222aa',ghost:'#6666ff25',graph:false,ink:'#232064',line:'#c8c8d8'});
+// NODENOTE 1.0.2 editor palette: #262626 edit area, #f7f9fa window chrome,
+// #333/#555 grid, #ff4d55 highlight, #88ddff accent and white outlines.
+const node=Object.freeze({background:'#262626',panel:'#f7f9fa',accent:'#88ddff',soft:'#a3a3a1',subgrid:'#333333',head:'#ffdd88',chosen:'#ff4d55',ghost:'#88ddff33',graph:true,ink:'#262626',line:'#555555'});
 export const stylePalette=style=>style==='nodenote'?node:authored;
 const originalDock={back:[10,10,40,40],save:[50,10,40,40],move:[90,10,40,40],recording:[132,10,34,40],mods:[168,10,30,40],
  undo:[10,145,40,40],redo:[50,145,40,40],selectNotes:[10,190,44,40],copyNotes:[54,190,48,40],pasteNotes:[102,190,48,40],
  zoom:[40,230,120,28],snap:[40,258,120,28],editStyle:[165,234,68,40],
- note:[10,315,40,40],earlier:[445,284,34,34],later:[445,322,34,34],
+ note:[10,315,40,40],meta:[54,315,40,40],inspect:[96,315,40,40],events:[138,315,40,40],playHere:[180,315,40,40],more:[54,315,40,40],
+ playStart:[445,246,34,34],earlier:[445,284,34,34],later:[445,322,34,34],
  grid:[240,0,200,360],outside:[0,0,480,360],discard:[160,145,70,70],confirm:[250,145,70,70]};
 // NODENOTE keeps the same authored dock but has its own distance multiplier
 // and a second axis grid (X grid in lane units) under the Y beat grid.
 const nodenoteDock={...originalDock,zoom:[40,222,120,24],snap:[40,246,120,24],xGrid:[40,270,120,24],
- editStyle:[165,228,68,40],link:[58,315,40,40]};
+ editStyle:[165,228,68,40],link:[58,315,40,40],meta:[98,315,32,40],inspect:[132,315,32,40],events:[166,315,32,40],
+ playHere:[200,315,32,40],more:[98,315,32,40]};
 // Re:013 keeps the original Re:LASER classic dock with the history row beside
 // undo/redo, timing sliders below it and style/audio options along the bottom.
 const classicDock={...originalDock,recording:[10,275,40,40],mods:[54,275,40,40],editStyle:[98,275,130,40],
@@ -55,7 +59,7 @@ export function editorViewport(w,h,screenMode,editStyle='ne013',distance=grid.di
    grid:field,
    title:[14,79,212],difficulty:[14,102,212],status:graph?[10,303,214]:[10,300,214],recordingLabel:[14,126,212],
    tools:[0,10,classic?174:240,40],history:classic?[0,145,230,40]:[0,145,94,40],clipboard:classic?null:[0,190,158,40],
-   timingPanel:classic?[24,193,176,74]:null,noteBox:[0,315,143,40],dialog:[115,105,250,150],
+   timingPanel:classic?[24,193,176,74]:null,noteBox:[0,315,232,40],dialog:[115,105,250,150],
    exportBox:classic?[132,10,40,40]:[200,10,40,40],
   };
  }
@@ -63,36 +67,74 @@ export function editorViewport(w,h,screenMode,editStyle='ne013',distance=grid.di
  // the expanded lanes instead of stretching the original 480×360 composition.
  const sx=Math.max(1,Math.min(1.6,stage.sx)),width=w/sx,height=h/sx;
  const portrait=w<h||h<245||(h<300&&width<638),pad=8,touch=44,rail=52;
- const left=portrait?34:Math.max(152,Math.min(width*.32,220));
- const columns=Math.max(1,Math.min(8,Math.floor((width-pad*2)/touch)));
- const primaryCount=graph?9:8,primaryRows=Math.ceil(primaryCount/columns),secondaryRows=Math.ceil(5/columns);
+ const primaryCount=graph?14:13;
+ const usableColumns=Math.max(1,Math.floor((width-pad*2)/touch));
+ if(!portrait){
+  // Landscape: one or two full-width tool rows above the grid, then sliders
+  // and history rows inside the left panel so nothing overlaps the lanes.
+  const columns=Math.max(1,Math.min(16,usableColumns)),primaryRows=Math.ceil(primaryCount/columns);
+  const left=Math.max(152,Math.min(width*.3,220)),pitch=Math.max(1,(width-left-rail)/4);
+  const top=pad+primaryRows*touch+pad;
+  const toolbarSlot=n=>[pad+n%columns*touch,pad+Math.floor(n/columns)*touch,touch,touch];
+  const panelTop=top+pad;
+  const sliderCount=graph?3:2;
+  const sliderWidth=Math.max(60,Math.floor((left-pad*2-(sliderCount-1)*pad)/sliderCount));
+  const sliderRect=i=>[pad+i*(sliderWidth+pad),panelTop,sliderWidth,touch];
+  const controlsY=panelTop+touch+pad;
+  const styleWidth=Math.min(120,Math.max(80,left-pad*2-52));
+  const historyY=controlsY+touch+pad;
+  const clipboardY=historyY+touch+4;
+  const infoY=clipboardY+touch+pad;
+  const dock={
+   back:toolbarSlot(0),save:toolbarSlot(1),move:toolbarSlot(2),note:toolbarSlot(3),
+   recording:toolbarSlot(4),mods:toolbarSlot(5),
+   editStyle:toolbarSlot(7),meta:toolbarSlot(8),inspect:toolbarSlot(9),events:toolbarSlot(10),
+   playHere:toolbarSlot(11),playStart:toolbarSlot(12),more:toolbarSlot(8),
+   ...(graph?{xGrid:sliderRect(2),link:toolbarSlot(13)}:{}),
+   zoom:sliderRect(0),snap:sliderRect(1),
+   undo:[pad,historyY,touch,touch],redo:[pad+touch+4,historyY,touch,touch],
+   selectNotes:[pad,clipboardY,touch,touch],copyNotes:[pad+touch+4,clipboardY,touch,touch],pasteNotes:[pad+2*(touch+4),clipboardY,touch,touch],
+   earlier:[width-touch-pad,height-touch*2-pad,touch,touch],
+   later:[width-touch-pad,height-touch-pad,touch,touch],
+   grid:[left,top,pitch*4,Math.max(1,height-top)],
+   outside:[0,0,width,height],
+  };
+  const dialogW=Math.min(250,width-pad*2),dialogX=(width-dialogW)/2,dialogY=(height-150)/2;
+  Object.assign(dock,{discard:[width/2-80,dialogY+40,70,70],confirm:[width/2+10,dialogY+40,70,70]});
+  return {
+   width,height,px:0,py:0,native:true,sx,sy:sx,dock,
+   grid:{...grid,x:left,y:height-30,pitch,top,height:height-top,
+    distance:graph?Math.min(pitch*4*180/350,Math.max(48,(height-top)/3.5))*zoom/grid.distance:zoom},
+   title:[pad,infoY,left-pad*2],difficulty:[pad,infoY+18,left-pad*2],
+   recordingLabel:[pad,infoY+36,left-pad*2],
+   status:[pad,Math.min(height-pad-12,infoY+54),left-pad*2],
+   tools:[0,0,width,top],
+   history:[0,historyY-4,left-8,touch+8],clipboard:[0,clipboardY-4,left-8,touch+8],timingPanel:null,
+   noteBox:null,
+   dialog:[dialogX,dialogY,dialogW,150],
+   exportBox:[pad+styleWidth+4,controlsY,Math.min(44,Math.max(0,left-pad*2-styleWidth-4)),touch],
+  };
+ }
+ const left=34;
+ const columns=Math.max(1,Math.min(8,usableColumns));
+ const primaryRows=Math.ceil(primaryCount/columns),secondaryRows=Math.ceil(5/columns);
  const toolbarExtra=(primaryRows+secondaryRows-1)*touch+4;
  const toolbarSlot=n=>[pad+n%columns*touch,pad+Math.floor(n/columns)*touch,touch,touch];
- const activitySlot=(n,y)=>[pad+(n%3)*touch,y+Math.floor(n/3)*touch,touch,touch];
- const secondarySlot=n=>portrait?
-  [pad+n%columns*touch,pad+primaryRows*touch+4+Math.floor(n/columns)*touch,touch,touch]:
-  activitySlot(n,pad+touch+4);
- const top=portrait?174+toolbarExtra:52,bottom=height;
- const wideTools=left>=204;
- const infoY=wideTools?(height<270?[150,162,174]:[160,184,206]):[198,218,238];
+ const secondarySlot=n=>[pad+n%columns*touch,pad+primaryRows*touch+4+Math.floor(n/columns)*touch,touch,touch];
+ const top=174+toolbarExtra,bottom=height;
  const pitch=Math.max(1,(width-left-rail)/4);
  const sliderCount=graph?3:2;
  const portraitSliderWidth=(width-pad*(sliderCount+1))/sliderCount;
- const landscapeSliderWidth=(pitch*4-pad*(sliderCount+1))/sliderCount;
- const sliderRect=i=>portrait?[pad+i*(portraitSliderWidth+pad),130+toolbarExtra,portraitSliderWidth,touch]:
-  [left+pad+i*(landscapeSliderWidth+pad),4,landscapeSliderWidth,touch];
+ const sliderRect=i=>[pad+i*(portraitSliderWidth+pad),130+toolbarExtra,portraitSliderWidth,touch];
  const dock={
-  back:portrait?toolbarSlot(0):[pad,pad,touch,touch],
-  save:portrait?toolbarSlot(1):[pad+touch,pad,touch,touch],
-  move:portrait?toolbarSlot(2):[pad+touch*2,pad,touch,touch],
-  note:portrait?toolbarSlot(3):[pad,height-touch-pad,touch,touch],
-  recording:portrait?toolbarSlot(4):[pad+touch,height-touch-pad,touch,touch],
-  mods:portrait?toolbarSlot(5):[pad+touch*2,height-touch-pad,touch,touch],
+  back:toolbarSlot(0),save:toolbarSlot(1),move:toolbarSlot(2),note:toolbarSlot(3),
+  recording:toolbarSlot(4),mods:toolbarSlot(5),
   undo:secondarySlot(0),redo:secondarySlot(1),
-  selectNotes:secondarySlot(portrait?2:3),copyNotes:secondarySlot(portrait?3:4),pasteNotes:secondarySlot(portrait?4:5),
+  selectNotes:secondarySlot(2),copyNotes:secondarySlot(3),pasteNotes:secondarySlot(4),
   zoom:sliderRect(0),snap:sliderRect(1),
-  ...(graph?{xGrid:sliderRect(2),link:portrait?toolbarSlot(8):activitySlot(2,pad+touch+4)}:{}),
-  editStyle:portrait?toolbarSlot(7):wideTools?[140,pad+touch+4,56,touch]:[80,148,64,touch],
+  meta:toolbarSlot(8),inspect:toolbarSlot(9),events:toolbarSlot(10),playHere:toolbarSlot(11),playStart:toolbarSlot(12),more:toolbarSlot(8),
+  ...(graph?{xGrid:sliderRect(2),link:toolbarSlot(13)}:{}),
+  editStyle:toolbarSlot(7),
   earlier:[width-touch-pad,height-touch*2-pad,touch,touch],
   later:[width-touch-pad,height-touch-pad,touch,touch],
   grid:[left,top,pitch*4,Math.max(1,bottom-top)],
@@ -105,15 +147,14 @@ export function editorViewport(w,h,screenMode,editStyle='ne013',distance=grid.di
   width,height,px:0,py:0,native:true,
   sx,sy:sx,dock,grid:{...grid,x:left,y:bottom-30,pitch,top,height:bottom-top,
    distance:graph?Math.min(pitch*4*180/350,Math.max(48,(bottom-top)/3.5))*zoom/grid.distance:zoom},
-  title:portrait?[pad,74+toolbarExtra,width-pad*2]:[pad,infoY[0],left-pad*2],
-  difficulty:portrait?[pad,96+toolbarExtra,width-pad*2]:[pad,infoY[1],left-pad*2],
-  recordingLabel:portrait?[pad,113+toolbarExtra,width-pad*2]:[pad,infoY[2],left-pad*2],
-  status:portrait?[pad,126+toolbarExtra,width-pad*2]:[pad,height-touch-pad-20,left-pad*2],
-  tools:portrait?[0,0,width,toolbarBottom]:[0,pad,left-8,touch],
-  history:portrait?null:[0,pad+touch+4,left-8,2*touch+4],clipboard:null,timingPanel:null,
-  noteBox:portrait?null:[0,height-touch-pad,Math.min(145,left-8),touch],
+  title:[pad,74+toolbarExtra,width-pad*2],
+  difficulty:[pad,96+toolbarExtra,width-pad*2],
+  recordingLabel:[pad,113+toolbarExtra,width-pad*2],
+  status:[pad,126+toolbarExtra,width-pad*2],
+  tools:[0,0,width,toolbarBottom],
+  history:null,clipboard:null,timingPanel:null,noteBox:null,
   dialog:[dialogX,dialogY,dialogW,150],
-  exportBox:portrait?toolbarSlot(6):wideTools?[140,pad,touch,touch]:[pad,148,72,touch],
+  exportBox:toolbarSlot(6),
  };
 }
 export function editorViewportCell(layout,x,y,base=0,divide=grid.divide){
@@ -158,7 +199,7 @@ export function mountChartEditor(root){
  zoom.min=String(Math.sqrt(MIN_ZOOM));zoom.max=String(Math.sqrt(MAX_ZOOM));
  xGrid.min='1';xGrid.max='16';xGrid.step='1';
  let selectedRecording=null,activeRecordingName='',recordingJob=null;
- let localClipboard=null,selectionDrag=null,selectionRect=null,touchMove=null,linkStart=null;
+ let localClipboard=null,selectionDrag=null,selectionRect=null,touchMove=null,linkStart=null,pan=null,panFrame=0;
  const dirty=()=>Boolean(working?.dirty||selectedRecording);
  const setStatus=text=>{if(live.textContent!==text)live.textContent=text;};
  const modPanel=mountEditorMods(root.querySelector('.editor-mods'),{
@@ -171,6 +212,261 @@ export function mountChartEditor(root){
    return settings.export(format,working.value(),{...options,recording:selectedRecording});
   },
   report(text){setStatus(text);paint();}
+ });
+ const sheetRoot=root.querySelector('[data-editor-sheet]'),sheetTitle=root.querySelector('#editor-sheet-title');
+ const sheetBody=root.querySelector('.editor-sheet-body'),sheetStatus=root.querySelector('.editor-sheet-status'),sheetCloseBtn=root.querySelector('[data-sheet-close]');
+ let sheet=null,preview=null,previewing=false,eventType='tempo';
+ const elt=(tag,attrs={},...children)=>{
+  const element=document.createElement(tag);
+  for(const [key,value] of Object.entries(attrs)){
+   if(key==='class')element.className=value;
+   else if(key==='text')element.textContent=value;
+   else if(key==='onclick')element.onclick=value;
+   else element.setAttribute(key,value);
+  }
+  for(const child of children)if(child!=null)element.append(child);
+  return element;
+ };
+ const inputEl=(type,value,attrs={})=>{
+  const input=document.createElement('input');input.type=type;input.value=value==null?'':String(value);
+  for(const [key,val] of Object.entries(attrs))input.setAttribute(key,String(val));
+  return input;
+ };
+ const sheetField=(label,input)=>elt('label',{},label,input);
+ const EVENT_LABELS={tempo:'BPM',speed:'Speed',camera:'Camera',colors:'Color',guides:'Guide'};
+ function syncSheetVars(){
+  root.style.setProperty('--ed-bg',palette.graph?'#f7f9fa':palette.background);
+  root.style.setProperty('--ed-panel',palette.graph?'#e6efff':palette.panel);
+  root.style.setProperty('--ed-accent',palette.graph?'#262626':palette.accent);
+  root.style.setProperty('--ed-ink',palette.graph?'#262626':'#232064');
+  root.style.setProperty('--ed-line',palette.graph?'#bfbfbd':palette.subgrid);
+ }
+ function sheetEdit(action){
+  if(!working)return undefined;
+  try{const result=action();if(result)changed=true;return result;}
+  catch(error){sheetStatus.textContent=error.message||'編集できませんでした。';return undefined;}
+  finally{paint();}
+ }
+ function closeSheet(){
+  if(sheetRoot.hidden)return;
+  sheetRoot.hidden=true;sheet=null;sheetStatus.textContent='';paint();
+ }
+ function openSheet(kind){
+  if(!working||confirming||saving||modPanel.visible||exportDetails.open)return;
+  sheet={kind};sheetStatus.textContent='';syncSheetVars();
+  sheetRoot.hidden=false;
+  renderSheet();
+  sheetTitle.focus({preventScroll:true});
+  paint();
+ }
+ function renderSheet(){
+  if(!sheet||!working)return;
+  if(sheet.kind==='meta')renderMetaSheet();
+  else if(sheet.kind==='inspect')renderInspectSheet();
+  else if(sheet.kind==='events')renderEventsSheet();
+  else if(sheet.kind==='save')renderSaveSheet();
+ }
+ function requestNewDraft(kind){
+  if(!working)return;
+  if(working.dirty||selectedRecording){sheetStatus.textContent='先に保存するか破棄してから、新しい下書きを開いてください。';return;}
+  if(typeof settings?.newDraft!=='function'){sheetStatus.textContent='この画面では新しい下書きを開けません。';return;}
+  try{settings.newDraft(kind,working.value());closeSheet();}
+  catch(error){sheetStatus.textContent=error.message||'新しい下書きを開けませんでした。';}
+ }
+ function renderSaveSheet(){
+  sheetTitle.textContent='保存';
+  const title=working.meta().title||'Map';
+  sheetBody.replaceChildren(
+   elt('p',{class:'sheet-note',text:'現在の編集中の内容を保存します。'}),
+   elt('div',{class:'sheet-row'},
+    elt('button',{type:'button',class:'primary',text:'上書き保存',onclick:()=>{closeSheet();void save(false);}}),
+    elt('button',{type:'button',text:'コピーを保存',onclick:()=>{closeSheet();void save(true);}}),
+    elt('button',{type:'button',text:'キャンセル',onclick:closeSheet})),
+   elt('p',{class:'sheet-note',text:`上書き保存: この編集コピーを更新します（元の譜面は変わりません）。`}),
+   elt('p',{class:'sheet-note',text:`コピーを保存: 「${title} - cpy」として別の独立したMapに保存します（同名があれば連番）。`}));
+ }
+ function renderMetaSheet(){
+  sheetTitle.textContent='Map情報';
+  const meta=working.meta();
+  const title=inputEl('text',meta.title,{id:'sheet-title-input',maxlength:'240'});
+  const difficulty=inputEl('text',meta.difficulty,{id:'sheet-difficulty-input',maxlength:'240'});
+  const level=inputEl('text',meta.level??'',{id:'sheet-level-input',maxlength:'64'});
+  const bpm=inputEl('number',meta.bpm,{id:'sheet-bpm-input',step:'any',min:'0.001',max:'1000'});
+  const offset=inputEl('number',meta.offset??0,{id:'sheet-offset-input',step:'1'});
+  const apply=elt('button',{type:'button',class:'primary',text:'適用',onclick:()=>{
+   sheetStatus.textContent='';
+   const ok=sheetEdit(()=>working.updateMeta({title:title.value,difficulty:difficulty.value,level:level.value,bpm:bpm.value,offset:offset.value}));
+   if(ok!==undefined&&ok!==false)sheetStatus.textContent='更新しました。';
+   renderSheet();
+  }});
+  const draftRow=elt('div',{class:'sheet-row'},
+   elt('button',{type:'button',text:'+ 難易度を追加',onclick:()=>requestNewDraft('level')}),
+   elt('button',{type:'button',text:'+ 曲を追加',onclick:()=>requestNewDraft('song')}),
+   elt('button',{type:'button',text:'このMapを複製',onclick:()=>requestNewDraft('copy')}));
+  const all=elt('button',{type:'button',class:'danger',text:'全ノーツを削除',onclick:()=>{
+   if(!working.notes.length){sheetStatus.textContent='ノーツがありません。';return;}
+   sheetStatus.textContent='';sheetEdit(()=>working.removeAllNotes());sheetStatus.textContent='すべてのノーツを削除しました。';renderSheet();
+  }});
+  sheetBody.replaceChildren(
+   sheetField('Map名',title),sheetField('難易度名',difficulty),sheetField('レベル',level),
+   sheetField('BPM',bpm),sheetField('初期 offset (ms)',offset),
+   elt('div',{class:'sheet-row'},apply,elt('button',{type:'button',text:'閉じる',onclick:closeSheet})),
+   elt('p',{class:'sheet-note',text:'曲・難易度の追加と複製（未保存の変更がないとき）'}),draftRow,
+   elt('p',{class:'sheet-note',text:'ノーツ'}),elt('div',{class:'sheet-row'},all));
+ }
+ function inspectTarget(){
+  if(!working)return null;
+  if(working.selected.size)return [...working.selected][0];
+  const cell=current??{beat:base,lane:1};
+  return working.at(cell.beat,cell.lane)??null;
+ }
+ const noteText=note=>`#${note.id} (拍 ${note.beat} / レーン ${note.lane})`;
+ function renderInspectSheet(){
+  sheetTitle.textContent='ノーツ属性・リンク';
+  const note=inspectTarget();
+  if(!note){
+   sheetBody.replaceChildren(elt('p',{class:'sheet-note',text:'選択ツールでノーツを選ぶか、ノーツをタップしてから開いてください。'}),
+    elt('div',{class:'sheet-row'},elt('button',{type:'button',text:'閉じる',onclick:closeSheet})));
+   return;
+  }
+  const beat=inputEl('number',note.beat,{id:'sheet-note-beat',step:'any'});
+  const lane=inputEl('number',note.lane,{id:'sheet-note-lane',step:'any',min:'1',max:'4'});
+  const width=inputEl('number',note.width??1,{id:'sheet-note-width',step:'any',min:'0.01'});
+  const height=inputEl('number',note.height??0,{id:'sheet-note-height',step:'any'});
+  const outgoing=working.connections.filter(([a])=>a===note),incoming=working.connections.filter(([,b])=>b===note);
+  const head=elt('p',{class:'sheet-note',text:`${noteText(note)} ・ ID ${note.id}`});
+  const flags=elt('p',{class:'sheet-note',text:`フラグ: ${outgoing.length?'リンク元':'リンクなし'}${incoming.length?' / リンク先':''}${working.protectedNote(note)?' / リンク接続あり':''}`});
+  const apply=elt('button',{type:'button',class:'primary',text:'適用',onclick:()=>{
+   sheetStatus.textContent='';
+   const ok=sheetEdit(()=>working.updateNote(note,{beat:beat.value,lane:lane.value,width:width.value,height:height.value}));
+   if(ok!==undefined&&ok!==false)sheetStatus.textContent='更新しました。';
+   renderSheet();
+  }});
+  const children=[head,flags,
+   elt('div',{class:'sheet-row'},sheetField('拍',beat),sheetField('レーン',lane)),
+   elt('div',{class:'sheet-row'},sheetField('幅',width),sheetField('高さ',height)),
+   elt('div',{class:'sheet-row'},apply,elt('button',{type:'button',text:'削除',class:'danger',onclick:()=>{sheetEdit(()=>working.toggleNote(note));closeSheet();}}))];
+  if(styleSelect.value==='nodenote'){
+   const presets=elt('div',{class:'sheet-row'});
+   for(const value of [0.5,1,1.5,2,3])presets.append(elt('button',{type:'button',text:'幅 '+value,onclick:()=>{
+    sheetStatus.textContent='';const ok=sheetEdit(()=>working.updateNote(note,{width:value}));
+    if(ok!==undefined&&ok!==false)sheetStatus.textContent='更新しました。';renderSheet();
+   }}));
+   if(incoming.length||outgoing.length)presets.append(elt('button',{type:'button',text:'リンクをすべて解除',onclick:()=>{
+    sheetStatus.textContent='';sheetEdit(()=>working.setLinks(note,[]));renderSheet();
+   }}));
+   children.push(elt('p',{class:'sheet-note',text:'NODENOTE 幅スナップ'}),presets);
+  }
+  if(working.selected.size>1){
+   children.push(elt('div',{class:'sheet-row'},elt('button',{type:'button',text:`選択中の ${working.selected.size} 件に幅・高さを適用`,onclick:()=>{
+    sheetStatus.textContent='';const ok=sheetEdit(()=>working.updateSelected({width:width.value,height:height.value}));
+    if(ok!==undefined&&ok!==false)sheetStatus.textContent='選択中のノーツに適用しました。';renderSheet();
+   }})));
+  }
+  const links=elt('div',{class:'editor-sheet-list'});
+  for(const [a,b] of outgoing)links.append(elt('div',{class:'sheet-row'},
+   elt('span',{class:'sheet-note',text:`リンク元 → ${noteText(b)}`}),
+   elt('button',{type:'button',text:'解除',onclick:()=>{sheetStatus.textContent='';sheetEdit(()=>working.unlinkNotes(a,b));renderSheet();}})));
+  for(const [a,b] of incoming)links.append(elt('div',{class:'sheet-row'},
+   elt('span',{class:'sheet-note',text:`リンク先 ← ${noteText(a)}`}),
+   elt('button',{type:'button',text:'解除',onclick:()=>{sheetStatus.textContent='';sheetEdit(()=>working.unlinkNotes(a,b));renderSheet();}})));
+  const candidates=working.notes.filter(other=>other!==note&&!working.connections.some(([a,b])=>(a===note&&b===other)||(a===other&&b===note)));
+  if(candidates.length){
+   const select=document.createElement('select');select.setAttribute('aria-label','リンク先のノーツ');
+   for(const other of candidates)select.append(elt('option',{value:String(other.id),text:noteText(other)}));
+   links.append(elt('div',{class:'sheet-row'},select,elt('button',{type:'button',text:'リンクを追加',onclick:()=>{
+    const target=working.notes.find(other=>other.id===Number(select.value));
+    sheetStatus.textContent='';const ok=sheetEdit(()=>working.linkNotes(note,target));
+    if(ok!==undefined&&ok!==false)sheetStatus.textContent='リンクを追加しました。';renderSheet();
+   }})));
+  }
+  children.push(elt('p',{class:'sheet-note',text:'リンク（分岐: 1つのリンク元に複数のリンク先）'}),links,
+   elt('div',{class:'sheet-row'},elt('button',{type:'button',text:'閉じる',onclick:closeSheet})));
+  sheetBody.replaceChildren(...children);
+ }
+ function renderEventsSheet(){
+  sheetTitle.textContent='イベント編集';
+  const data=working.events();
+  const tabs=elt('div',{class:'sheet-tabs'});
+  for(const type of ['tempo','speed','camera','colors','guides'])tabs.append(elt('button',{type:'button',
+   text:`${EVENT_LABELS[type]} (${data[type].length})`,'aria-pressed':String(eventType===type),
+   onclick:()=>{eventType=type;sheetStatus.textContent='';renderEventsSheet();}}));
+  const list=elt('div',{class:'editor-sheet-list'});
+  data[eventType].forEach((row,index)=>{
+   const item=elt('div',{class:'editor-sheet-item'});
+   if(eventType==='tempo'||eventType==='speed'){
+    const beat=inputEl('number',row[0],{step:'any','aria-label':'拍'});
+    const value=inputEl('number',row[1],{step:'any','aria-label':eventType==='tempo'?'BPM':'速度'});
+    item.append(elt('div',{class:'sheet-row'},beat,value,
+     elt('button',{type:'button',text:'更新',onclick:()=>{sheetStatus.textContent='';const ok=sheetEdit(()=>working.updateEvent(eventType,index,[beat.value,value.value]));if(ok!==undefined&&ok!==false)sheetStatus.textContent='更新しました。';renderEventsSheet();}}),
+     elt('button',{type:'button',class:'danger',text:'削除',onclick:()=>{sheetStatus.textContent='';sheetEdit(()=>working.removeEvent(eventType,index));renderEventsSheet();}})));
+   }else{
+    const raw=inputEl('text',row.join('/'),{'aria-label':'イベント行'});
+    item.append(elt('div',{class:'sheet-row'},raw,
+     elt('button',{type:'button',text:'更新',onclick:()=>{sheetStatus.textContent='';const ok=sheetEdit(()=>working.updateEvent(eventType,index,raw.value.split('/')));if(ok!==undefined&&ok!==false)sheetStatus.textContent='更新しました。';renderEventsSheet();}}),
+     elt('button',{type:'button',class:'danger',text:'削除',onclick:()=>{sheetStatus.textContent='';sheetEdit(()=>working.removeEvent(eventType,index));renderEventsSheet();}})));
+   }
+   item.dataset.index=String(index);list.append(item);
+  });
+  const add=elt('div',{class:'editor-sheet-item'});
+  add.append(elt('p',{class:'sheet-note',text:'追加'}));
+  if(eventType==='tempo'||eventType==='speed'){
+   const beat=inputEl('number','',{step:'any',placeholder:'拍','aria-label':'追加する拍'});
+   const value=inputEl('number','',{step:'any',placeholder:eventType==='tempo'?'BPM':'値','aria-label':'追加する値'});
+   add.append(elt('div',{class:'sheet-row'},beat,value,
+    elt('button',{type:'button',class:'primary',text:'追加',onclick:()=>{
+     if(beat.value===''||value.value===''){sheetStatus.textContent='拍と値を入力してください。';return;}
+     sheetStatus.textContent='';const ok=sheetEdit(()=>working.addEvent(eventType,[beat.value,value.value]));
+     if(ok!==undefined&&ok!==false){sheetStatus.textContent='追加しました。';renderEventsSheet();}
+    }})));
+   add.append(elt('p',{class:'sheet-note',text:eventType==='speed'?'0 = 停止 / 負の値 = 逆走 / 99999・999999 = ジャンプ':'拍の位置からBPMが変わります。'}));
+  }else{
+   const raw=inputEl('text','',{placeholder:eventType==='camera'?'例: 1.5/1/abs':eventType==='colors'?'例: 2/3/null/255/0':'例: 2/2/7/1','aria-label':'追加するイベント行'});
+   add.append(elt('div',{class:'sheet-row'},raw,
+    elt('button',{type:'button',class:'primary',text:'追加',onclick:()=>{
+     if(!raw.value.trim()){sheetStatus.textContent='内容を入力してください。';return;}
+     sheetStatus.textContent='';const ok=sheetEdit(()=>working.addEvent(eventType,raw.value.split('/')));
+     if(ok!==undefined&&ok!==false){sheetStatus.textContent='追加しました。';renderEventsSheet();}
+    }})));
+   add.append(elt('p',{class:'sheet-note',text:eventType==='camera'?'拍/値/種類（例: 1.5/1/abs）':eventType==='colors'?'拍/R/G/B/A（例: 2/3/null/255/0）':'拍/レーン/高さ/リンク先（例: 2/2/7/1）'}));
+  }
+  sheetBody.replaceChildren(tabs,list,add,elt('div',{class:'sheet-row'},elt('button',{type:'button',text:'閉じる',onclick:closeSheet})));
+ }
+ function stopPreview(){
+  if(!preview)return;
+  const control=preview.control;preview=null;previewing=false;
+  try{control?.stop?.();}catch{}
+  setStatus('');paint();
+ }
+ async function startPreview(fromStart){
+  if(!working||!settings?.preview)return;
+  stopPreview();
+  const ticket={};preview=ticket;previewing=true;
+  const beat=fromStart?0:snapBeat(Math.min(limit(),Math.max(0,base)),divide);
+  setStatus(fromStart?'先頭から試聴を準備中…':'この位置から試聴を準備中…');paint();
+  try{
+   const control=await settings.preview({beat,chart:working.value(),recording:selectedRecording},{
+    onEnd(){if(preview===ticket){preview=null;previewing=false;setStatus('');paint();}},
+   });
+   if(preview!==ticket){try{control?.stop?.();}catch{}
+    return;}
+   ticket.control=control;
+   setStatus((fromStart?'先頭':'拍 '+beat)+' から試聴中 — 停止するには試聴ボタン');paint();
+  }catch(error){if(preview===ticket){preview=null;previewing=false;setStatus(error.message||'試聴できません。');paint();}}
+ }
+ function togglePreview(fromStart){
+  if(previewing){stopPreview();return;}
+  void startPreview(fromStart);
+ }
+ sheetCloseBtn.onclick=closeSheet;
+ sheetRoot.addEventListener('keydown',event=>{
+  if(event.key==='Escape'){event.preventDefault();event.stopPropagation();closeSheet();return;}
+  if(event.key!=='Tab')return;
+  const focusable=[...sheetRoot.querySelectorAll('button:not([disabled]),input,select,textarea')].filter(el=>!el.hidden);
+  if(!focusable.length)return;
+  const index=focusable.indexOf(document.activeElement);
+  const next=index+(event.shiftKey?-1:1);
+  if(next<0||next>=focusable.length){event.preventDefault();focusable.at(next<0?-1:0)?.focus();}
  });
  const position=(el,[x,y,w,h])=>{
   const {px,py,sx,sy}=geometry;
@@ -193,7 +489,7 @@ export function mountChartEditor(root){
  function ico(key,name,active=false){
   const rect=geometry.dock[key];if(!rect)return;
   const [x,y,w,h]=rect;
-  drawOriginalArt(ctx,name,x+w/2,y+h/2,400,{color:active||buttons[key].matches(':focus-visible')?blue:grey});
+  drawOriginalArt(ctx,name,x+w/2,y+h/2,400,{color:active||buttons[key].matches(':focus-visible')?(palette.graph?palette.ink:blue):(palette.graph?'#555':grey)});
  }
  function fillPanel(rect,r=4){
   if(!rect)return;
@@ -228,13 +524,18 @@ export function mountChartEditor(root){
  function paint(){
   if(!working||root.hidden||!ctx)return;
   layout();if(!geometry)return;
+  field.dataset.scrollBeat=String(Number(base.toFixed(4)));
   modal.hidden=!confirming;
   const hideExport=confirming||saving||Boolean(recordingJob)||modPanel.visible||!settings.export;
   if(hideExport&&!exportDetails.hidden)exportDetails.open=false;
   exportDetails.hidden=hideExport;
   const exportOpen=exportDetails.open;
   exportUi.paint(palette);
-  for(const id of ['back','save','move','note','earlier','later','grid','mods'])buttons[id].disabled=confirming||saving||modPanel.visible||exportOpen;
+  for(const id of ['back','save','move','note','earlier','later','grid','mods','meta','inspect','events','playHere','playStart'])buttons[id].disabled=confirming||saving||modPanel.visible||exportOpen;
+  buttons.more.hidden=true;
+  const styleNow=styleSelect.value;
+  for(const id of ['meta','inspect','events','playHere','playStart'])buttons[id].hidden=false;
+  buttons.playHere.setAttribute('aria-pressed',String(previewing));
   buttons.recording.disabled=confirming||saving||modPanel.visible||exportOpen||!settings.validateRecording;
   buttons.save.disabled||=Boolean(recordingJob);
   zoom.disabled=snap.disabled=xGrid.disabled=styleSelect.disabled=confirming||saving||modPanel.visible||exportOpen;
@@ -253,9 +554,10 @@ export function mountChartEditor(root){
   const yAt=beat=>fieldGrid.y-(beat-base)*spacing;
   const laneX=lane=>left+(lane-.5)*pitch;
   const xAt=note=>laneX(note.lane);
+  const panelInk=palette.graph?palette.ink:blue,panelSoft=palette.graph?'#555':grey;
+  const canvasInk=palette.graph?'#f7f9fa':blue,canvasSoft=palette.graph?palette.soft:grey;
   ctx.save();
   ctx.beginPath();ctx.rect(0,0,width,height);ctx.clip();
-  if(palette.graph)drawGraphPaper(width,height);
   fillPanel(tools);fillPanel(history);fillPanel(clipboard);fillPanel(timingPanel);fillPanel(noteBox);
   if(palette.graph){
    ctx.fillStyle=palette.subgrid;
@@ -263,15 +565,20 @@ export function mountChartEditor(root){
    for(const lane of graphLaneGrid(xDivision)){
     const x=laneX(lane);
     if(x<=left+1||x>=left+pitch*4-1)continue;
-    ctx.fillRect(x-.5,top,1,fieldGrid.height);
+    ctx.fillStyle=palette.line;ctx.fillRect(x-.5,top,1,fieldGrid.height);
    }
    const first=Math.floor((base+(fieldGrid.y-height)/spacing)*divide),last=Math.ceil((base+(fieldGrid.y-top)/spacing)*divide);
    for(let tick=first;tick<=last;tick++){
     const y=yAt(tick/divide),measure=tick%divide===0;
     if(y<top||y>=height)continue;
-    ctx.fillStyle=measure?palette.soft:palette.subgrid;ctx.globalAlpha=measure?.55:.75;
-    ctx.fillRect(left,y-(measure?.75:.5),pitch*4,measure?1.5:1);ctx.globalAlpha=1;
+    ctx.fillStyle=measure?palette.line:palette.subgrid;
+    ctx.fillRect(left,y-(measure?.75:.5),pitch*4,measure?1.5:1);
     if(measure)color(ctx,String(tick/divide),left-12,y,8,39,palette.soft,'right');
+   }
+   const zeroY=yAt(0);
+   if(zeroY>=top&&zeroY<=height){
+    ctx.fillStyle=palette.line;ctx.fillRect(left,zeroY-1,pitch*4,2);
+    color(ctx,'START',left+pitch*2,zeroY+9,9,pitch*3,palette.soft,'center');
    }
   }else{
    for(let i=0;i<=4;i++){ctx.fillStyle=grey;ctx.fillRect(left+i*pitch-1,top,2,fieldGrid.height);}
@@ -283,17 +590,33 @@ export function mountChartEditor(root){
     if(measure)color(ctx,String(tick/divide),left-12,y,8,39,grey,'right');
    }
   }
-  ctx.fillStyle=palette.graph?palette.ghost:'#0001';ctx.fillRect(left,fieldGrid.y,pitch*4,palette.graph?2:3);
+  const eventLanes=!palette.graph&&styleNow==='ne013';
+  if(eventLanes){
+   const data=working.events();
+   for(const [type,label,tint] of [['tempo','B','#6666ff'],['speed','S','#ff8c1a'],['camera','C','#12a594'],['colors','K','#d63384']]){
+    for(const row of data[type]){
+     const y=yAt(Number(row[0]));
+     if(!Number.isFinite(y)||y<top+8||y>height-8)continue;
+     ctx.save();ctx.strokeStyle=tint;ctx.globalAlpha=.5;ctx.lineWidth=1;ctx.setLineDash([4,4]);
+     ctx.beginPath();ctx.moveTo(left,y+.5);ctx.lineTo(left+pitch*4,y+.5);ctx.stroke();
+     ctx.setLineDash([]);ctx.globalAlpha=1;ctx.fillStyle=tint;roundRectPath(ctx,left+3,y-6,12,11,2);ctx.fill();
+     color(ctx,label,left+9,y,7,10,'#fff','center');ctx.restore();
+    }
+   }
+  }
+  ctx.fillStyle=palette.graph?palette.line:'#0001';ctx.fillRect(left,fieldGrid.y,pitch*4,palette.graph?2:3);
   const selected=working.selected;
-  const nodeRadius=Math.max(4.5,Math.min(7.5,pitch*.085));
+  const plateHalf=n=>Math.max(4,(n.width??1)*pitch/2-1);
+  const plateHeight=n=>Math.max(5,Math.min(Math.max(6,pitch*.3),6+Math.abs(n.height??0)*.35));
   const drawGhost=(beat,lane)=>{
    if(lane<1||lane>4||!Number.isFinite(beat))return;
    const x=laneX(lane),y=yAt(beat);
    if(y<top-10||y>height+10)return;
    ctx.save();
-   ctx.beginPath();ctx.arc(x,y,nodeRadius,0,Math.PI*2);
+   const half=Math.max(5,pitch/2-1),ph=Math.max(5,palette.graph?7:4);
+   roundRectPath(ctx,x-half,y-ph/2,half*2,ph,Math.min(3,ph/2));
    ctx.fillStyle=palette.ghost;ctx.fill();
-   ctx.strokeStyle=palette.accent;ctx.lineWidth=1.5;ctx.setLineDash([3,2]);ctx.stroke();
+   ctx.strokeStyle=palette.graph?palette.accent:palette.accent;ctx.lineWidth=1.5;ctx.setLineDash([3,2]);ctx.stroke();
    ctx.restore();
   };
   ctx.save();ctx.beginPath();ctx.rect(...dock.grid);ctx.clip();
@@ -320,124 +643,186 @@ export function mountChartEditor(root){
    const y1=yAt(a.beat),y2=yAt(b.beat);
    if(Math.min(y1,y2)>height+12||Math.max(y1,y2)<top-12)continue;
    const active=selected.has(a)||selected.has(b);
-   ctx.strokeStyle=active?palette.chosen:palette.accent;ctx.lineWidth=palette.graph?2.4:2;ctx.lineCap='round';
+   ctx.strokeStyle=palette.graph?(active?'#ff4d55':'#ffffff88'):(active?palette.chosen:palette.accent);
+   ctx.lineWidth=palette.graph?2.4:2;ctx.lineCap='round';
    ctx.beginPath();ctx.moveTo(xAt(a),y1);ctx.lineTo(xAt(b),y2);ctx.stroke();
   }
   if(palette.graph){
    for(const n of working.notes){
-    const y=yAt(n.beat);if(y<top-12||y>height+12)continue;
+    const y=yAt(n.beat);if(y<top-14||y>height+14)continue;
     const x=xAt(n),active=keyboardMove===n||Boolean(touchMove?.notes.includes(n)),isSelected=selected.has(n);
-    const fill=isSelected||active?palette.chosen:working.protectedNote(n)?palette.head:palette.accent;
-    if(Math.abs((n.width??1)-1)>1e-6){
-     const half=Math.max(nodeRadius,n.width*pitch/2-1);
-     ctx.strokeStyle=fill;ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(x-half,y);ctx.lineTo(x+half,y);ctx.stroke();
-    }
-    ctx.beginPath();ctx.arc(x,y,nodeRadius,0,Math.PI*2);ctx.fillStyle=fill;ctx.fill();
-    if(isSelected||active){
-     ctx.strokeStyle=palette.chosen;ctx.lineWidth=2;ctx.beginPath();ctx.arc(x,y,nodeRadius+2.5,0,Math.PI*2);ctx.stroke();
-    }
+    const half=plateHalf(n),ph=plateHeight(n);
+    roundRectPath(ctx,x-half,y-ph/2,half*2,ph,Math.min(3,ph/2));
+    ctx.fillStyle=isSelected||active?palette.chosen:palette.accent;ctx.fill();
+    ctx.strokeStyle=isSelected||active?'#ffffff':working.protectedNote(n)?palette.head:'#ffffff';
+    ctx.lineWidth=1.6;ctx.stroke();
+    if(isSelected||active){ctx.strokeStyle=palette.chosen;ctx.lineWidth=1.5;ctx.stroke();}
    }
   }else{
    for(const n of working.notes){
     const y=yAt(n.beat);if(y<top-12||y>height+12)continue;
-    const half=Math.max(2,n.width*pitch/2-1),active=keyboardMove===n||Boolean(touchMove?.notes.includes(n));
+    const half=plateHalf(n),ph=plateHeight(n),active=keyboardMove===n||Boolean(touchMove?.notes.includes(n));
     ctx.fillStyle=active||selected.has(n)?palette.chosen:working.protectedNote(n)?palette.head:blue;
-    ctx.fillRect(xAt(n)-half,y-(active?3:2),half*2,active?6:4);
+    ctx.fillRect(xAt(n)-half,y-ph/2,half*2,ph);
    }
   }
   if(selectionRect){
    const x1=laneX(Math.max(.5,Math.min(4.5,selectionRect.start.lane))),x2=laneX(Math.max(.5,Math.min(4.5,selectionRect.end.lane)));
    const y1=yAt(selectionRect.start.beat),y2=yAt(selectionRect.end.beat);
    const rx=Math.min(x1,x2),ry=Math.min(y1,y2),rw=Math.abs(x2-x1),rh=Math.abs(y2-y1);
-   ctx.save();ctx.fillStyle=palette.chosen+'22';ctx.fillRect(rx,ry,rw,rh);
-   ctx.strokeStyle=palette.chosen;ctx.lineWidth=1.5;ctx.setLineDash([4,3]);ctx.strokeRect(rx+.5,ry+.5,rw,rh);ctx.restore();
+   ctx.save();
+   if(palette.graph){
+    ctx.fillStyle='rgba(255,255,255,.08)';ctx.fillRect(rx,ry,rw,rh);
+    ctx.strokeStyle='#ffffff';
+   }else{
+    ctx.fillStyle=palette.chosen+'22';ctx.fillRect(rx,ry,rw,rh);
+    ctx.strokeStyle=palette.chosen;
+   }
+   ctx.lineWidth=1.5;ctx.setLineDash([4,3]);ctx.strokeRect(rx+.5,ry+.5,rw,rh);ctx.restore();
+  }
+  if(styleNow==='ne013'&&selected.size){
+   const first=[...selected][0];
+   const label=`選択 ${selected.size}件 · #${first.id} 拍${first.beat} L${first.lane} W${first.width??1} H${first.height??0}`;
+   ctx.save();ctx.fillStyle='#ffffffe6';roundRectPath(ctx,left+4,height-28,pitch*4-8,21,4);ctx.fill();
+   ctx.strokeStyle=palette.accent;ctx.lineWidth=1;ctx.stroke();
+   color(ctx,label,left+10,height-17,8,pitch*4-20,panelInk);ctx.restore();
+  }
+  if(palette.graph){
+   const guideRows=working.events().guides;
+   const guidePoints=guideRows.map(row=>{
+    const beat=Number(row[0]),lane=Number(row[1]);
+    if(!Number.isFinite(beat)||!Number.isFinite(lane))return null;
+    return {x:laneX(Math.max(.5,Math.min(4.5,lane))),y:yAt(beat),links:typeof row[3]==='string'?row[3].split(','):[]};
+   });
+   if(guidePoints.some(Boolean)){
+    ctx.save();
+    for(const point of guidePoints){
+     if(!point)continue;
+     for(const token of point.links){
+      const index=Number(token),target=Number.isSafeInteger(index)&&index>0?guidePoints[index-1]:null;
+      if(!target)continue;
+      ctx.strokeStyle='#ffffff55';ctx.lineWidth=1.2;ctx.setLineDash([4,3]);
+      ctx.beginPath();ctx.moveTo(point.x,point.y);ctx.lineTo(target.x,target.y);ctx.stroke();ctx.setLineDash([]);
+     }
+    }
+    for(const point of guidePoints){
+     if(!point||point.y<top-10||point.y>height+10)continue;
+     ctx.fillStyle='#99d9f9';ctx.beginPath();
+     ctx.moveTo(point.x,point.y-4);ctx.lineTo(point.x+4,point.y);ctx.lineTo(point.x,point.y+4);ctx.lineTo(point.x-4,point.y);
+     ctx.closePath();ctx.fill();
+    }
+    ctx.restore();
+   }
+  }
+  if(palette.graph){
+   const trackX=left,trackW=pitch*4,trackY=fieldGrid.height-1;
+   const limitBeat=Math.max(1,working.notes.reduce((peak,n)=>Math.max(peak,n.beat),0)+16);
+   ctx.fillStyle='#bfbfbd';ctx.fillRect(trackX,trackY-3,trackW,3);
+   ctx.fillStyle='#ff4d55';ctx.fillRect(trackX,trackY-3,trackW*Math.max(0,Math.min(1,base/limitBeat)),3);
   }
   if(buttons.grid.matches(':focus-visible')){
-   ctx.strokeStyle=blue;ctx.lineWidth=2;ctx.strokeRect(left+1,top+1,pitch*4-2,fieldGrid.height-2);
+   ctx.strokeStyle=palette.graph?palette.accent:blue;ctx.lineWidth=2;ctx.strokeRect(left+1,top+1,pitch*4-2,fieldGrid.height-2);
   }
   ctx.restore();
   ico('back','back');ico('save','editor-save');ico('move','editor-move',mode==='move');ico('note','editor-note',mode==='note');
   if(!buttons.recording.hidden){
    const [x,y,w,h]=dock.recording;
-   drawOriginalArt(ctx,'option-voice',x+w/2,y+h/2,300,{color:selectedRecording||buttons.recording.matches(':focus-visible')?blue:grey});
-   color(ctx,selectedRecording?.name||activeRecordingName,geometry.recordingLabel[0],geometry.recordingLabel[1],9,geometry.recordingLabel[2],grey);
+   drawOriginalArt(ctx,'option-voice',x+w/2,y+h/2,300,{color:selectedRecording||buttons.recording.matches(':focus-visible')?panelInk:panelSoft});
+   color(ctx,selectedRecording?.name||activeRecordingName,geometry.recordingLabel[0],geometry.recordingLabel[1],9,geometry.recordingLabel[2],canvasSoft);
   }
   {
    const [x,y,w,h]=dock.mods;
-   color(ctx,'Mod',x+w/2,y+h/2,10,w,buttons.mods.matches(':focus-visible')?blue:grey,'center');
+   color(ctx,'Mod',x+w/2,y+h/2,10,w,buttons.mods.matches(':focus-visible')?panelInk:panelSoft,'center');
   }
   if(!hideExport){
    const [x,y,w,h]=geometry.exportBox,cx=x+w/2,cy=y+h/2;
    const active=exportOpen||exportTrigger.matches(':hover,:focus-visible');
-   ctx.fillStyle=active?blue:palette.panel;roundRectPath(ctx,x+1,y+1,w-2,h-2,4);ctx.fill();
-   ctx.strokeStyle=active?'#fff':blue;ctx.lineWidth=1.7;ctx.lineJoin='round';ctx.lineCap='round';
+   ctx.fillStyle=active?panelInk:palette.panel;roundRectPath(ctx,x+1,y+1,w-2,h-2,4);ctx.fill();
+   ctx.strokeStyle=active?'#fff':panelInk;ctx.lineWidth=1.7;ctx.lineJoin='round';ctx.lineCap='round';
    ctx.beginPath();ctx.moveTo(cx-7,cy+2);ctx.lineTo(cx-7,cy+6);ctx.lineTo(cx+7,cy+6);
    ctx.lineTo(cx+7,cy+2);ctx.moveTo(cx,cy+2);ctx.lineTo(cx,cy-7);ctx.moveTo(cx-3.5,cy-3.5);
    ctx.lineTo(cx,cy-7);ctx.lineTo(cx+3.5,cy-3.5);ctx.stroke();
-   if(exportTrigger.matches(':focus-visible')){ctx.strokeStyle=blue;ctx.strokeRect(x+.5,y+.5,w-1,h-1);}
+   if(exportTrigger.matches(':focus-visible')){ctx.strokeStyle=panelInk;ctx.strokeRect(x+.5,y+.5,w-1,h-1);}
   }
   for(const id of ['undo','redo']){
-   const [x,y,w,h]=dock[id],el=buttons[id],tint=el.disabled?disabledInk:blue,cx=x+w/2,cy=y+h/2;
+   const [x,y,w,h]=dock[id],el=buttons[id],tint=el.disabled?disabledInk:panelInk,cx=x+w/2,cy=y+h/2;
    ctx.save();ctx.translate(cx,cy);if(id==='redo')ctx.scale(-1,1);
    ctx.strokeStyle=tint;ctx.lineWidth=2;ctx.beginPath();
    ctx.moveTo(-9,0);ctx.lineTo(-3,-6);ctx.moveTo(-9,0);ctx.lineTo(-3,6);
    ctx.moveTo(-8,0);ctx.lineTo(1,0);ctx.quadraticCurveTo(9,0,9,8);ctx.stroke();ctx.restore();
-   if(el.matches(':focus-visible')){ctx.strokeStyle=blue;ctx.lineWidth=2;ctx.strokeRect(x+2,y+2,w-4,h-4);}
+   if(el.matches(':focus-visible')){ctx.strokeStyle=panelInk;ctx.lineWidth=2;ctx.strokeRect(x+2,y+2,w-4,h-4);}
   }
   for(const [id,label] of [['selectNotes','選択'],['copyNotes','コピー'],['pasteNotes','貼付']]){
    const [x,y,w,h]=dock[id],el=buttons[id],active=id==='selectNotes'&&mode==='select';
-   if(active){ctx.fillStyle=palette.graph?palette.chosen+'22':'#dde';roundRectPath(ctx,x+2,y+2,w-4,h-4,4);ctx.fill();}
-   const ink=el.disabled?disabledInk:active?palette.chosen:blue;
+   if(active){ctx.fillStyle=palette.graph?'#e6efff':'#dde';roundRectPath(ctx,x+2,y+2,w-4,h-4,4);ctx.fill();}
+   const ink=el.disabled?disabledInk:active?palette.chosen:panelInk;
    color(ctx,label,x+w/2,y+h/2,id==='copyNotes'?8:9,w-4,ink,'center');
-   if(el.matches(':focus-visible')){ctx.strokeStyle=blue;ctx.lineWidth=2;ctx.strokeRect(x+1,y+1,w-2,h-2);}
+   if(el.matches(':focus-visible')){ctx.strokeStyle=panelInk;ctx.lineWidth=2;ctx.strokeRect(x+1,y+1,w-2,h-2);}
+  }
+  for(const [id,label] of [['meta','Map'],['inspect','属性'],['events','イベ'],['playHere',''],['playStart','']]){
+   const rect=dock[id],el=buttons[id];
+   if(!rect||!el||el.hidden)continue;
+   const [x,y,w,h]=rect,active=id==='playHere'&&previewing;
+   if(active){ctx.fillStyle=palette.graph?'#ff4d5522':'#dde';roundRectPath(ctx,x+2,y+2,w-4,h-4,4);ctx.fill();}
+   const ink=el.disabled?disabledInk:active?palette.chosen:panelInk;
+   if(id==='playHere'||id==='playStart'){
+    const cx=x+w/2,cy=y+h/2;ctx.save();ctx.fillStyle=ink;ctx.strokeStyle=ink;ctx.lineWidth=2;ctx.lineCap='round';
+    if(id==='playHere'&&previewing){ctx.fillRect(cx-5,cy-5,10,10);}
+    else{
+     if(id==='playStart'){ctx.beginPath();ctx.moveTo(cx-7,cy-5);ctx.lineTo(cx-7,cy+5);ctx.stroke();}
+     ctx.beginPath();ctx.moveTo(cx-2,cy-5);ctx.lineTo(cx+6,cy);ctx.lineTo(cx-2,cy+5);ctx.closePath();ctx.fill();
+    }
+    ctx.restore();
+   }else color(ctx,label,x+w/2,y+h/2,w<38?7:9,w-2,ink,'center');
+   if(el.matches(':focus-visible')){ctx.strokeStyle=panelInk;ctx.lineWidth=2;ctx.strokeRect(x+1,y+1,w-2,h-2);}
   }
   if(palette.graph&&dock.link){
-   const [x,y,w,h]=dock.link,active=mode==='link',tint=linkButton.disabled?disabledInk:active?palette.chosen:blue,cx=x+w/2,cy=y+h/2;
-   if(active){ctx.fillStyle=palette.chosen+'22';roundRectPath(ctx,x+2,y+2,w-4,h-4,4);ctx.fill();}
+   const [x,y,w,h]=dock.link,active=mode==='link',tint=linkButton.disabled?disabledInk:active?palette.chosen:panelInk,cx=x+w/2,cy=y+h/2;
+   if(active){ctx.fillStyle='#ff4d5522';roundRectPath(ctx,x+2,y+2,w-4,h-4,4);ctx.fill();}
    ctx.strokeStyle=tint;ctx.fillStyle=tint;ctx.lineWidth=2;ctx.lineCap='round';
    ctx.beginPath();ctx.moveTo(cx-6,cy);ctx.lineTo(cx+6,cy);ctx.stroke();
    ctx.beginPath();ctx.arc(cx-6,cy,3.2,0,Math.PI*2);ctx.arc(cx+6,cy,3.2,0,Math.PI*2);ctx.fill();
    if(linkStart){ctx.fillStyle=palette.chosen;ctx.beginPath();ctx.arc(cx-6,cy,4.5,0,Math.PI*2);ctx.fill();}
-   if(linkButton.matches(':focus-visible')){ctx.strokeStyle=blue;ctx.lineWidth=2;ctx.strokeRect(x+1,y+1,w-2,h-2);}
+   if(linkButton.matches(':focus-visible')){ctx.strokeStyle=panelInk;ctx.lineWidth=2;ctx.strokeRect(x+1,y+1,w-2,h-2);}
   }
   const sliderEntries=[['zoom','Zoom ×'+Number((distance/grid.distance).toFixed(3))],['snap','Grid 1/'+divide]];
   if(palette.graph)sliderEntries.push(['xGrid','X grid '+xDivision]);
   for(const [id,label] of sliderEntries){
    const rect=dock[id],el=buttons[id];if(!rect||!el)continue;
-   const [x,y,w,h]=rect,tint=el.disabled?disabledInk:blue;
+   const [x,y,w,h]=rect,tint=el.disabled?disabledInk:panelInk;
    const fraction=(+el.value-(+el.min))/(+el.max-(+el.min)),trackLeft=x+7,trackRight=x+w-7,cy=y+h*.68;
    color(ctx,label,x+2,y+h*.20,w<80?7:9,w-4,tint);
-   ctx.fillStyle=palette.graph?palette.subgrid:grey;ctx.fillRect(trackLeft,cy-1,trackRight-trackLeft,2);
+   ctx.fillStyle=palette.graph?'#bfbfbd':grey;ctx.fillRect(trackLeft,cy-1,trackRight-trackLeft,2);
    ctx.fillStyle=tint;ctx.beginPath();ctx.arc(trackLeft+fraction*(trackRight-trackLeft),cy,4,0,Math.PI*2);ctx.fill();
    if(el.matches(':focus-visible')){ctx.strokeStyle=tint;ctx.lineWidth=2;ctx.strokeRect(x+1,y+1,w-2,h-2);}
   }
   if(dock.editStyle){
-   const [x,y,w,h]=dock.editStyle,tint=styleSelect.disabled?disabledInk:blue,cx=x+w/2;
+   const [x,y,w,h]=dock.editStyle,tint=styleSelect.disabled?disabledInk:panelInk,cx=x+w/2;
    ctx.fillStyle=palette.panel;roundRectPath(ctx,x+1,y+1,w-2,h-2,4);ctx.fill();
    color(ctx,w>=110?'Edit Style':'Style',cx,y+h*.30,7,w-4,tint,'center');
    color(ctx,styleSelect.selectedOptions[0]?.textContent??'',cx,y+h*.68,w<56?7:9,w-4,tint,'center');
-   if(styleSelect.matches(':focus-visible')){ctx.strokeStyle=blue;ctx.lineWidth=2;ctx.strokeRect(x+1,y+1,w-2,h-2);}
+   if(styleSelect.matches(':focus-visible')){ctx.strokeStyle=panelInk;ctx.lineWidth=2;ctx.strokeRect(x+1,y+1,w-2,h-2);}
   }
-  color(ctx,view.title,title[0],title[1],12,title[2],blue);
-  color(ctx,view.difficulty,difficulty[0],difficulty[1],10,difficulty[2],grey);
+  color(ctx,view.title,title[0],title[1],12,title[2],canvasInk);
+  color(ctx,view.difficulty,difficulty[0],difficulty[1],10,difficulty[2],canvasSoft);
   for(const [id,char] of [['earlier','▲'],['later','▼']]){
-   const [x,y,w,h]=dock[id];color(ctx,char,x+w/2,y+h/2,11,20,blue,'center');
+   const [x,y,w,h]=dock[id];color(ctx,char,x+w/2,y+h/2,11,20,panelInk,'center');
   }
   const [saveX,saveY,saveW,saveH]=dock.save;
   const saveLabel=saving?'…':dirty()?'not saved':'saved!';
   if(changed||saving){
-   if(native)color(ctx,saveLabel,title[0]+title[2],difficulty[1],8,70,blue,'right');
-   else color(ctx,saveLabel,saveX+saveW/2,saveY+saveH+5,8,60,blue,'center');
+   if(native)color(ctx,saveLabel,title[0]+title[2],difficulty[1],8,70,canvasInk,'right');
+   else color(ctx,saveLabel,saveX+saveW/2,saveY+saveH+5,8,60,canvasInk,'center');
   }
-  if(live.textContent)color(ctx,live.textContent,status[0],status[1],10,status[2],blue);
+  if(live.textContent)color(ctx,live.textContent,status[0],status[1],10,status[2],canvasInk);
   if(confirming){
    ctx.fillStyle='#0003';ctx.fillRect(0,0,width,height);
    ctx.fillStyle=palette.panel;ctx.fillRect(...dialog);
-   ctx.strokeStyle=palette.subgrid;ctx.lineWidth=2;ctx.strokeRect(dialog[0]+1,dialog[1]+1,dialog[2]-2,dialog[3]-2);
+   ctx.strokeStyle=palette.graph?'#bfbfbd':palette.subgrid;ctx.lineWidth=2;ctx.strokeRect(dialog[0]+1,dialog[1]+1,dialog[2]-2,dialog[3]-2);
    ico('discard','editor-home');ico('confirm','editor-save');
    for(const [id,label] of [['discard','保存せずに戻る'],['confirm','保存して続ける']]){
     const [x,y,w,h]=dock[id];
-    color(ctx,label,x+w/2,y+h+9,8,w+10,blue,'center');
+    color(ctx,label,x+w/2,y+h+9,8,w+10,panelInk,'center');
    }
   }
   ctx.restore();
@@ -473,11 +858,12 @@ export function mountChartEditor(root){
   if(!dirty()){settings.close();return;}
   confirming=true;paint();buttons.confirm.focus({preventScroll:true});
  }
- async function save(){
-  if(!working||saving||recordingJob||!dirty())return;
+ async function save(asCopy=false){
+  if(!working||saving||recordingJob)return;
+  if(!asCopy&&!dirty())return;
   saving=true;setStatus('');paint();
   try{
-   await settings.save(working.value(),{recording:selectedRecording});
+   await settings.save(working.value(),{recording:selectedRecording,asCopy:Boolean(asCopy)});
    if(selectedRecording){activeRecordingName=selectedRecording.name;selectedRecording=null;}
    working.saved();confirming=false;
    setStatus('');
@@ -560,13 +946,20 @@ export function mountChartEditor(root){
  }
  function applyStyle(value){
   palette=stylePalette(value);blue=palette.accent;grey=palette.soft;disabledInk=palette.graph?'#a8b2bc':'#aaa';
-  root.dataset.editStyle=value;
+  root.dataset.editStyle=value;syncSheetVars();
   if(!palette.graph&&mode==='link')mode='note';
   if(!palette.graph)linkStart=null;
   paint();
  }
  Object.assign(buttons.back,{onclick:askBack});
- buttons.save.onclick=save;buttons.confirm.onclick=save;
+ buttons.save.onclick=()=>openSheet('save');
+ buttons.confirm.onclick=()=>void save(false);
+ buttons.meta.onclick=()=>openSheet('meta');
+ buttons.inspect.onclick=()=>openSheet('inspect');
+ buttons.events.onclick=()=>openSheet('events');
+ buttons.playHere.onclick=()=>togglePreview(false);
+ buttons.playStart.onclick=()=>togglePreview(true);
+ buttons.save.onclick=()=>openSheet('save');
  buttons.recording.onclick=()=>recordingInput.click();
  recordingInput.addEventListener('change',async()=>{
   const file=recordingInput.files?.[0];recordingInput.value='';
@@ -587,7 +980,7 @@ export function mountChartEditor(root){
  buttons.undo.onclick=()=>historyAction('undo');buttons.redo.onclick=()=>historyAction('redo');
  buttons.copyNotes.onclick=()=>void copySelection(true);
  buttons.pasteNotes.onclick=()=>void pasteFromClipboard(true);
- buttons.mods.onclick=()=>{modPanel.show();paint();};
+ buttons.mods.onclick=()=>{closeSheet();modPanel.show();paint();};
  buttons.earlier.onclick=()=>shift(-1);buttons.later.onclick=()=>shift(1);
  styleSelect.onchange=()=>{prefs.setEdit(styleSelect.value);applyStyle(prefs.edit);};
  snap.oninput=()=>{
@@ -628,10 +1021,20 @@ export function mountChartEditor(root){
   const near=palette.graph&&point?noteNearPoint(point):null;
   const hit=near??working.at(cell.beat,cell.lane);
   dragging={id:e.pointerId,start:cell,startPoint:point?{beat:point.beat,lane:point.lane}:null,hit,
+   startClient:{x:e.clientX,y:e.clientY},lastClient:{x:e.clientX,y:e.clientY},lastTime:e.timeStamp||performance.now(),velocity:0,
    note:mode==='move'?hit:null,
    group:mode==='move'&&hit&&working.selected.size>1&&working.selected.has(hit)?[...working.selected]:null};
+  if(mode==='link'&&palette.graph&&hit&&!linkStart)linkStart=hit;
   field.focus({preventScroll:true});field.setPointerCapture(e.pointerId);paint();
  });
+ const maxBase=()=>Math.min(limit(),Math.max(0,base));
+ const applyPan=dyClient=>{
+  if(!pan||!geometry)return;
+  const dy=dyClient/geometry.sy;
+  base=Math.min(limit(),Math.max(0,pan.startBase-dy/geometry.grid.distance));
+  paint();
+ };
+ const stopPanMomentum=()=>{if(panFrame){cancelAnimationFrame(panFrame);panFrame=0;}};
  field.addEventListener('pointermove',e=>{
   if(selectionDrag?.id===e.pointerId){
    const point=pointAt(e);if(!point||!geometry)return;
@@ -645,10 +1048,46 @@ export function mountChartEditor(root){
     laneMin:selectionRect.start.lane,laneMax:selectionRect.end.lane},{additive:true});
    paint();return;
   }
-  if(e.pointerType==='mouse'||dragging?.id===e.pointerId){current=xy(e);paint();}
+  if(pan?.id===e.pointerId){
+   const now=e.timeStamp||performance.now(),dt=Math.max(1,now-pan.lastTime);
+   pan.velocity=(e.clientY-pan.lastY)/dt;pan.lastY=e.clientY;pan.lastTime=now;
+   applyPan(e.clientY-pan.startY);
+   return;
+  }
+  if(dragging?.id===e.pointerId){
+   const dx=e.clientX-dragging.startClient.x,dy=e.clientY-dragging.startClient.y;
+   const distance=Math.hypot(dx,dy);
+   // Touch/pen vertical drags scroll the timeline; taps still toggle or move notes.
+   if(e.pointerType!=='mouse'&&mode!=='select'&&distance>=8&&Math.abs(dy)>=Math.abs(dx)*.75&&!(mode==='move'&&dragging.hit)&&!(mode==='link'&&palette.graph&&dragging.hit)){
+    stopPanMomentum();
+    pan={id:e.pointerId,startBase:base,startY:dragging.startClient.y,lastY:e.clientY,
+     lastTime:e.timeStamp||performance.now(),velocity:0};
+    dragging=null;current=null;applyPan(e.clientY-pan.startY);
+    return;
+   }
+   if(e.pointerType==='mouse'||dragging?.id===e.pointerId){current=xy(e);paint();}
+  }else if(e.pointerType==='mouse'){current=xy(e);paint();}
  });
  field.addEventListener('pointerleave',()=>{if(!dragging&&!selectionDrag){current=null;paint();}});
  field.addEventListener('pointerup',e=>{
+  if(pan?.id===e.pointerId){
+   const gesture=pan;pan=null;
+   base=snapBeat(Math.min(limit(),Math.max(0,base)),divide);
+   const speed=gesture.velocity;
+   if(gesture.velocity&&Math.abs(speed)>.02&&geometry){
+    let velocity=speed;
+    const glide=()=>{
+     if(velocity===0||!geometry){panFrame=0;return;}
+     const step=velocity*16.7;
+     const next=Math.min(limit(),Math.max(0,base-step/geometry.grid.distance));
+     if(next===base){panFrame=0;return;}
+     base=next;velocity*=.9;paint();
+     if(Math.abs(velocity)>.02)panFrame=requestAnimationFrame(glide);else{panFrame=0;base=snapBeat(base,divide);paint();}
+    };
+    stopPanMomentum();panFrame=requestAnimationFrame(glide);
+   }else paint();
+   return;
+  }
   if(selectionDrag?.id===e.pointerId){
    const drag=selectionDrag;selectionDrag=null;selectionRect=null;
    const point=pointAt(e);if(point)drag.last={beat:point.beat,lane:point.lane};
@@ -665,7 +1104,13 @@ export function mountChartEditor(root){
   }
   if(dragging?.id!==e.pointerId)return;
   const event=dragging,cell=xy(e);dragging=null;current=cell;
-  if(mode==='link'){const point=pointAt(e);linkWith(noteNearPoint(point));return;}
+  if(mode==='link'){
+   const point=pointAt(e);
+   if(pan?.id===e.pointerId)return;
+   const target=noteNearPoint(point);
+   if(linkStart){if(target&&target!==linkStart){const start=linkStart;linkStart=null;edit(()=>working.linkNotes(start,target));}paint();return;}
+   linkWith(target);return;
+  }
   if(!cell){paint();return;}
   edit(()=>{
    if(mode==='select')return false;
@@ -698,6 +1143,7 @@ export function mountChartEditor(root){
   });
  });
  for(const type of ['pointercancel','lostpointercapture'])field.addEventListener(type,e=>{
+  if(pan?.id===e.pointerId){pan=null;stopPanMomentum();base=snapBeat(Math.min(limit(),Math.max(0,base)),divide);paint();}
   if(dragging?.id===e.pointerId){dragging=null;current=null;paint();}
   if(selectionDrag?.id===e.pointerId){selectionDrag=null;selectionRect=null;paint();}
  });
@@ -721,10 +1167,10 @@ export function mountChartEditor(root){
   pasteClip(clip);
  });
  root.addEventListener('wheel',e=>{
-  if(working&&!confirming&&!modPanel.visible&&!exportDetails.open&&!exportDetails.contains(e.target)&&!e.target.closest('input[type=range]')&&!e.target.closest('select')){e.preventDefault();shift(Math.sign(e.deltaY));}
+  if(working&&!sheet&&!confirming&&!modPanel.visible&&!exportDetails.open&&!exportDetails.contains(e.target)&&!e.target.closest('input[type=range]')&&!e.target.closest('select')){e.preventDefault();shift(Math.sign(e.deltaY));}
  },{passive:false});
  root.addEventListener('keydown',e=>{
-  if(!working||e.isComposing||modPanel.visible||exportDetails.contains(e.target)||e.target.closest('input[type=range]')||e.target.closest('select'))return;
+  if(!working||sheet||e.isComposing||modPanel.visible||exportDetails.contains(e.target)||e.target.closest('input[type=range]')||e.target.closest('select'))return;
   if(e.key==='Escape'){e.preventDefault();e.stopPropagation();if(exportDetails.open)exportUi.close();else askBack();return;}
   if(confirming&&e.key==='Tab'){
    e.preventDefault();
@@ -764,20 +1210,21 @@ export function mountChartEditor(root){
   if(current)field.setAttribute('aria-label','4レーンのMapグリッド · '+current.lane+'レーン · '+current.beat+'拍');
   paint();
  });
- exportDetails.addEventListener('toggle',paint);
+ exportDetails.addEventListener('toggle',()=>{if(exportDetails.open)closeSheet();paint();});
  for(const e of ['focus','blur','pointerenter','pointerleave'])exportTrigger.addEventListener(e,()=>queueMicrotask(paint));
  for(const event of ['focusin','focusout'])root.addEventListener(event,paint);
  new ResizeObserver(paint).observe(root);
  return {
   open(chart,callbacks){
+   stopPreview();closeSheet();
    exportUi.reset();working=openChartEdit(chart);view=chart;settings=callbacks;changed=false;
    base=0;divide=grid.divide;distance=grid.distance;xDivision=4;mode='note';
    const style=prefs.edit;palette=stylePalette(style);blue=palette.accent;grey=palette.soft;disabledInk=palette.graph?'#a8b2bc':'#aaa';
-   root.dataset.editStyle=styleSelect.value=style;
+   root.dataset.editStyle=styleSelect.value=style;syncSheetVars();
    snap.value=String(divide);snap.setAttribute('aria-valuetext','1/'+divide+' 拍');
    zoom.value=String(Math.sqrt(distance));zoom.setAttribute('aria-valuetext','1 倍');
    xGrid.value=String(xDivision);xGrid.setAttribute('aria-valuetext','X '+xDivision+'分割');
-   confirming=false;saving=false;current=null;dragging=null;keyboardMove=null;selectionDrag=null;selectionRect=null;touchMove=null;linkStart=null;localClipboard=null;
+   confirming=false;saving=false;current=null;dragging=null;keyboardMove=null;selectionDrag=null;selectionRect=null;touchMove=null;linkStart=null;localClipboard=null;pan=null;eventType='tempo';
    setStatus('');
    field.setAttribute('aria-label','4レーンのMapグリッド');
    selectedRecording=null;recordingJob=null;activeRecordingName=settings.recordingName??'';
@@ -787,6 +1234,6 @@ export function mountChartEditor(root){
    if(!buttons.recording.hidden)loadOptionArt().then(paint);
    paint();heading.focus({preventScroll:true});
   },
-  hide(){modPanel.hide();exportUi.reset();working=null;settings=null;selectedRecording=null;recordingJob=null;root.hidden=true;},
+  hide(){stopPreview();closeSheet();modPanel.hide();exportUi.reset();working=null;settings=null;selectedRecording=null;recordingJob=null;root.hidden=true;},
  };
 }

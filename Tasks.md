@@ -35,15 +35,37 @@
 
 - [x] Re:013 / Ne:013 / NODENOTE の編集スタイルを回収し、それぞれの用途・UI・操作方法を検証。設定永続化/切替時の編集状態維持、入力モード/描画/ヒット領域の統一。最後のパッチはこれらを前提としていたが、v22のコードには未収録。
   - 2026-12-21: `style-preferences`永続化と切替（切替時もdraft/選択/スクロール/分割を維持）、Re:013/Ne:013/NODENOTEの専用ドック・パレット・描画を実装。NODENOTEはグラフ紙背景・丸ノード・リンク線・配置/移動/リンクのゴースト予告・距離倍率・X/Y軸別グリッド分割（既定4はレーン1..4、細分割は1..4内の小数レーンへ安全に変換）・ノードリンク作成に対応し、既存の整数レーン・リンク・順序を維持。ユニット`tools/editor-history.test.mjs`のスタイル/ビューポート/グラフ座標/設定永続化テストとChromium `tools/editor-styles-undo-browser.test.mjs`（3スタイル切替、X grid 8の小数レーン配置、リンク作成、リロード後の設定と保存内容の維持）が通過。WPE WebKitは`RELASER_WEBKIT_PATH`未設定でSKIP、実機タッチ操作の目視は未実施。
+  - 2026-12-21 追記（実機フィードバック 12:53〜12:58）: NODENOTEを`/workspace/work/nodenote_1_0_2`の実物ソースに合わせ、暗色キャンバス`#262626`・`#f7f9fa`ウィンドウ・`#333333`/`#555555`グリッド・`#ff4d55`ハイライト・`#88ddff`アクセント・白縁取り・`START`・下部シークバーへ更新し、**ノートは板（横長バー）で描画**（丸ノード廃止）。X/Y分割グリッド、リンク線、ガイドダイヤ/リンク、ドラッグ配線、幅プリセット（0.5/1/1.5/2/3）、数値インスペクタを実装。機能差は付けず、全スタイルで全機能（メタ情報・属性/リンク・イベント・試聴・Export・保存選択）に同一到達性。ネイティブ横向きは全ツールをグリッド上部のツールバー行へ、スライダー/履歴は左パネルへ再配置して重なりを解消（`editor-viewport.test.mjs`/`editor-history.test.mjs`/`editor-mobile-browser.test.mjs`通過）。スクショ: `/workspace/work/nlaser_screenshots/p0full-{mobile,desk}-{ne013,re013,nodenote}.png`、`p0full-*-nodenote-{events,inspect}.png`、`p0full-mobile-meta.png`。
 - [x] Undo/Redo と履歴境界（Save/Discard/新規 draft）、選択/範囲選択、複数ノート、コピー/貼付の回収と検証。リンク・イベントの参照を壊さない。既存ノーツの順序と安定IDを維持。
   - 2026-12-21: 履歴は1編集1件でノーツ・リンク・Mod・選択を復元し、Saveで履歴をクリア、新規draftは履歴なし。Ctrl+Z/Ctrl+Y/Ctrl+Shift+Z、元に戻す/やり直すボタン、選択モードのクリック/矩形ドラッグ、Ctrl+A、Delete/Backspace、Ctrl+C/Ctrl+V（ローカルクリップボードとシステムクリップボードのJSON検証、衝突時は選択末尾+1拍へフォールバック）を実装。コピー/貼付は選択内のリンク参照を新しい安定IDへ張り替え、元のリンク・ID・並び順を不変に保ち、保護されたリンク中ノーツの変更拒否は維持。`tools/editor-history.test.mjs`（10テスト：履歴境界・選択/矩形・コピペのリンク参照/安定ID/順序・不正クリップボード拒否・一括移動・リンク作成）と`tools/editor-styles-undo-browser.test.mjs`（Ctrl+Z/Y/Shift+Z、ボタン、矩形選択、Ctrl+C/V、Delete/undo、リンク作成、.rlmap書き出しでID/リンク/順序/小数レーン確認、2回保存、リロード後の復元）が通過。
-- [ ] 基本EDITループを通しで再検証: EDIT ON→選択Map→編集→Save/Discard/Cancel→再開→EDIT OFFで再生→reload後もIndexedDBに残る。原本不変、dirty保持、連続保存、失敗時・別Map切替の挙動。
-- [ ] Add Song/Level、空のdraft（現状parseRowsは空譜面を除外）、Map名/難易度名/レベル/BPM/初期offset、並べ替え・コピー・削除・全削除などのメタデータ操作。Package管理のリネームと混同しない。
-- [ ] ノート編集拡張: 幅/高さ、inspect/属性・flags、リンク作成・編集・分岐・削除、guide line編集。現行の基本EDITではリンク中ノートの変更を拒否するため、壊さず機能拡張する。
-- [ ] BPM・speed（停止/逆走/ジャンプを含む）・camera・colorイベントの編集、既存イベントの保存/書き出し。読み込み済みイベント対応と編集機能を区別する。
-- [ ] 編集位置/先頭からの試聴・再生、編集への復帰、音源追加/変更と保存/exportの通し検証。
-- [ ] Export: rlmap/Scratch形式、合法的なテンプレート素材条件、Mod付き/非対応形式、別名保存、キャンセル、エラー、タッチメニュー、短い画面でのパネル到達性。ネイティブ/互換フォーマットのデータ損失を防ぐ。
-- [ ] EDIT OFF/ONの遷移、Song/ALL/難易度ソート、戻る位置、表示・ID・選択、保存後の更新を再確認。監査(1)は通常BackでEDIT OFFと確認（古い監査は異なる記述）。
+  - 2026-12-21 追記: ユーザー指示（12:50「リンク中のノーツはこのエディターでは変更できません（なんだこのks制限）」）によりリンク中ノーツの変更拒否を撤廃。履歴スナップショットにメタ情報・全イベントも含め、`editor-model.test.mjs`/`editor-history.test.mjs`の旧「拒否」期待を新仕様（リンク中ノーツも編集可能＋リンク整合＋undo復元）へ更新。
+- [x] 基本EDITループを通しで再検証: EDIT ON→選択Map→編集→Save/Discard/Cancel→再開→EDIT OFFで再生→reload後もIndexedDBに残る。原本不変、dirty保持、連続保存、失敗時・別Map切替の挙動。
+  - 2026-12-21: `tools/editor-browser.test.mjs`（EDIT ON→編集→破棄確認→保存→戻る（EDIT OFF）→再読込→編集コピー再生、原本packのnotes/edges不変、音源sidecar、再起動後のIndexedDBと再生を確認）と`tools/editor-full-browser.test.mjs`（412×915タッチ：メタデータ・イベント・ノーツ属性/リンク・試聴・上書き/コピー保存・追加レベルの連続保存、再読込後のIndexedDB保持、原本不変）が通過。Save失敗時は`working.saved()`を呼ばないためdirty保持（コード確認、`save`のcatchでstatusのみ変更）。別Map切替はfull-browserでパック/難易度/ALL間の遷移＋保存で確認。
+- [x] Add Song/Level、空のdraft（現状parseRowsは空譜面を除外）、Map名/難易度名/レベル/BPM/初期offset、並べ替え・コピー・削除・全削除などのメタデータ操作。Package管理のリネームと混同しない。
+  - 2026-12-21: `parseRows(...,{includeEmpty:true})`で空譜面を保持し、`openChartEdit`はnotes 0件を許可、`native-map` v2とScratch行変換も0ノーツを許容（`tools/editor-model.test.mjs` / `native-map.test.mjs` / `rlmap.test.mjs`）。ピッカーEDIT ONで「+ 新しい曲」（曲一覧/ALL）「+ 難易度を追加」（パッケージ曲→難易度一覧）を追加し、空draftから保存すると独立したローカルMapになる（`editor-full-browser`）。Map情報シートでMap名・難易度名・レベル・BPM・初期offsetを編集（`updateMeta`、sortTitle/sortDifficulty更新）、全ノーツ削除（`removeAllNotes`）、コピー保存（`<Map名> - cpy`、衝突時 ` - cpy 2`…）、上書き保存、draft複製を実装。パッケージ内の曲行の手動並べ替えは未実装（ピッカーのSong/ALL/難易度ソートで代替）。Package管理のリネームとは別操作（`updateMeta`はドラフトのみ）。
+- [x] ノート編集拡張: 幅/高さ、inspect/属性・flags、リンク作成・編集・分岐・削除、guide line編集。現行の基本EDITではリンク中ノートの変更を拒否するため、壊さず機能拡張する。
+  - 2026-12-21: ユーザー実機指摘（12:50）を受けリンク中ノーツの変更拒否を撤廃。`move`/`toggle`/`toggleNote`/`removeSelected`/`updateNote`/`moveMany`がリンク中ノーツも編集でき、削除時は接続エッジと残るノーツの`links`参照を整合的に除去、undoで復元（`editor-model.test.mjs` / `editor-history.test.mjs` / `editor-styles-undo-browser.test.mjs`）。属性シートで拍/レーン/幅/高さ編集、リンク元/先のflags表示、リンク追加（1本のリンク元から複数リンク先への分岐可）・解除・`setLinks`全解除、複数選択への幅/高さ一括適用、NODENOTEの幅プリセット(0.5/1/1.5/2/3)。ガイドラインはイベント編集のGuideタブから追加/更新/削除でき、NODENOTEではダイヤとリンク線で可視化。`editor-full-browser`が412×915で幅/高さ変更・リンク追加・書き出し保持を確認。
+- [x] BPM・speed（停止/逆走/ジャンプを含む）・camera・colorイベントの編集、既存イベントの保存/書き出し。読み込み済みイベント対応と編集機能を区別する。
+  - 2026-12-21: Map情報シートのイベント編集タブでtempo/speed/camera/colors/guidesを追加・更新・削除（`addEvent`/`updateEvent`/`removeEvent`、拍順に安定ソート、拍と値の検証：BPM 0<v≤1000、速度 0=停止/負=逆走/99999・999999=ジャンプを許容する±1e100、他はスラッシュ・改行禁止）。イベントもundo/redoスナップショットに含む。既存イベントは読み込み・保存・`.rlmap`書き出しで保持（`editor-full-browser`でBPM 190、speed [2,0][3,-1][5,99999]、camera/color/guide各1件がexportに一致）。`native-map`の速度上限を1e100へ緩和（ジャンプ値の書き出し対応）。読み込み済みイベントの再生時対応（既存のWASM/Canvas消費）は本変更で変えていない。
+- [x] 編集位置/先頭からの試聴・再生、編集への復帰、音源追加/変更と保存/exportの通し検証。
+  - 2026-12-21: エディタードックに「この位置から試聴」「先頭から試聴」を追加。`app.mjs`の`preview`が音源（選択音源/編集コピー/元音源/Package/内蔵）を解決し、`tempoBeatSpanMs`とchart.offsetから拍位置の音源秒を求め、`AudioBufferSourceNode`で再生、再押下で停止して編集へ復帰、終了時は`onEnd`で状態解除（音源なし/位置が音源外はステータス表示）。`editor-full-browser`で音源追加→この位置/先頭の試聴→停止→保存・exportの通しを確認。
+- [x] Export: rlmap/Scratch形式、合法的なテンプレート素材条件、Mod付き/非対応形式、別名保存、キャンセル、エラー、タッチメニュー、短い画面でのパネル到達性。ネイティブ/互換フォーマットのデータ損失を防ぐ。
+  - 2026-12-21: `editor-full-browser`（412×915タッチ）で書き出しメニューをタップし`.rlmap`をダウンロード、メタデータ・全イベント・幅2/高さ10/リンク付きノーツ・6ノーツ/1エッジが欠落なく一致。短い画面（412×560）でも`.rlmap`ボタンが画面内に到達可能。`editor-export-mobile-browser`（Chromium、縦画面）でrlmap/Scratch形式・Mod付き譜面のScratch拒否メッセージを検証。既存の`editor-browser`はScratch書き出しラウンドトリップ（テンプレート環境変数がある場合）・`.rlmap`再読込・音源一致を確認。
+- [x] EDIT OFF/ONの遷移、Song/ALL/難易度ソート、戻る位置、表示・ID・選択、保存後の更新を再確認。監査(1)は通常BackでEDIT OFFと確認（古い監査は異なる記述）。
+  - 2026-12-21: EDITトグルは一覧を再描画して追加ボタンを出し、エディター終了でEDIT OFF（`editor-browser` / `editor-full-browser`）。ソートは既存`tools/original-picker-sort.test.mjs`と`editor-full-browser`のALL→パック→曲→難易度遷移・保存後の一覧更新で確認。指定タイミングでの戻る位置復元は既存の`showSongs/showDifficulties`復元ロジックを維持。
+
+## P0 — 実機フィードバック（2026-12-21 12:50〜13:01 JST）
+
+- [x] リンク中ノーツの変更拒否を撤廃し、移動・削除・コピペ・幅/高さ・属性・リンク編集/分岐/削除を可能に（リンク参照の整合性維持）。
+  - 2026-12-21: `editor-model.mjs`から`locked()`拒否を撤廃、`detachNotes`が削除ノーツの接続エッジと残ノーツの`links`を整合的に除去、リンク中ノーツの削除も実行可能。`tools/editor-model.test.mjs` / `editor-history.test.mjs` / `editor-styles-undo-browser.test.mjs`を新仕様へ更新して通過。
+- [x] モバイル実機相当（412×915タッチ）で縦スワイプによるタイムラインスクロール。
+  - 2026-12-21: `web/editor-stage.mjs`のタッチ/ペンpointerを追加し、縦方向8px超のドラッグをタイムラインのパン（`base`連続更新＋慣性＋離指時スナップ）として処理、タップは従来どおり配置/選択、move中のノーツドラッグ・selectの矩形選択は維持。`tools/editor-mobile-scroll-browser.test.mjs`（CDPタッチスワイプで`data-scroll-beat`が進む→戻る、スワイプで履歴が増えない、タップ配置は可能、3スタイルすべてで新ツールが44px以上で画面内）が通過。
+- [x] 保存時の「上書き保存」vs「コピーを保存（`<楽曲名> - cpy`、衝突時連番）」。
+  - 2026-12-21: 保存ボタンで保存シートを開き、「上書き保存」（現在の編集コピーを更新、元のソース譜面は不変）と「コピーを保存」（新規idの独立ローカルMap、タイトル`<Map名> - cpy`、同名があれば ` - cpy 2`…）を選択可能。`editor-full-browser`で2回のコピー保存（`Mobile Song - cpy`, `Mobile Song - cpy 2`）と上書きでパック数・ID不変を確認、既存ブラウザテストは「上書き保存」選択へ更新して通過。
+- [x] Edited譜面をノート配置ハッシュでソース譜面と別評価（記録分離）。
+  - 2026-12-21: `play-records.mjs`に`noteLayoutHash(chart)`（拍/レーン/幅/高さ/リンク先位置のみを正規化するFNV-1a 2×32bit・16桁hex。BPM/offset/tempo/speed/camera/color/guide/メタ情報は除外、行順・id非依存）を追加。`playRecordKey(...,{edited:true})`は`[packId,songId,chartId,title,difficulty,'edited',layoutHash]`、未編集/原本は従来の鍵式を維持し、既存記録はレガシー鍵フォールバックで読込・統合（旧エントリは書き換えない）。`tools/play-records.test.mjs`（ハッシュ決定性・イベント非依存・幅/高さ/位置/リンク変更で変化・編集鍵分離・レガシーフォールバック）と`tools/editor-record-separation-browser.test.mjs`（Chromium：編集コピーを完走→layout hash入り記録のみ作成、ソース譜面はレガシー鍵で別記録、再編集後に新ハッシュ鍵が追加され旧記録・ソース記録が残る）が通過。
+- [x] NODENOTEは実物`nodenote_1_0_2`準拠（暗色キャンバス・板ノート・X/Yグリッド・リンク/ガイド）。機能差なし。
+  - 2026-12-21: 上記「P0 — EDIT/各Style」追記のとおり。スクショで板ノート・暗色テーマ・タイトル表示を確認。
 
 ## P1 — Map / Package / 楽曲・素材
 

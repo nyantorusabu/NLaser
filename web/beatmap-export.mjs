@@ -94,7 +94,7 @@ const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 export function scratchRowsFor(chart,{mods=[]}={}){
  if(mods.length||chart?.modReferences?.length)throw Error('Modが付いた譜面をScratch用に書き出すことはできません。');
  if(!chart||Object.keys(chart).some(k=>!represented.has(k))||
-  !chart.notes?.length||chart.notes.some(n=>Object.keys(n).some(k=>!noteFields.has(k))))
+  !Array.isArray(chart.notes)||chart.notes.some(n=>Object.keys(n).some(k=>!noteFields.has(k))))
   throw Error('Scratch版にない譜面データが含まれています。.rlmapで保存してください。');
  if(chart.missingLinks)throw Error('参照先がないリンクはScratch用に再現できません。.rlmapで保存してください。');
  const label=chart.sortTitle??chart.title,difficulty=chart.sortDifficulty??chart.difficulty;
@@ -112,7 +112,7 @@ export function scratchRowsFor(chart,{mods=[]}={}){
  }
  for(const [key,tag] of [['tempo','bpm'],['speed','spd'],['camera','cam'],['colors','col'],['guides','line']])
   for(const event of chart[key])rows.push(row(tag,...event));
- const output=parseRows(rows)[0];
+ const output=parseRows(rows,{includeEmpty:true})[0];
  const roundTrip=output&&output.title===chart.title&&output.difficulty===chart.difficulty&&
   ['level','sortTitle','sortDifficulty','bpm','offset','edges','tempo','speed','colors','camera','guides'].every(k=>same(output[k],chart[k]))&&
   output.notes.length===chart.notes.length&&output.notes.every((n,i)=>{

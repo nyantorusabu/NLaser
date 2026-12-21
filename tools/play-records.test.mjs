@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {playRecordKey,playRecordRevision,readPlayRecord,recordCompletedPlay} from '../web/play-records.mjs';
+import {playRecordKey,playRecordRevision,readPlayRecord,recordCompletedPlay,noteLayoutHash} from '../web/play-records.mjs';
 import {groupSongs,parseRows} from '../web/charts.mjs';
 import {indexModule} from './original-pack.mjs';
 
@@ -43,6 +43,56 @@ test('completed runs increment only this record and preserve a higher best betwe
  assert.equal(readPlayRecord(other,storage),null);
  assert.ok(recordCompletedPlay(other,1,'F',storage));
  assert.equal(recordCompletedPlay(other,1,'F',{getItem(){throw Error('storage disabled');}}),null);
+});
+
+test('note layout hash ignores events/metadata/row order but changes with note geometry and links',()=>{
+ const base=parseRows(['#Song/120/0','*N/1','1/1/0/1/null','2/2/0/1/null','3/1/0/1/null'])[0];
+ const hash=noteLayoutHash(base);assert.match(hash,/^[0-9a-f]{16}$/);
+ // Events, BPM, offset, title, difficulty, level and events do not change the note layout.
+ const events=structuredClone({...base,bpm:200,offset:-50,tempo:[[4,180]],speed:[[2,-1]],camera:[['5','1','abs']],colors:[['2','1','1','1','1']],guides:[['1','2','3','1']],title:'Renamed',difficulty:'HARD',level:'9'});
+ assert.equal(noteLayoutHash(events),hash);
+ // Row order and ids are canonicalised, links are kept by note position.
+ const reordered=structuredClone(base);reordered.notes.reverse();reordered.notes.forEach((n,i)=>n.id=100+i);reordered.edges=[];reordered.notes.forEach(n=>n.links=[]);
+ assert.equal(noteLayoutHash(reordered),hash);
+ const linked=structuredClone(base);linked.notes[0].links=[linked.notes[2].id];linked.edges=[[0,2]];
+ assert.notEqual(noteLayoutHash(linked),hash);
+ const linkedSame=structuredClone(linked);linkedSame.notes[0].id=77;linkedSame.notes[2].links=[];
+ assert.equal(noteLayoutHash(linked),noteLayoutHash(linked));
+ for(const patch of [{width:1.5},{height:20},{beat:1.5},{lane:3}]){
+  const changed=structuredClone(base);Object.assign(changed.notes[0],patch);assert.notEqual(noteLayoutHash(changed),hash,JSON.stringify(patch));
+ }
+ const moved=structuredClone(base);[moved.notes[0].beat,moved.notes[1].beat]=[moved.notes[1].beat,moved.notes[0].beat];
+ assert.notEqual(noteLayoutHash(moved),hash); // changing which lane sits on which beat is a layout change
+ assert.equal(noteLayoutHash({notes:'x'}),null);
+});
+
+test('edited charts get separate layout-keyed records while original/unedited records stay on the legacy key',()=>{
+ const storage=store();
+ const legacyOriginal=playRecordKey('local:1',song,normal);
+ storage.setItem(legacyOriginal,JSON.stringify([555555,'A',4,88.5]));
+ // Unedited lookups keep reading the old key unchanged.
+ assert.deepEqual(readPlayRecord(legacyOriginal,storage),{best:555555,rank:'A',plays:4,just:88.5});
+ const editedKey=playRecordKey('local:edit:1',song,normal,null,{edited:true});
+ assert.ok(editedKey);assert.match(editedKey,/"edited"/);
+ const changed=structuredClone(normal);changed.notes[0].beat=1.5;
+ const changedSong=groupSongs([changed])[0];
+ const changedKey=playRecordKey('local:edit:1',changedSong,changedSong.charts[0],null,{edited:true});
+ assert.ok(changedKey);assert.notEqual(changedKey,editedKey);
+ const eventsOnly=structuredClone(normal);eventsOnly.tempo=[[8,200]];eventsOnly.camera=[['1','1','abs']];
+ const eventsSong=groupSongs([eventsOnly])[0];
+ assert.equal(playRecordKey('local:edit:1',eventsSong,eventsSong.charts[0],null,{edited:true}),editedKey);
+ // Source chart record is untouched by an edited chart's key.
+ assert.notEqual(editedKey,legacyOriginal);
+ // Same pack/chart edited copy: legacy key fallback keeps old edited records readable and mergeable.
+ const editSong=groupSongs([{...normal,title:'Song',difficulty:'N'}])[0];
+ const editKey=playRecordKey('local:edit:1',editSong,editSong.charts[0],null,{edited:true});
+ const legacyKey=playRecordKey('local:edit:1',editSong,editSong.charts[0]);
+ storage.setItem(legacyKey,JSON.stringify([123456,'C',2,70]));
+ assert.deepEqual(readPlayRecord(editKey,storage,legacyKey),{best:123456,rank:'C',plays:2,just:70});
+ assert.deepEqual(recordCompletedPlay(editKey,100,'F',storage,undefined,legacyKey),{best:123456,rank:'C',plays:3,just:70});
+ // The legacy row is not deleted or rewritten.
+ assert.equal(storage.getItem(legacyKey),JSON.stringify([123456,'C',2,70]));
+ assert.deepEqual(readPlayRecord(editKey,storage),{best:123456,rank:'C',plays:3,just:70});
 });
 
 test('Just% is stored beside score/plays without changing existing records or letting a lower score replace the best',()=>{

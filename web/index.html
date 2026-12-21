@@ -83,6 +83,12 @@
   <button type="button" data-tool="copyNotes" aria-label="コピー"></button>
   <button type="button" data-tool="pasteNotes" aria-label="貼付"></button>
   <button type="button" data-tool="link" aria-label="ノードをリンク" aria-pressed="false" hidden></button>
+  <button type="button" data-tool="meta" aria-label="Map情報"></button>
+  <button type="button" data-tool="inspect" aria-label="ノーツ属性・リンク"></button>
+  <button type="button" data-tool="events" aria-label="イベント編集"></button>
+  <button type="button" data-tool="playHere" aria-label="この位置から試聴"></button>
+  <button type="button" data-tool="playStart" aria-label="先頭から試聴"></button>
+  <button type="button" data-tool="more" aria-label="その他のツール" hidden></button>
   <select data-tool="editStyle" aria-label="Edit Style">
    <option value="re013">Re:013</option><option value="ne013" selected>Ne:013</option><option value="nodenote">NODENOTE</option>
   </select>
@@ -108,6 +114,13 @@
    </div>
   </details>
   <p class="sr-only" role="status"></p>
+  <section class="editor-sheet" data-editor-sheet role="dialog" aria-modal="true" aria-labelledby="editor-sheet-title" hidden>
+   <div class="editor-sheet-card">
+    <header class="editor-sheet-head"><h3 id="editor-sheet-title" tabindex="-1"></h3><button type="button" data-sheet-close aria-label="閉じる">✕</button></header>
+    <div class="editor-sheet-body"></div>
+    <p class="editor-sheet-status" role="status"></p>
+   </div>
+  </section>
   <button type="button" data-tool="mods" aria-label="MapのModを管理" aria-haspopup="dialog"></button>
   <section class="editor-mods" role="dialog" aria-modal="true" aria-labelledby="editor-mods-title" hidden>
    <canvas aria-hidden="true"></canvas>

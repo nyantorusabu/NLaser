@@ -51,7 +51,7 @@ function validateChart(chart){
   finite(chart.bpm,1000)&&chart.bpm>0&&finite(chart.offset,120000)&&int(chart.songRow,maxNotes)&&
   !own(chart,'originalId')&&!own(chart,'catalogueRevision'),'譜面の基本情報が不正です。');
  for(const key of ['sortTitle','sortDifficulty'])if(own(chart,key))check(boundedText(chart[key]),'譜面の名前が不正です。');
- check(list(chart.notes)&&chart.notes.length&&list(chart.edges)&&int(chart.missingLinks,maxNotes),'ノーツ情報が不正です。');
+ check(list(chart.notes)&&list(chart.edges)&&int(chart.missingLinks,maxNotes),'ノーツ情報が不正です。');
  let links=0;
  for(const note of chart.notes){
   check(isObj(note)&&finite(note.beat,10000)&&finite(note.lane,1e6)&&finite(note.height,1e6)&&finite(note.width,1e6)&&
@@ -59,7 +59,7 @@ function validateChart(chart){
   links+=note.links.length;
  }
  check(links<=maxNotes&&chart.edges.every(pair=>list(pair,2)&&pair.length===2&&pair.every(i=>int(i,chart.notes.length-1))),'リンクが不正です。');
- for(const [key,bound,positive] of [['tempo',1000,true],['speed',100,false]]){
+ for(const [key,bound,positive] of [['tempo',1000,true],['speed',1e100,false]]){
   check(list(chart[key])&&chart[key].every(row=>list(row,2)&&row.length===2&&finite(row[0],10000)&&
    finite(row[1],bound)&&(!positive||row[1]>0)),'テンポ・速度データが不正です。');
  }
