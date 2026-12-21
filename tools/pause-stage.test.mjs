@@ -63,7 +63,7 @@ test('Pause button and menu draw the original blue/white/ink palette without HTM
     fillStyle:'',strokeStyle:'',lineWidth:0,lineCap:'',globalAlpha:1,textAlign:'',textBaseline:'',font:'',
     fillRect(...a){rects.push({style:this.fillStyle,alpha:this.globalAlpha,a});},
     strokeRect(...a){rects.push({stroke:this.strokeStyle,a});},
-    beginPath(){},arc(){},moveTo(){},lineTo(){},stroke(){},fill(){},
+    beginPath(){},arc(){},arcTo(){},moveTo(){},lineTo(){},stroke(){},fill(){},closePath(){},
     fillText(t,x,y){texts.push(String(t));},save(){},restore(){},scale(){},translate(){},
   };
   drawPauseButton(ctx,480,360,{mode:'scratch',color:'#ffffff',hovered:false,pixelRatio:1});
