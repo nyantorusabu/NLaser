@@ -10,8 +10,8 @@ import {spriteFile} from './mod-source-fixture.mjs';
 const deps=process.env.RELASER_BROWSER_DEPS,wpe=process.env.RELASER_WEBKIT_PATH;
 const sourceFiles=[
  ['Sprite3 (.sprite3)','special.sprite3','sprite3',spriteFile()],
- ['Hikkaku (.ts)','first.ts','hikkaku-ts',Buffer.from("import { Project } from 'hikkaku';\nexport default new Project();\n")],
- ['専用API (.ts)','second.ts','rustlaser-ts',Buffer.from('globalThis.__rustLaserModExecuted = true;\n')],
+ ['Hikkaku (.ts)','first.ts','hikkaku-ts',Buffer.from("import { Project } from 'hikkaku';\nimport { whenFlagClicked, say } from 'hikkaku/blocks';\nconst project = new Project();\nconst sprite = project.createSprite('MOD-first');\nsprite.run(() => { whenFlagClicked(() => { say('hello'); }); });\nexport default project;\n")],
+ ['専用API (.ts)','second.ts','rustlaser-ts',Buffer.from("import { onFrame, draw } from 'rustlaser';\nonFrame(() => { draw.line(0, 0, 10, 10, 1, '#ffffff'); });\n")],
 ];
 const chartFile=Buffer.from(JSON.stringify({kind:'rustlaser-map',version:1,title:'Mod isolation',project:{targets:[
  {isStage:true,lists:{charts:['譜面データ/charts',[
@@ -84,6 +84,12 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' imports and removes 
    assert.equal(await audioButton.isDisabled(),true);
   }
  }
+ // A hostile TypeScript source is rejected with an explicit message, never added or executed.
+ const [hostileChooser]=await Promise.all([page.waitForEvent('filechooser',{timeout:8000}),tap('専用API (.ts)')]);
+ await hostileChooser.setFiles({name:'hostile.ts',mimeType:'text/plain',buffer:Buffer.from('globalThis.__rustLaserModExecuted = true;\n')});
+ await page.waitForFunction(()=>document.querySelector('.editor-mods [role=status]').textContent.includes('globalThis'));
+ assert.equal(await button('hostile.ts 再生未対応 · Mapから削除').count(),0);
+ assert.equal(await button('second.ts 再生未対応 · Mapから削除').count(),1);
  assert.equal(await manager.getByRole('checkbox').count(),0);
  assert.equal(await manager.getByRole('switch').count(),0);
  assert.equal(await page.evaluate(()=>globalThis.__rustLaserModExecuted),undefined);

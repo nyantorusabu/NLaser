@@ -104,9 +104,12 @@
 
 ## P2 — Mod と互換性の残課題
 
-- [ ] chart-local Sprite3 / Hikkaku TypeScript / 専用API TypeScript 登録・エクスポートの互換性検証。TypeScript実行/静的変換は現在未対応、任意コード実行は不可。安全で限定されたランタイムを設計し、互換性を満たせない場合は明示して拒否。
-- [ ] Modホストのブロック・変数リスト・描画・音声・入力・clone・拡張API・sandbox権限、イベント順序とパフォーマンスを個別に確認。登録できたことを再生互換と同義にしない。
+- [x] chart-local Sprite3 / Hikkaku TypeScript / 専用API TypeScript 登録・エクスポートの互換性検証。TypeScript実行/静的変換は現在未対応、任意コード実行は不可。安全で限定されたランタイムを設計し、互換性を満たせない場合は明示して拒否。
+  - 2026-12-21: `web/mod-ts.mjs`（自前の字句/構文解析とホワイトリスト検証、`eval`/`new Function`/動的 import 不使用）を追加。危険なホスト識別子・プロトタイプ・未対応構文/モジュール/API は `ModSecurityError`/`ModUnsupportedError` で明示拒否。`web/mod-hikkaku.mjs` は Hikkaku の対応サブセット（`Project` / `createSprite` / `createVariable` / `createList` / `run` と `HIKKAKU_BLOCKS`）を Scratch 形スプライトへ静的変換し、`rustlaser-ts` は専用API（`onStart`/`onSignal`/`onFrame`/`stop`/`draw`/`audio`/`input`/`host`）として `web/mod-api.mjs` で有界実行する。`web/mod-sources.mjs` の `inspectModSource` は `limited-sandbox`/`unsupported-blocks`/`rejected` を返し、エディタ新規登録は未対応/危険な TS を明示エラーで拒否、既存 `.rlmap` は `rejectUnsupported:false` で原本バイトを保持する。`.rlmap` は 3 言語とも原本バイトを往復保存、Scratch 書き出しは Mod 付き譜面を拒否、`buildScratchModCandidate` は Sprite3 従来通り・Hikkaku は `compiled`（全 opcode が Scratch core/pen ホワイトリスト内、素材はホスト側で別途必要）・`rustlaser-ts` は `unsupported-language` を返す。`tools/mod-ts.test.mjs` 5 pass、`tools/mod-sources.test.mjs` 5 pass（`.rlmap` 往復・Scratch 拒否含む）、`tools/editor-mod-browser.test.mjs` Chromium 1 pass（危険な TS の拒否と有効な 3 言語の保存を確認、WPE は `RELASER_WEBKIT_PATH` 未設定で SKIP）。固定原本 `MOD-playtutorial`/`MOD-HOW2`/`MOD-STG` は未対応プロシージャ/ブロックとしてコンパイル時に明示拒否されることを確認（`tools/mod-block-runtime.test.mjs`、fixture の動作と実譜面を混同しない）。実プレイへのランタイム接続は未配線。詳細: `docs/mod-runtime.md`。
+- [x] Modホストのブロック・変数リスト・描画・音声・入力・clone・拡張API・sandbox権限、イベント順序とパフォーマンスを個別に確認。登録できたことを再生互換と同義にしない。
+  - 2026-12-21: `web/mod-scratch-runtime.mjs`（Sprite3/Hikkaku 共通のブロックサンドボックス、`compileScratchTarget` が未対応 opcode・未解決プロシージャ・`easyRenderer.text/image/add` をコンパイル時に拒否）と `web/mod-api.mjs`（専用API、`draw.text/image` を明示拒否）を追加。単体 `tools/mod-block-runtime.test.mjs` 8 pass（変数/リスト、演算子、repeat/if/procedures、`easyRenderer.line` → `decodeModDrawCommands`、イベント順序と大小文字無視ブロードキャスト/andWait、キーハット一回発火、audio 許可リスト、input、clone のローカル複製・上限・削除、権限定義、per-tick/total ステップ上限・リスト長・再帰深さ・循環参照、stop 3種、固定原本の明示拒否）と `tools/mod-ts-runtime.test.mjs` 5 pass（Hikkaku 変換→実行→権限、専用API の host スナップショット/描画/音声/入力、権限・サウンド許可リスト・引数検証・無限ループ/配列/ループ回数上限、インタープリタの値サンドボックス）。Chromium `tools/mod-runtime-browser.test.mjs` 1 pass（オフライン性、描画行、権限拒否、無限ループと forever の上限ガードがページを固まらせず返ること、危険ソースの拒否）。sandbox 権限は `draw`/`audio`/`input`/`clone`/`motion`/`looks`/`host` を個別に検証し既定は全拒否。実プレイへの接続はまだ行っていないため「再生対応」とは記載しない。
 - [ ] ブラウザ/端末マトリクス、低性能Android、iOS Safari、Chromium、WebKit、デスクトップ入力の通しQAと性能測定。テスト用fixtureと実譜面・実機の区別を維持。
+  - 2026-12-21 部分対応: ヘッドレス Chromium で Mod サンドボックスのオフライン性・上限ガードの応答時間を確認（`tools/mod-runtime-browser.test.mjs` 1 pass）。WPE WebKit は `RELASER_WEBKIT_PATH` 未設定で SKIP、実機（低性能 Android / iOS Safari）・デスクトップ実機入力・実時間性能測定は未実施のため未チェックのまま。
 
 ## 根拠と最終状態
 
