@@ -7,6 +7,8 @@ cp web/index.html web/style.css web/nyaddon.css web/nyaddon-stage.mjs web/app.mj
 cp web/note-touch.mjs web/replay-webm.mjs web/replay-webcodecs.mjs web/replay-audio-render.mjs web/replay-webm-container.mjs web-dist/
 cp web/profile-migration.mjs web/profile-migration-stage.mjs web-dist/
 cp web/package-migration.mjs web-dist/
+cp web/score-submission.mjs web/map-score-submission.mjs web/scoreboard-client.mjs web/scoreboard-result.mjs web/ranked-score-policy.mjs web-dist/
+node tools/ranked-score-build.mjs
 cp target/wasm32-unknown-unknown/release/rustlaser.wasm web-dist/
 
 mkdir -p web-dist/original-art

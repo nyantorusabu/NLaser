@@ -1,3 +1,5 @@
+import {createRankedTransport} from './ranked-score-policy.mjs';
+import {rankedScoresEnabled} from './ranked-score-settings.mjs';
 const loader=document.getElementById('boot-loader');
 const progress=document.getElementById('boot-progress');
 const message=document.getElementById('boot-message');
@@ -19,7 +21,9 @@ try{
   const name=[record.locator?.title,record.locator?.difficulty,'Replay'].filter(Boolean).join('-');
   return exportReplayWebM(record,{...hooks,filename:name});
  };
- await mountGame({onBootStep,replayExporter});
+ const rankedTransport=createRankedTransport(rankedScoresEnabled);
+ const scoreboards=rankedTransport?{transport:rankedTransport}:undefined;
+ await mountGame({onBootStep,replayExporter,scoreboards});
  loader.hidden=true;
 }catch(error){
  failed=true;

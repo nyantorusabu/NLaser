@@ -7,6 +7,8 @@ for(const [file,type] of [['index.html','text/html; charset=utf-8'],['style.css'
  assets['/'+file]=[type,readFileSync('web-dist/'+file,binary?'base64':'utf8'),binary];
 }
 for(const name of ['package-migration','profile-migration','profile-migration-stage','replay-webm','replay-webcodecs','replay-audio-render','replay-webm-container'])assets['/'+name+'.mjs']=['text/javascript; charset=utf-8',readFileSync('web-dist/'+name+'.mjs','utf8'),false];
+for(const name of ['score-submission','map-score-submission','scoreboard-client','scoreboard-result','ranked-score-policy','ranked-score-settings'])
+ assets['/'+name+'.mjs']=['text/javascript; charset=utf-8',readFileSync('web-dist/'+name+'.mjs','utf8'),false];
 assets['/']=assets['/index.html'];
 assets['/game-sfx/bank.rsf']=['application/octet-stream',readFileSync('web-dist/game-sfx/bank.rsf','base64'),true];
 assets['/game-sfx/NOTICE.txt']=['text/plain; charset=utf-8',readFileSync('web-dist/game-sfx/NOTICE.txt','utf8'),false];
