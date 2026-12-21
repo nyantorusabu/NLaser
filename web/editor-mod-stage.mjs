@@ -1,3 +1,4 @@
+import {setStageTextMode} from './glyph-stage.mjs';
 import {readModSource,MOD_SOURCE_COUNT_LIMIT} from './mod-sources.mjs';
 import {drawOriginalArt} from './original-art.mjs';
 import {focus,glyph,PICK_COLORS} from './picker-stage.mjs';
@@ -31,6 +32,7 @@ export function mountEditorMods(modal,{getChart,changed,onClose}){
   if(!w||!h)return;
   const dw=Math.round(w*dpr),dh=Math.round(h*dpr);
   if(canvas.width!==dw||canvas.height!==dh){canvas.width=dw;canvas.height=dh;}
+  setStageTextMode(ctx,document.body.dataset.screenMode);
   ctx.setTransform(dw/w,0,0,dh/h,0,0);ctx.fillStyle=white;ctx.fillRect(0,0,w,h);
   const [,headY,,headH]=box(back);
   ctx.fillStyle=blue;ctx.fillRect(0,headY,w,headH);

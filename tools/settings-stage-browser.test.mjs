@@ -83,8 +83,8 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' keeps settings and t
   assert.deepEqual(font,['loaded']);
   const pixels=await picker.evaluate(c=>{
     const ctx=c.getContext('2d');
-    const scale=Math.min(c.width/480,c.height/360),left=(c.width-480*scale)/2;
-    const rgb=(x,y)=>[...ctx.getImageData(Math.round(left+x*scale),Math.round(y*scale),1,1).data];
+    const scale=Math.min(c.width/480,c.height/360);
+    const rgb=(x,y)=>[...ctx.getImageData(Math.round(x*scale),Math.round(y*scale),1,1).data];
     return [rgb(210,131),rgb(213,99)];
   });
   assert.deepEqual(pixels,[[170,204,255,255],[255,255,255,255]]);
@@ -94,8 +94,8 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' keeps settings and t
   const settingsStage=page.locator('#settings-canvas');
   assert.ok(await settingsStage.isVisible());
   const canvasColor=await settingsStage.evaluate(c=>{
-    const ctx=c.getContext('2d'),s=Math.min(c.width/480,c.height/360),left=(c.width-480*s)/2,top=(c.height-360*s)/2;
-    return [[25,100],[200,20],[300,42]].map(([x,y])=>[...ctx.getImageData(Math.round(left+x*s),Math.round(top+y*s),1,1).data]);
+    const ctx=c.getContext('2d'),s=Math.min(c.width/480,c.height/360);
+    return [[25,100],[200,20],[300,42]].map(([x,y])=>[...ctx.getImageData(Math.round(x*s),Math.round(y*s),1,1).data]);
   });
   assert.deepEqual(canvasColor,[[170,170,170,255],[170,170,170,255],[170,204,255,255]]);
   assert.equal(await page.locator('#option-offset').evaluate(e=>getComputedStyle(e).opacity),'0');
@@ -107,7 +107,9 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' keeps settings and t
   const canonicalKeys=[[120,140,40],[170,140,40],[220,140,40],[270,140,40]];
   const checkLaneBoxes=async()=>page.waitForFunction(keys=>{
    const zone=document.querySelector('.settings-stage').getBoundingClientRect();
-   const s=Math.min(zone.width/480,zone.height/360),x0=zone.x+(zone.width-480*s)/2,y0=zone.y+(zone.height-360*s)/2;
+   const s=Math.min(zone.width/480,zone.height/360);
+   const fixed=document.body.dataset.screenMode==='scratch';
+   const x0=zone.x+(fixed?(zone.width-480*s)/2:0),y0=zone.y+(fixed?(zone.height-360*s)/2:0);
    const actual=[1,2,3,4].map(i=>{
     const r=document.getElementById('rebind-'+i).getBoundingClientRect();
     return [Math.round((r.x-x0)/s),Math.round((r.y+r.height/2-y0)/s),Math.round(r.width/s)];
@@ -155,6 +157,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' keeps settings and t
   await checkLaneBoxes();
   await mode('native');
   await checkLaneBoxes();
+  if(process.env.RELASER_SCREENSHOTS)await page.screenshot({path:join(process.env.RELASER_SCREENSHOTS,`${engine.replaceAll(' ','-')}-settings-844x390.png`)});
   const box=await fx.boundingBox();
   assert.ok(box.width>150&&box.y+box.height<390);
   await music.focus();await page.keyboard.press('ArrowLeft');
@@ -193,6 +196,10 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' keeps settings and t
   await page.waitForFunction(()=>{const r=document.querySelector('#option-sfx').getBoundingClientRect();return r.left>=0&&r.right<=390;},{},{polling:20,timeout:3000});
   await checkLaneBoxes();
   const portrait=await fx.boundingBox(), modeBox=await page.locator('#option-mode-native').boundingBox();
+  const portraitBack=await page.locator('#settings-close').boundingBox();
+  assert.equal(portraitBack.y,0);assert.equal(portraitBack.height,780);
+  assert.ok(Math.abs(modeBox.y-271*390/480)<1);
+  if(process.env.RELASER_SCREENSHOTS)await page.screenshot({path:join(process.env.RELASER_SCREENSHOTS,`${engine.replaceAll(' ','-')}-settings-390x780.png`)});
   assert.ok(portrait.x>=0&&portrait.x+portrait.width<=390&&portrait.y+portrait.height<modeBox.y);
   await page.setViewportSize({width:844,height:390});
   await mode('native');

@@ -9,7 +9,8 @@ test('Scratch row definitions keep each mode’s coordinate transform',()=>{
   assert.equal(l.first-l.top,26);
   assert.ok(Math.abs(l.height*l.sy+2*l.py-h)<1e-8);
   assert.ok(Math.abs(l.width*l.sx+2*l.px-w)<1e-8);
-  assert.deepEqual([l.width,l.height],[480,360]);
+  if(mode==='scratch')assert.deepEqual([l.width,l.height],[480,360]);
+  else assert.ok(l.width>480||l.height>360);
   assert.equal(l.sx,l.sy);
  }
 });
@@ -82,4 +83,18 @@ test('scroll input maps the painted track in both viewport orientations',()=>{
   for(const [input,output] of [[-.5,0],[0,0],[.5,.5],[1,1],[1.5,1]])
    assert.ok(Math.abs(at(input)-output)<1e-10);
  }
+});
+
+
+test('an outgoing selected capsule clears the ultra-wide Full list without delaying the authored phase',()=>{
+ const L=pickerLayout(2560,1080,'native','difficulty');
+ const ctx=new Proxy({}, {get(target,key){return target[key]??(()=>{});}});
+ const moves=[];
+ ctx.translate=(x,y)=>moves.push([x,y]);
+ const authoredTravel=2000*(.6-.15)**2,plainTravel=720;
+ drawPicker(ctx,L,{rows:[{name:'First',level:'3'},{name:'Second',level:'5'}],scroll:0,
+  title:'Title',exiting:0,motion:{rows:plainTravel,selectedRows:authoredTravel,top:-216,left:-144,right:144}});
+ assert.ok(moves.some(([x,y])=>y===0&&Math.abs(x-authoredTravel*L.rows[2]/349)<1e-9));
+ assert.ok(101+authoredTravel<=L.right,'uncorrected travel leaves part visible');
+ assert.ok(101+authoredTravel*L.rows[2]/349>L.right,'corrected travel clears the clip');
 });

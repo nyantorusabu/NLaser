@@ -13,6 +13,7 @@ export function normalizeScrollSpeed(value){
  return Math.round(Math.min(MAX_SCROLL_SPEED,Math.max(MIN_SCROLL_SPEED,finite))*10)/10;
 }
 export const laneX = lane => -125 + lane*50;
+export const NOTE_HALF_DEPTH=6;
 export const noteEdges = (lane, width) => [laneX(lane)-width*25+3, laneX(lane)+width*25-3];
 
 export function stageCameraTransform([x,y,z,rx,ry,rz]) {
@@ -27,8 +28,8 @@ export function stageCameraTransform([x,y,z,rx,ry,rz]) {
   };
 }
 
+const near=1;
 export function clipStageCameraSegment(a,b) {
-  const near=1;
   if(!a.every(Number.isFinite)||!b.every(Number.isFinite)||a[2]<near&&b[2]<near)return null;
   const clip=(from,to)=>{
     const f=(near-from[2])/(to[2]-from[2]);
@@ -47,7 +48,20 @@ export function cameraProjection(camera, width, height) {
     return [width/2+px*factor,height/2-py*factor,factor];
   };
   const segment=(p,q)=>clipStageCameraSegment(toCamera(p),toCamera(q))?.map(pixel)??null;
-  return {toCamera,segment, centerX:width/2, centerY:height/2, point:p=>{const q=toCamera(p);return q[2]>=1?pixel(q):null;}};
+  const polygon=points=>{
+    const ring=points.map(toCamera), result=[];
+    if(!ring.every(q=>q.every(Number.isFinite)))return result;
+    for(let i=0;i<ring.length;i++){
+      const a=ring[i],b=ring[(i+1)%ring.length],visible=a[2]>=near;
+      if(visible)result.push(pixel(a));
+      if(visible!==(b[2]>=near)){
+        const clipped=clipStageCameraSegment(a,b);
+        if(clipped)result.push(pixel(clipped[visible?1:0]));
+      }
+    }
+    return result;
+  };
+  return {toCamera,segment,polygon,centerX:width/2,centerY:height/2,point:p=>{const q=toCamera(p);return q[2]>=near?pixel(q):null;}};
 }
 
 // Reproduce the original tapered drawLINE as a series of round pen strokes.
@@ -94,8 +108,8 @@ export function spatialLineStrokes(first,second) {
 export function visitAuthoredNote({lane,width,height}, depth, shadow, visit) {
   if(shadow&&!(height>0))return;
   const [left,right]=noteEdges(lane,width), y=shadow?0:height*.75;
-  const ln=[left,y,depth-6], lf=[left,y,depth+6];
-  const rn=[right,y,depth-6], rf=[right,y,depth+6];
+  const ln=[left,y,depth-NOTE_HALF_DEPTH], lf=[left,y,depth+NOTE_HALF_DEPTH];
+  const rn=[right,y,depth-NOTE_HALF_DEPTH], rf=[right,y,depth+NOTE_HALF_DEPTH];
   const thin=Math.abs(width-.12)<1e-6;
   if(shadow){
     visit(rn,rf);
@@ -332,23 +346,17 @@ export function drawPlayHud(ctx, projection, w, h, chart, hud, effects, t, color
   ctx.globalAlpha=1;
 }
 
-export function touchLaneBoundaries(projection, width) {
-  const dividers=[-50,0,50].map(x=>projection.point([x,0,0])?.[0]/width);
-  if(dividers[0]>0&&dividers[1]>dividers[0]&&dividers[2]>dividers[1]&&dividers[2]<1)return dividers;
-  return [.25,.5,.75];
-}
-
 // NYADDON default Type 1, from the four ntouch.1.* stage costumes at 100%.
 const authoredTouchDividers=[151.84212,240,328.15788];
 const authoredTouchOverlap=[[151,153],[239,242],[328,330]];
 const equalTouchOverlap=[[119,122],[239,242],[359,362]];
 const touchStageWidth=(width,height)=>Math.min(width,height*4/3);
 export function normalizeTouchLayout(mode){
-  return mode==='equal'||mode==='dynamic'?mode:'fixed';
+  return mode==='dynamic'?'note':mode==='equal'||mode==='note'?mode:'fixed';
 }
-export function touchLayoutBoundaries(mode,width,height,screenMode,projection){
+export function touchLayoutBoundaries(mode,width,height){
   if(!(width>0&&height>0)||mode==='equal')return [.25,.5,.75];
-  if(mode==='dynamic')return touchLaneBoundaries(projection,width);
+  if(mode==='note'||mode==='dynamic')return [];
   // Match the untouched 480px stage in either mode.
   const stageWidth=touchStageWidth(width,height);
   return authoredTouchDividers.map(x=>.5+(x/480-.5)*stageWidth/width);
@@ -362,6 +370,7 @@ export function touchLane(x,left,width,dividers) {
 }
 
 export function touchContactMask(x,{left,width,height},dividers,layout,screenMode){
+  if(layout==='note'||layout==='dynamic')return 0;
   const lane=touchLane(x,left,width,dividers);
   if(lane===null)return 0;
   if(layout==='fixed'||layout==='equal'){

@@ -88,7 +88,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' edits with Edit Styl
   await styleSelect.selectOption('re013');
   assert.equal(await page.evaluate(()=>localStorage.getItem('rustlaser-edit-style')),'re013');
   assert.equal(await page.locator('[data-tool=xGrid]').evaluate(el=>el.hidden),true);
-  assert.equal(await page.locator('[data-tool=link]').evaluate(el=>el.hidden),true);
+  assert.equal(await button('ノーツ・ガイドをつなぐ').isVisible(),true);
   await styleSelect.selectOption('nodenote');
   assert.equal(await page.locator('[data-tool=xGrid]').evaluate(el=>el.hidden),false);
 

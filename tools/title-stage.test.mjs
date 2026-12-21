@@ -12,9 +12,12 @@ test('uses source splash boundaries and quadratic logo entrance through WASM',as
  assert.deepEqual(titleTiming(0),{part:'creator',alpha:0});
  assert.deepEqual(titleTiming(400),{part:'creator',alpha:1});
  assert.equal(titleTiming(1400).part,'icon');
- assert.deepEqual(titleTiming(1400).trail,[-150,-150,-150]);
+ // Scratch TITLE.draw.sub / oM: quadratic before the delay, hold after.
+ assert.deepEqual(titleTiming(1400).trail.map(Math.round),[350,570,830]);
+ assert.deepEqual(titleTiming(1700).trail.map(Math.round),[-70,30,170]);
+ assert.deepEqual(titleTiming(1950).trail.map(Math.round),[-150,-145,-105]);
+ assert.deepEqual(titleTiming(2099).trail.map(Math.round),[-150,-150,-150]);
  assert.equal(titleTiming(1400).center,false);
- assert.equal(titleTiming(2099).trail.length,3);
  assert.deepEqual(titleTiming(2101),{part:'icon',trail:[],center:true});
  assert.deepEqual(titleTiming(2201),{part:'icon',trail:[],center:false});
  assert.equal(titleTiming(2399).part,'icon');
@@ -25,16 +28,17 @@ test('uses source splash boundaries and quadratic logo entrance through WASM',as
  assert.deepEqual(titleTiming(500,true),{part:'exit',x:-100,y:-25,size:550,angle:125});
  assert.deepEqual(titleTiming(801,true),{part:'departed'});
 });
-test('Full preserves settings and picker coordinates within the original plane',()=>{
+test('Full gives the original UI a larger unscaled logical plane',()=>{
  for(const [w,h] of [[390,780],[844,390],[1009,467],[325,200]]){
   const fixed=pickerLayout(480,360,'scratch','difficulty'),full=pickerLayout(w,h,'native','difficulty');
-  assert.deepEqual(full.rows,fixed.rows);
-  assert.deepEqual(full.controls,fixed.controls);
+  assert.deepEqual(full.rows.slice(0,2),fixed.rows.slice(0,2));
+  assert.equal(full.rows[1]+full.rows[3],full.height);
+  assert.equal(full.rows[0]+full.rows[2],full.width-20);
   assert.equal(full.sx,full.sy);
-  assert.equal(full.px,(w-480*full.sx)/2);assert.equal(full.py,(h-360*full.sy)/2);
+  assert.equal(full.px,0);assert.equal(full.py,0);
+  assert.ok(Math.abs(full.sx*full.width-w)<1e-8&&Math.abs(full.sy*full.height-h)<1e-8);
   const settings=settingsLayout(w,h,'native');
-  assert.deepEqual(settings.controls,settingsLayout(480,360,'scratch').controls);
-  assert.deepEqual(settings.controls['settings-close'],[0,0,50,360]);
+  assert.deepEqual(settings.controls['settings-close'],[0,0,50,full.height]);
  }
 });
 test('all named original sprites are packaged as images, not recast controls',async()=>{

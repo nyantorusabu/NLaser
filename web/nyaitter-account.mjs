@@ -1,4 +1,5 @@
-const BASE='/api/account/nyaitter';
+const relativeBase=new URL('./api/account/nyaitter/',import.meta.url);
+const BASE=/^https?:$/.test(relativeBase.protocol)?relativeBase.pathname.slice(0,-1):'/api/account/nyaitter';
 const unavailable=Object.freeze({available:false,linked:false});
 
 function readSession(value){

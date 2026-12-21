@@ -1,4 +1,5 @@
 import {validateModSourceSet} from './mod-sources.mjs';
+import {editGuideRows,toggleGuideConnection} from './guide-links.mjs';
 
 // Re:LASER EDITOR.draw.addNotes (ao+) and editor geometry.
 // Working copy only: note objects keep stable identity until indices are emitted.
@@ -60,6 +61,23 @@ export function editorLabel(value,{allowEmpty=false,max=240}={}){
 }
 function metaValue(draft,key){return draft[key];}
 function eventRows(draft,type){return Array.isArray(draft[type])?draft[type]:[];}
+
+// Original main/atA and main/atZ: the event tool toggles one lane at its
+// snapped beat. Guide notes have a different tool and are not event lanes.
+export const classicEventTracks=Object.freeze([
+ {type:'speed',label:'速度',x:187,color:'#0000ff'},
+ {type:'tempo',label:'BPM',x:207,color:'#00bb00'},
+ {type:'camera',label:'カメラ',x:227,color:'#ff0000'},
+ {type:'colors',label:'色',x:453,color:'#a600cc'},
+].map(Object.freeze));
+export function classicEventDefault(type,beat,bpm,divide){
+ const length=String(Number((1/divide).toFixed(3)));
+ if(type==='speed')return [beat,1];
+ if(type==='tempo')return [beat,bpm];
+ if(type==='camera')return [String(beat),length,'0','0','0','0','0','0'];
+ if(type==='colors')return [String(beat),length,'null','null','null'];
+ throw Error('不明なイベントの種類です。');
+}
 
 export function cleanEventRow(type,row){
  if(!EVENT_TYPES.includes(type))throw Error('不明なイベントの種類です。');
@@ -261,6 +279,17 @@ export function openChartEdit(source){
     refreshLinked();return true;
    });
   },
+  toggleClassicNoteLink(first,second){
+   if(!draft.notes.includes(first)||!draft.notes.includes(second))return false;
+   if(first===second)return this.setLinks(first,[]);
+   if(first.beat>second.beat)[first,second]=[second,first];
+   const existing=connections.find(([a,b])=>a===first&&b===second||a===second&&b===first);
+   return existing?this.unlinkNotes(...existing):this.linkNotes(first,second);
+  },
+  toggleClassicGuideLink(first,second){
+   const next=toggleGuideConnection(draft.guides,first,second);
+   return next?mutate(()=>{draft.guides=next;return true;}):false;
+  },
   linkNotes(a,b){
    if(!a||!b||a===b||!draft.notes.includes(a)||!draft.notes.includes(b))return false;
    if(connections.some(([x,y])=>x===a&&y===b||x===b&&y===a))return false;
@@ -453,8 +482,38 @@ export function openChartEdit(source){
   events(){
    return snapshotEvents();
   },
+  toggleClassicEvent(type,beat,divide){
+   const row=cleanEventRow(type,classicEventDefault(type,beat,draft.bpm,divide));
+   const rows=eventRows(draft,type);
+   const match=rows.findIndex(existing=>Number(existing[0])===beat);
+   return mutate(()=>{
+    if(match>=0)rows.splice(match,1);
+    else {rows.push(row);sortEvents(type);}
+    return true;
+   });
+  },
+  toggleGuide(beat,lane,height=0){
+   if(!Number.isFinite(lane)||lane<.5||lane>4.5||!Number.isFinite(height))return false;
+   const row=cleanEventRow('guides',[beat,lane,height,'null']);
+   const rows=draft.guides;
+   const index=rows.findIndex(r=>Number(r[0])===beat&&Number(r[1])===lane&&Number(r[2])===height);
+   return mutate(()=>{draft.guides=editGuideRows(rows,index<0?rows.length:index,index<0?row:null);return true;});
+  },
+  moveClassicGuide(index,beat,lane,height){
+   const rows=draft.guides,old=rows[index];
+   if(!Number.isInteger(index)||!old||!Number.isFinite(beat)||Math.abs(beat)>10000||
+    !Number.isFinite(lane)||lane<.5||lane>4.5||!Number.isFinite(height)||
+    (height!==Number(old[2])&&(height<0||height>100)))return false;
+   const next=old.slice();
+   for(const [i,value] of [beat,lane,height].entries()){
+    if(value!==Number(old[i]))next[i]=String(value);
+   }
+   if(next.every((value,i)=>value===old[i]))return false;
+   return mutate(()=>{draft.guides=editGuideRows(rows,index,next,{move:true});return true;});
+  },
   addEvent(type,row){
    const clean=cleanEventRow(type,row);
+   if(type==='guides')return mutate(()=>{draft.guides=editGuideRows(draft.guides,draft.guides.length,clean);return true;});
    return mutate(()=>{eventRows(draft,type).push(clean);draft[type]=eventRows(draft,type);sortEvents(type);return true;});
   },
   updateEvent(type,index,row){
@@ -462,11 +521,13 @@ export function openChartEdit(source){
    if(!Number.isInteger(index)||index<0||index>=rows.length)throw Error('イベントが見つかりません。');
    const clean=cleanEventRow(type,row);
    if(JSON.stringify(rows[index])===JSON.stringify(clean))return false;
+   if(type==='guides')return mutate(()=>{draft.guides=editGuideRows(rows,index,clean);return true;});
    return mutate(()=>{rows[index]=clean;sortEvents(type);return true;});
   },
   removeEvent(type,index){
    const rows=eventRows(draft,type);
    if(!Number.isInteger(index)||index<0||index>=rows.length)return false;
+   if(type==='guides')return mutate(()=>{draft.guides=editGuideRows(rows,index,null);return true;});
    return mutate(()=>{rows.splice(index,1);return true;});
   },
   value(){

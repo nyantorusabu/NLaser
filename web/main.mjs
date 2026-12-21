@@ -14,7 +14,12 @@ try{
  const {mountGame,bootAssetCount}=await import('./app.mjs');
  progress.max=bootAssetCount;
  onBootStep('application');
- await mountGame({onBootStep});
+ const replayExporter=async(record,hooks)=>{
+  const {exportReplayWebM}=await import('./replay-webm.mjs');
+  const name=[record.locator?.title,record.locator?.difficulty,'Replay'].filter(Boolean).join('-');
+  return exportReplayWebM(record,{...hooks,filename:name});
+ };
+ await mountGame({onBootStep,replayExporter});
  loader.hidden=true;
 }catch(error){
  failed=true;

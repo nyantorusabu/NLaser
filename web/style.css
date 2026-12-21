@@ -5,9 +5,6 @@
 *{box-sizing:border-box}
 body{margin:0}
 main{min-height:100dvh}
-@keyframes ui-fade-in{from{opacity:0}to{opacity:1}}
-@keyframes ui-sheet-in{from{opacity:0;transform:translateY(10px) scale(.985)}to{opacity:1;transform:none}}
-@keyframes ui-menu-in{from{opacity:0;transform:translateY(-6px) scale(.985)}to{opacity:1;transform:none}}
 @keyframes ui-toast-in{from{opacity:0;translate:-50% 10px}to{opacity:1;translate:-50% 0}}
 @keyframes ui-boot-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important;scroll-behavior:auto!important}}
@@ -32,11 +29,28 @@ canvas{display:block;width:100%;height:auto;aspect-ratio:800/475}
 body[data-phase=ended] :is(.track,.keys,details,footer,#status){display:none}
 .result{position:absolute;inset:0;pointer-events:none;container-type:size}
 #result-back{display:block}
-body:is([data-phase=playing],[data-phase=paused],[data-picker-exit]) #status{display:none}
+#result-replay-actions{--unit:min(calc(100cqw / 480),calc(100cqh / 360));position:absolute;top:calc(10 * var(--unit));right:calc(9 * var(--unit));display:flex;gap:calc(5 * var(--unit));pointer-events:auto}
+#result-replay-actions button{width:calc(86 * var(--unit));height:calc(37 * var(--unit));border:0;border-radius:calc(5 * var(--unit));background:transparent;padding:0;touch-action:manipulation}
+@media(pointer:coarse){#result-replay-actions{top:max(0px,calc(28.5 * var(--unit) - 22px))}#result-replay-actions button{height:max(44px,calc(37 * var(--unit)))}}
+#result-replay-actions button:focus-visible{outline:2px solid white;outline-offset:1px}
+#result-replay-actions button:hover:not(:disabled){background:#ffffff22}
+.replay-retention{position:relative;flex:none}
+.replay-retention input{position:absolute;inset:0;width:100%;height:100%;box-sizing:border-box;cursor:text}
+#replay-history-list{display:flex;flex-direction:column;gap:6px}
+#replay-history-list:empty{display:none}
+
+body[data-screen-mode=native] #result-back{
+ left:max(calc(var(--hit) / 2),calc(30 * var(--stage-unit)));
+ top:max(calc(var(--hit) / 2),calc(30 * var(--stage-unit)))
+}
+@media(pointer:coarse){
+ body[data-screen-mode=native] #result-back{--hit:calc(66 * var(--stage-unit))}
+}
+body:is([data-phase=playing],[data-phase=paused],[data-phase=replay],[data-picker-exit]) #status{display:none}
 body[data-phase=starting] #canvas{visibility:hidden}
 body[data-phase=starting] #stop{color:var(--stage-ink)}
-body:is([data-phase=starting],[data-phase=playing]) #stop{display:grid}
-body:is([data-phase=starting],[data-phase=playing],[data-phase=paused],[data-phase=ended]) #canvas{height:100dvh;aspect-ratio:auto;touch-action:none}
+body:is([data-phase=starting],[data-phase=playing],[data-phase=replay]) #stop{display:grid}
+body:is([data-phase=starting],[data-phase=playing],[data-phase=paused],[data-phase=ended],[data-phase=replay]) #canvas{height:100dvh;aspect-ratio:auto;touch-action:none}
 body[data-picker-exit] .field,body:is([data-phase=title],[data-phase=songs],[data-phase=difficulty],[data-phase=packs]) .field{display:none}
 body:not([data-phase=title]) .entry{display:none}
 .boot-loader{position:absolute;inset:0;z-index:5;display:grid;place-items:center;background:#fff;color:var(--relaser-ink);color-scheme:light}
@@ -49,18 +63,18 @@ body:not([data-phase=title]) .entry{display:none}
 #boot-retry{border:2px solid var(--relaser-blue);border-radius:999px;background:#fff;color:var(--relaser-blue);padding:8px 22px;min-height:44px;font:700 .95rem system-ui,sans-serif;transition:background var(--dur-fast) var(--ease-out),color var(--dur-fast) var(--ease-out),transform var(--dur-fast) var(--ease-out)}
 #boot-retry:hover{background:var(--relaser-blue);color:#fff}
 #boot-retry:active{transform:scale(.96)}
-@media (prefers-reduced-motion:no-preference){.entry:not([hidden]),.song-picker:not([hidden]),.settings-stage:not([hidden]),.account-stage:not([hidden]),#nyaddon:not([hidden]),#results:not([hidden]){animation:ui-fade-in var(--dur-base) var(--ease-out) both}}
+/* Scene motion belongs to its Canvas timeline. Do not fade the stage wrapper:
+   title/menu/result already draw authored frames, and Manage Package opens instantly.
+   Modal backdrops are static while a panel is open, not scene transitions. */
 .entry{position:relative;min-height:100dvh;background:#fff;display:grid;place-items:center;color:var(--stage-purple);overflow:hidden}
 #title-canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;aspect-ratio:auto}
 .entry-content{display:contents}
 .entry h1{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 #start{position:absolute;opacity:0;min-width:0;min-height:0;padding:0;-webkit-tap-highlight-color:transparent}
-.entry.title-intro :is(#start,#title-account){pointer-events:none}
-#title-account{position:absolute;z-index:2;opacity:0;min-width:0;min-height:0;padding:0;margin:0;-webkit-tap-highlight-color:transparent}
+.entry.title-intro #start{pointer-events:none}
 .title-volume{position:absolute;z-index:1}
 .title-volume :is(button,input){position:absolute;margin:0;padding:0;opacity:0;min-width:0;min-height:0}
 .title-volume input{touch-action:none;cursor:ew-resize}
-.credit{pointer-events:none;position:absolute;top:max(12px,env(safe-area-inset-top));right:16px;margin:0;display:flex;gap:12px;color:#646e84;font:700 .76rem ui-monospace,monospace}
 /* The selection scene is painted in Canvas. These controls are an invisible
    browser input/semantic layer placed from the same stage coordinates. */
 .menu-settings{display:grid;place-items:center;min-width:48px;min-height:48px;padding:7px}
@@ -76,18 +90,12 @@ body:not([data-phase=songs]):not([data-phase=difficulty]) :is(#picker-practice,#
 .song-picker button svg{display:none}
 .song-picker:is(.pick-entering,.pick-exiting) :is(button,input,#pick-list,.pick-scroll-rail){pointer-events:none}
 .song-picker button[id]{position:absolute;min-width:0;min-height:0;padding:0;z-index:1}
-.song-picker :is(#picker-settings,#picker-account){z-index:2}
+.song-picker #picker-settings{z-index:2}
 #pick-list{position:absolute;overflow-x:hidden;overflow-y:auto;scrollbar-width:none;overscroll-behavior:contain;padding-bottom:84px;scroll-padding-bottom:84px}
 #pick-list::-webkit-scrollbar{display:none}
 #pick-list button{display:block;min-width:0;width:100%;height:var(--pick-pitch,60px);padding:0}
 .pick-scroll-rail{position:absolute;z-index:1;min-width:0;min-height:0;padding:0;inset:0 0 0 auto;width:4.167%;touch-action:none;cursor:ns-resize}
 body[data-phase=settings] :is(.field,.song-picker,.entry){display:none}
-body[data-phase=account] :is(.field,.song-picker,.entry,.settings-stage){display:none}
-/* Nyaitter account stage: Canvas scene plus invisible native controls. */
-.account-stage{width:100%;height:100dvh;position:relative;overflow:hidden;background:#fff}
-#account-canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;aspect-ratio:auto}
-.account-stage button[id]{position:absolute;opacity:0;min-width:0;min-height:0;padding:0;margin:0;border:0;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
-body[data-screen-mode=scratch] .account-stage{height:100%;min-height:0}
 /* Original OPTION stage drawing lives in Canvas. DOM is only the native
    input/focus, readout and scroll layer, shared by all settings panels. */
 .settings-stage{width:100%;height:100dvh;position:relative;overflow:hidden;background:#fff}
@@ -102,18 +110,33 @@ body[data-screen-mode=scratch] .account-stage{height:100%;min-height:0}
 .settings-panel.options{position:absolute;opacity:0;display:flex;flex-direction:column;gap:6px;overflow:auto;overscroll-behavior:contain;scrollbar-width:none}
 .options :is(button,label,a,#music-context,#music-name,.option-readout){flex:none;display:flex;align-items:center;padding:4px 12px;min-height:44px;margin:0;text-align:left;cursor:pointer}
 .options :is(#music-context,#music-name,.option-readout){min-height:34px;cursor:default}
+#migration-profile-section,#migration-package-choices:not([hidden]){display:contents}
+#migration-profile-section>.option-readout{overflow-wrap:anywhere}
 .options #music-actions{display:grid;gap:6px}
+body[data-screen-mode=native] .settings-panel.options,
+body[data-screen-mode=native] .options #music-actions{gap:calc(6 * var(--settings-unit))}
+body[data-screen-mode=native] .options :is(button,label,a,#music-context,#music-name,.option-readout){
+ padding:calc(4 * var(--settings-unit)) calc(12 * var(--settings-unit));
+ min-height:calc(var(--settings-row-units,44) * var(--settings-unit))
+}
+body[data-screen-mode=native] .options :is(#music-context,#music-name,.option-readout){min-height:calc(34 * var(--settings-unit))}
+/* Same logical targets at equal aspect ratios; 66 units also cover a 44px
+   touch at 320px portrait width without changing the layout at a breakpoint. */
+@media (pointer:coarse){
+ body[data-screen-mode=native] .settings-panel.options{--settings-row-units:66}
+}
+
 #status:empty,#settings-status:empty{display:none}
 #status{color:var(--relaser-ink);background:#fff;border:2px solid var(--relaser-blue);border-radius:14px;box-shadow:0 10px 28px #14123a33;padding:10px 16px;overflow-wrap:anywhere;margin:0;position:fixed;bottom:max(34px,env(safe-area-inset-bottom));left:50%;translate:-50% 0;width:min(calc(100% - 26px),520px);pointer-events:none;font:600 .9rem MenuJapanese,system-ui,sans-serif;animation:ui-toast-in var(--dur-base) var(--ease-out) both}
 
-body:is([data-phase=starting],[data-phase=playing],[data-phase=paused],[data-phase=ended]) .field{height:100dvh;background:#000;touch-action:none}
+body:is([data-phase=starting],[data-phase=playing],[data-phase=paused],[data-phase=ended],[data-phase=replay]) .field{height:100dvh;background:#000;touch-action:none}
 body[data-phase=starting] .field{background:#fff}
-body[data-screen-mode=scratch]:is([data-phase=starting],[data-phase=playing],[data-phase=paused],[data-phase=ended]) :is(#canvas,.hud,.result){
+body[data-screen-mode=scratch]:is([data-phase=starting],[data-phase=playing],[data-phase=paused],[data-phase=ended],[data-phase=replay]) :is(#canvas,.hud,.result){
  position:absolute;inset:auto;top:50%;left:50%;translate:-50% -50%;
  width:min(100vw,calc(100dvh * 4 / 3));height:min(100dvh,calc(100vw * 3 / 4))
 }
-body[data-screen-mode=scratch]:is([data-picker-exit],:not([data-phase=playing],[data-phase=starting],[data-phase=paused],[data-phase=ended])) main{display:grid;place-items:center;background:#000}
-body[data-screen-mode=scratch]:is([data-picker-exit],:not([data-phase=playing],[data-phase=starting],[data-phase=ended])) .cabinet{
+body[data-screen-mode=scratch]:is([data-picker-exit],:not([data-phase=playing],[data-phase=starting],[data-phase=paused],[data-phase=ended],[data-phase=replay])) main{display:grid;place-items:center;background:#000}
+body[data-screen-mode=scratch]:is([data-picker-exit],:not([data-phase=playing],[data-phase=starting],[data-phase=ended],[data-phase=replay])) .cabinet{
  width:min(100vw,calc(100dvh * 4 / 3));height:min(100dvh,calc(100vw * 3 / 4));overflow:hidden
 }
 body[data-screen-mode=scratch] :is(.entry,.song-picker,.result,.settings-stage){height:100%;min-height:0}
@@ -122,7 +145,6 @@ body[data-phase=packs] :is(#offset-minus,#offset-plus){display:none}
 
 body[data-phase=editor] :is(.entry,.field,.song-picker,#status,.keys){display:none}
 #chart-editor{position:relative;width:100%;height:100dvh;overflow:hidden;background:#fff}
-@media (prefers-reduced-motion:no-preference){#chart-editor:not([hidden]){animation:ui-fade-in var(--dur-base) var(--ease-out) both}}
 body[data-screen-mode=scratch] #chart-editor{height:100%;min-height:0}
 #chart-editor canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;aspect-ratio:auto}
 /* Only the canvas tool layer and the two dialogs' own overlay buttons are
@@ -140,10 +162,9 @@ body[data-screen-mode=scratch] #chart-editor{height:100%;min-height:0}
 #chart-editor [data-tool=grid]{touch-action:none}
 #chart-editor [role=dialog]{position:absolute;inset:0;z-index:1}
 
-#chart-editor .editor-sheet{position:absolute;inset:0;z-index:4;background:rgba(18,16,40,.44);backdrop-filter:blur(2px);display:grid;place-items:center;padding:14px;box-sizing:border-box}
+#chart-editor .editor-sheet{position:absolute;inset:0;z-index:4;background:#17153b3d;display:grid;place-items:center;padding:14px;box-sizing:border-box}
 #chart-editor .editor-sheet[hidden]{display:none}
-#chart-editor .editor-sheet:not([hidden]){animation:ui-fade-in var(--dur-fast) var(--ease-out) both}
-#chart-editor .editor-sheet-card{width:min(460px,100%);max-height:100%;overflow:auto;overscroll-behavior:contain;background:var(--ed-bg,#fff);color:var(--ed-ink,#232064);border:2px solid var(--ed-accent,#6666ff);border-radius:16px;box-shadow:0 18px 44px #0006;padding:14px 16px 16px;display:grid;gap:12px;box-sizing:border-box;animation:ui-sheet-in var(--dur-base) var(--ease-out) both}
+#chart-editor .editor-sheet-card{width:min(460px,100%);max-height:100%;overflow:auto;overscroll-behavior:contain;background:var(--ed-bg,#fff);color:var(--ed-ink,#232064);border:2px solid var(--ed-accent,#6666ff);border-radius:16px;box-shadow:0 18px 44px #0006;padding:14px 16px 16px;display:grid;gap:12px;box-sizing:border-box}
 #chart-editor .editor-sheet-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
 #chart-editor .editor-sheet-head h3{margin:0;font:600 1.05rem MenuPixel,MenuJapanese,system-ui,sans-serif;letter-spacing:.02em;color:var(--ed-accent,#6666ff)}
 #chart-editor .editor-sheet-head button{min-width:44px;min-height:44px;padding:0;border:1.5px solid var(--ed-line,#b8b8c8);border-radius:12px;background:transparent;color:inherit;font:600 1rem system-ui,sans-serif}
@@ -171,7 +192,6 @@ body[data-screen-mode=scratch] #chart-editor{height:100%;min-height:0}
 #chart-editor .editor-sheet-item{border:1.5px solid var(--ed-line,#d0d4dc);border-radius:12px;padding:8px;display:grid;gap:8px}
 
 #chart-editor .editor-mods{z-index:2}
-#chart-editor .editor-mods:not([hidden]){animation:ui-fade-in var(--dur-base) var(--ease-out) both}
 #chart-editor .editor-mods [data-mod-back]{left:0;top:0;width:100%;height:52px}
 #chart-editor .editor-mod-scroll{position:absolute;top:52px;bottom:35px;left:0;right:0;overflow:auto;padding:10px 14px 28px;overscroll-behavior:contain;scrollbar-width:none;display:flex;flex-direction:column;gap:8px}
 #chart-editor .editor-mod-scroll :is(h4,button){position:relative;display:block;width:100%;min-height:44px;opacity:0;margin:0;padding:0;border:0;touch-action:pan-y}
@@ -180,15 +200,14 @@ body[data-screen-mode=scratch] #chart-editor{height:100%;min-height:0}
 #chart-editor [data-editor-export]{position:absolute;z-index:1}
 #chart-editor [data-editor-export] summary{box-sizing:border-box;cursor:pointer;height:100%;list-style:none;opacity:0;touch-action:manipulation}
 #chart-editor [data-editor-export] summary::-webkit-details-marker{display:none}
-#chart-editor .editor-export-menu{position:absolute;top:calc(100% + 4px);left:min(0px,calc(var(--export-right-space,272px) - min(17rem,calc(100vw - 12px))));width:min(17rem,calc(100vw - 12px));max-height:var(--export-below-space,240px);overflow:auto;overscroll-behavior:contain;color:var(--editor-export-ink,#6666ff);background:var(--editor-export-bg,#fff);border:1.5px solid var(--editor-export-border,#ddd);border-radius:12px;box-shadow:0 12px 28px #0005;padding:6px;display:grid;gap:4px;animation:ui-menu-in var(--dur-fast) var(--ease-out) both;transform-origin:top right}
+#chart-editor .editor-export-menu{grid-template-columns:minmax(0,1fr);position:absolute;top:calc(100% + 4px);left:min(0px,calc(var(--export-right-space,272px) - min(17rem,calc(100vw - 12px))));width:min(17rem,calc(100vw - 12px));max-height:var(--export-below-space,240px);overflow:auto;overscroll-behavior:contain;color:var(--editor-export-ink,#6666ff);background:var(--editor-export-bg,#fff);border:1.5px solid var(--editor-export-border,#ddd);border-radius:12px;box-shadow:0 12px 28px #0005;padding:6px;display:grid;gap:4px}
 #chart-editor .editor-export-menu canvas{inset:0 0 auto;max-width:none;max-height:none}
 #chart-editor .editor-export-menu button{position:relative;display:block;width:100%;min-height:44px;opacity:0;margin:0;padding:0;border:0}
 #chart-editor .editor-export-menu label{position:relative;display:block;padding:.3rem}
-#chart-editor .editor-export-menu input[type=file]{display:block;max-width:100%;color:inherit}
+#chart-editor .editor-export-menu input[type=file]{display:block;width:100%;min-width:0;color:inherit}
 #chart-editor .editor-export-menu input{accent-color:var(--editor-export-ink,#6666ff)}
 #picker-filter-dialog{border:0;border-radius:16px;padding:0;width:min(440px,calc(100vw - 28px));max-height:min(92dvh,650px);color:var(--relaser-ink);background:#fff;box-shadow:0 20px 50px #15113266;overflow:hidden}
-#picker-filter-dialog[open]{animation:ui-sheet-in var(--dur-base) var(--ease-out) both}
-#picker-filter-dialog::backdrop{background:#15113288;animation:ui-fade-in var(--dur-fast) var(--ease-out) both}
+#picker-filter-dialog::backdrop{background:#17153b3d}
 #picker-filter-dialog form{display:flex;flex-direction:column;max-height:min(92dvh,650px);margin:0}
 #picker-filter-title{display:block;padding:14px 18px;background:var(--relaser-light);color:#fff;font:16px MenuPixel,MenuJapanese,system-ui,sans-serif;letter-spacing:.04em}
 #picker-filter-options{overflow:auto;overscroll-behavior:contain;padding:8px 12px;display:grid;gap:2px}
@@ -201,3 +220,9 @@ body[data-screen-mode=scratch] #chart-editor{height:100%;min-height:0}
 .song-picker #picker-filter-dialog button:active{transform:scale(.96)}
 .song-picker #picker-filter-dialog button[value=apply]{background:var(--relaser-blue);color:#fff}
 .song-picker #picker-filter-dialog button[value=apply]:hover{filter:brightness(1.1)}
+
+#chart-editor .editor-event-track{position:absolute;opacity:0;touch-action:pan-y;padding:0}
+#chart-editor .editor-event-track:focus-visible{outline:none}
+#chart-editor .editor-sheet[data-kind=event] .editor-sheet-card{width:min(360px,100%);border-radius:2px;box-shadow:none}
+.editor-event-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(95px,1fr));gap:8px;margin-bottom:12px}
+.editor-event-fields label{display:grid;gap:4px;min-width:0}

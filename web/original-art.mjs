@@ -7,10 +7,12 @@ const art={
  'sort-up':['sort-up',3,3],'sort-down':['sort-down',3,3],
  edit:['edit',8,8],'editor-save':['editor-save',8,8],'editor-move':['editor-move',8,8],
  'editor-home':['editor-home',8,8],'editor-note':['editor-note',8,2],
+ 'editor-wrench':['editor-wrench',8,8],'event-add':['event-add',8,8],'guide-add':['guide-add',8,8],'link-add':['link-add',8,8],'event-speed':['event-speed',4,8],
+ 'event-tempo':['event-tempo',5,8],'event-camera':['event-camera',5,9],'event-colors':['event-colors',6,9],
 };
 const images=new Map(), recolors=new Map();
 const optionArt=['option-game','option-voice'];
-const editorArt=['edit','editor-save','editor-move','editor-home','editor-note'];
+const editorArt=['edit','editor-save','editor-move','editor-home','editor-note','editor-wrench','event-add','guide-add','link-add','event-speed','event-tempo','event-camera','event-colors'];
 let ready,optionsReady,resultReady,editorReady;
 function load(names){
  if(typeof globalThis.Image!=='function')return Promise.resolve(true);

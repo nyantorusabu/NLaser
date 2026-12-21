@@ -1,8 +1,23 @@
 import {loadGlyphAssets,onGlyphAssets,setStageTextMode} from './glyph-stage.mjs';
 import {drawOriginalArt,loadOriginalArt} from './original-art.mjs';
-import {glyph,stageViewport,titleWipeScale} from './picker-stage.mjs';
+import {glyph,uiStageViewport,titleWipeScale} from './picker-stage.mjs';
 import {mountTitleAudio} from './title-audio.mjs';
 
+const versionPattern=/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+const labelPattern=/^[A-Za-z0-9][A-Za-z0-9._-]{0,23}$/;
+function readBuildText(wasm,key,sizeLimit){
+ try{
+  const len=wasm['nelaser_'+key+'_len'](),ptr=wasm['nelaser_'+key+'_ptr']();
+  if(!Number.isInteger(len)||len<1||len>sizeLimit||!Number.isInteger(ptr)||ptr<0)return '';
+  return new TextDecoder('utf-8',{fatal:true}).decode(new Uint8Array(wasm.memory.buffer,ptr,len));
+ }catch{return '';}
+}
+export function titleVersion(wasm){
+ const version=readBuildText(wasm,'version',64);
+ if(!versionPattern.test(version))return '';
+ const label=readBuildText(wasm,'build_label',24);
+ return 'VER '+version+(labelPattern.test(label)?' · '+label:'');
+}
 export const titleIntroMs=2600;
 export function titleTiming(wasm,elapsedMs,exit=false){
  const ptr=wasm.title_frame(elapsedMs,Number(exit));
@@ -21,59 +36,48 @@ export function titleTiming(wasm,elapsedMs,exit=false){
 export function mountTitleStage(root,canvas,wasm,onMusic=()=>{}){
  const ctx=canvas.getContext('2d',{alpha:false});if(!ctx)return;
  const start=root.querySelector('#start');
- const account=root.querySelector('#title-account');
  const brand=root.querySelector('#game-title').textContent.trim();
+ const metadata=root.querySelector('#title-version'),version=titleVersion(wasm);
+ if(metadata)metadata.textContent=version;
+ const showVersion=show=>{if(metadata&&metadata.hidden===show)metadata.hidden=!show;};
  const reduce=window.matchMedia('(prefers-reduced-motion: reduce)');
  let initial=null,pending=false,exiting=null,departed=false;
  function queue(){if(!pending){pending=true;requestAnimationFrame(()=>{pending=false;paint();});}}
  const audioPanel=mountTitleAudio(root,queue);
  function paint(){
   if(departed||document.body.dataset.phase!=='title'){
+   showVersion(false);
    onMusic('stop',0);
    audioPanel.layout(0,0,0,0,false);
    if(exiting){exiting.resolve(false);exiting=null;}
    return;
   }
+  if(exiting?.terminalPainted)return;
   const w=root.clientWidth,h=root.clientHeight;if(!w||!h)return;
   const mode=document.body.dataset.screenMode;
-  const {width,height,sx,sy}=stageViewport(w,h,mode),dpr=Math.min(devicePixelRatio||1,2);
+  const {width,height,sx,sy,px,py}=uiStageViewport(w,h,mode),dpr=Math.min(devicePixelRatio||1,2);
   const dw=Math.round(w*dpr),dh=Math.round(h*dpr);
   if(canvas.width!==dw||canvas.height!==dh){canvas.width=dw;canvas.height=dh;}
-  const x=w/2,y=h/2;
+  const x=w/2,y=h/2,cornerX=(width-480)/2,cornerY=(height-360)/2;
   const now=performance.now();
-  const state=exiting?titleTiming(wasm,now-exiting.at,true):
+  const elapsed=exiting?now-exiting.at:0,end=exiting?wasm.title_exit_duration_ms():0;
+  const terminal=Boolean(exiting)&&elapsed>=end;
+  const state=exiting?titleTiming(wasm,Math.min(elapsed,end),true):
    titleTiming(wasm,reduce.matches?titleIntroMs+1000:initial===null?0:now-initial);
-  if(state.part==='departed'){
-   // A resize, font repaint or queued frame must not revive rogo2 between
-   // completing rogo3 and switching to the next view.
-   departed=true;onMusic('stop',0);
-   const done=exiting;exiting=null;done.resolve(true);return;
-  }
+  showVersion(Boolean(version)&&state.part==='title'&&!exiting);
   if(state.part==='title')onMusic('title',1);
   root.classList.toggle('title-intro',state.part!=='title'||Boolean(exiting));
   const place=(el,left,top,width,height)=>{
     Object.assign(el.style,{left:left+'px',top:top+'px',width:width+'px',height:height+'px'});
   };
   place(start,0,0,w,h);
-  audioPanel.layout(x,y,sx,sy,state.part==='title'&&!exiting);
-  const showAccount=state.part==='title'&&!exiting;
-  if(account){
-   account.hidden=!showAccount;
-   if(showAccount){
-    let left=x+90*sx,top=y+129*sy,width=136*sx,height=38*sy;
-    if(window.matchMedia('(pointer: coarse)').matches){
-     const min=44;
-     if(width<min){left-=(min-width)/2;width=min;}
-     if(height<min){top-=(min-height)/2;height=min;}
-    }
-    place(account,left,top,width,height);
-   }
-  }
+  audioPanel.layout(px+240*sx,py+(height-180)*sy,sx,sy,state.part==='title'&&!exiting);
   setStageTextMode(ctx,mode);
   ctx.setTransform(dw/w,0,0,dh/h,0,0);ctx.fillStyle='#fff';ctx.fillRect(0,0,w,h);
   ctx.save();ctx.translate(x,y);ctx.scale(sx,sy);
   if(exiting){
-   drawOriginalArt(ctx,'icon',state.x,state.y,50+(state.size-50)*titleWipeScale(width,height,mode),{color:'#aaccff',angle:state.angle});
+   const scale=titleWipeScale(width,height,mode);
+   drawOriginalArt(ctx,'icon',state.x,state.y,50+(state.size-50)*scale,{color:'#aaccff',angle:state.angle});
   }else if(state.part==='creator')drawOriginalArt(ctx,'creator',0,0,800,{alpha:state.alpha});
   else if(state.part==='icon'){
    for(const offset of state.trail)drawOriginalArt(ctx,'icon',offset,-50,50,{color:'#aaccff',alpha:.5});
@@ -85,26 +89,22 @@ export function mountTitleStage(root,canvas,wasm,onMusic=()=>{}){
    const wordmarkWidth=state.zoom*99/200;
    glyph(ctx,brand,20,state.logoY,wordmarkWidth/Array.from(brand).length,wordmarkWidth,'center','#6666ff');
    ctx.save();ctx.globalAlpha=state.press;glyph(ctx,'PRESS START',0,50,12,260,'center','#777');ctx.restore();
-   ctx.save();audioPanel.draw(ctx);
-   if(showAccount){
-    // Same capsule/pixel palette as the pause and picker rows, bottom-right
-    // of the 480x360 title box, clear of PRESS START and the volume rows.
-    const active=account.matches(':hover')||account.matches(':focus-visible');
-    const shift=active?-6:0,r=19,cx=109+shift,right=226+shift,rowY=148;
-    ctx.fillStyle=active?'#6666ff':'#aaccff';
-    ctx.fillRect(cx,rowY-r,Math.max(0,right-cx),r*2);
-    ctx.beginPath();ctx.arc(cx,rowY,r,0,Math.PI*2);ctx.fill();
-    glyph(ctx,'ACCOUNT',(cx-r+right)/2,rowY,13,right-(cx-r)-10,'center','#fff');
-    if(account.matches(':focus-visible')){
-     ctx.strokeStyle='#4a48ae';ctx.lineWidth=1.5;ctx.strokeRect(88,127,140,42);
-    }
-   }
-   ctx.restore();
+   ctx.save();ctx.translate(-cornerX,cornerY);audioPanel.draw(ctx);ctx.restore();
+   if(version)glyph(ctx,version,13-240-cornerX,14-180-cornerY,9,160,'left','#646e84');
    if(document.activeElement===start && start.matches(':focus-visible')){
     ctx.strokeStyle='#4a48ae';ctx.lineWidth=2;ctx.strokeRect(-114,29,228,42);
    }
   }
   ctx.restore();
+  if(terminal){
+   // A late RAF must draw the authored endpoint before changing the scene.
+   const done=exiting;done.terminalPainted=true;
+   requestAnimationFrame(()=>{
+    if(exiting!==done||departed||document.body.dataset.phase!=='title')return;
+    departed=true;onMusic('stop',0);exiting=null;done.resolve(true);
+   });
+   return;
+  }
   if(!reduce.matches&&initial!==null)queue();
  }
  const observer=new MutationObserver(paint);

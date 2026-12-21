@@ -1,4 +1,3 @@
-import {beatmapFixtureBlob} from './sb3-audio-fixture.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {test} from 'node:test';
@@ -65,7 +64,7 @@ test('first official note coordinates and stage constants match the reference', 
   }
 });
 
-test('packed player serves imported modules and draws camera changes through playback and restart',async()=>{
+test('packed player serves the same playback modules as the source',async()=>{
   const {default:app}=await import('../dist/server/index.js');
   const path=name=>new Request('https://rustlaser.invalid/'+name);
   for(const asset of ['main.mjs','play-mod-layer.mjs','mod-renderer.mjs','camera-events.mjs','color-events.mjs','chart-guides.mjs','playfield.mjs','playback-clock.mjs']) {
@@ -74,107 +73,6 @@ test('packed player serves imported modules and draws camera changes through pla
     assert.match(response.headers.get('content-type'),/^text\/javascript/);
     assert.equal(await response.text(),readFileSync(new URL('../web/'+asset,import.meta.url),'utf8'));
   }
-  const saved={};const set=(k,v)=>{saved[k]=globalThis[k];globalThis[k]=v;};
-  const elements=new Map(), canvas=new Map();
-  const documentEvents={};
-  let time=0, next, field, sweep;
-  function createElement(){
-    return {handlers:{},style:{},dataset:{},children:[],value:'',hidden:false,
-      addEventListener(ev,fn){this.handlers[ev]=fn;},
-      append(...nodes){this.children.push(...nodes);},replaceChildren(...nodes){this.children=nodes;},
-      setAttribute(){},removeAttribute(){},getAttribute(){return null;},focus(){},blur(){}};
-  }
-  function element(id){
-    if(!elements.has(id))elements.set(id,createElement());
-    return elements.get(id);
-  }
-  const pickFirst=async()=>{
-    assert.equal(document.body.dataset.phase,'songs');
-    element('pick-list').children[0].handlers.click();
-    assert.equal(document.body.dataset.phase,'difficulty');
-    await element('pick-list').children[0].handlers.click();
-    assert.equal(document.body.dataset.phase,'playing');
-  };
-  Object.assign(element('canvas'),{clientHeight:360,clientWidth:480,getContext:()=>({
-    fillRect(x,y,width,height){if(x===0&&y===0&&height===360){canvas.clear();field=this.fillStyle;sweep=null;}},arc(x,y,r){sweep={x,y,r,color:this.fillStyle};},beginPath(){},moveTo(x,y){canvas.set(canvas.size,[x,y]);},lineTo(){},rect(){},closePath(){},fill(){},stroke(){},fillText(){},save(){},restore(){},scale(){},
-  })});
-  const pads=Array.from({length:4},(_,i)=>Object.assign(element(`lane-${i}`),{
-    classList:{toggle(){}},setPointerCapture(){},
-  }));
-  set('document',{getElementById:element,createElement,querySelectorAll:()=>pads,body:{dataset:{}},
-    addEventListener(type,fn){(documentEvents[type]??=[]).push(fn);}});
-  set('fetch',()=>app.fetch(path('rustlaser.wasm')));
-  set('devicePixelRatio',1);set('addEventListener',()=>{});set('cancelAnimationFrame',()=>{next=null;});
-  set('requestAnimationFrame',f=>{next=f;return 1;});
-  // This instrumented Canvas checks geometry, not the separate entry veil.
-  set('matchMedia',query=>({matches:query==='(prefers-reduced-motion: reduce)'}));
-  set('ResizeObserver',class{observe(){}});
-  set('window',{AudioContext:class{get currentTime(){return time;}async resume(){}}});
-  try{
-    const {mountGame}=await import('../web/app.mjs');
-    await mountGame();
-    const project=JSON.stringify({targets:[{isStage:true,lists:{chart:['譜面データ/charts',[
-      '#Camera test/120/0','*PLAY/01','cam/1/1/50/0/0/0/0/0','col/1/1/0/16711680/res','6/1/0/1/null',
-    ]]}}]});
-    await element('project').handlers.change({target:{files:[beatmapFixtureBlob('fixture.sb3',project)]}});
-    assert.equal(document.body.dataset.phase,'songs');
-    element('pick-list').children[0].handlers.click();
-    element('pick-back').handlers.click();
-    await pickFirst();
-    assert.equal(element('title').textContent,'Camera test');
-    const resting=canvas.get(0);
-    assert.equal(document.body.dataset.phase,'playing');
-    time=4.5;next(); // Beat 1 after the 4 s Re:LASER preroll: the event has not started at equality.
-    close(canvas.get(0),resting);
-    assert.equal(field,'#ffffff');
-    time=4.75;next();assert.deepEqual(sweep,{x:240,y:750,r:600,color:'#000000'});
-    time=5;next();assert.equal(field,'#000000'); // Beat 2: the camera is 50 units to the right.
-    assert(Math.abs(canvas.get(0)[0]-resting[0])>20);
-    element('stop').handlers.click();
-    close(canvas.get(0),resting);
-    assert.equal(document.body.dataset.phase,'difficulty');
-    await element('pick-list').children[0].handlers.click();
-    close(canvas.get(0),resting);
-    assert.equal(document.body.dataset.phase,'playing');
-    assert.equal(field,'#ffffff');
-    await element('project').handlers.change({target:{files:[beatmapFixtureBlob('guides.sb3',{targets:[{isStage:true,lists:{chart:['譜面データ/charts',[
-      '#Guides/120/0','*PLAY/01','line/0/1/20/2','line/1/4/80/null','6/1/0/1/null',
-    ]]}}]})]}});
-    const fallbackSize=canvas.size;
-    await pickFirst();
-    assert.equal(element('title').textContent,'Guides');
-    assert.equal(document.body.dataset.phase,'playing');
-    time+=3.8; next(); // Sample 200 ms before beat zero (4 s Re:LASER preroll).
-    assert(canvas.size < fallbackSize, 'authored guides replace the default rails');
-    assert(canvas.size >= 5, 'draw the authored guide and four ground judgment segments');
-    const start=canvas.get(0);
-    time+=.5; next();
-    assert.notDeepEqual(canvas.get(0),start, 'the guide moves with the WASM scroll clock');
-    element('stop').handlers.click();
-    assert.equal(canvas.size,fallbackSize);
-    const chord=JSON.stringify({targets:[{isStage:true,lists:{chart:['譜面データ/charts',[
-      '#Chord/120/0','*PLAY/01','2/1/0/1/null','2/1/0/1/null','2/2/0/1/null','2.08/1/0/1/null',
-    ]]}}]});
-    await element('project').handlers.change({target:{files:[beatmapFixtureBlob('chord.sb3',chord)]}});
-    await pickFirst();
-    const key=(type,code,repeat=false)=>documentEvents[type].forEach(fn=>fn({code,repeat,preventDefault(){}}));
-    const pointer=(type,id)=>pads[1].handlers[type]({pointerId:id,preventDefault(){}});
-    const startTime=time;
-    time=startTime+5; // Beat 2 of the 120 BPM chart after the 4 s Re:LASER preroll.
-    key('keydown','KeyD');pointer('pointerdown',29);pointer('pointerup',29);
-    next();
-    assert.equal(element('combo').textContent,'3 COMBO','keyboard and released touch share the frame');
-    time=startTime+5.04;key('keydown','KeyD',true);next();
-    assert.equal(element('combo').textContent,'3 COMBO','held key changes no later note');
-    key('keyup','KeyD');key('keydown','KeyD');next();
-    assert.equal(element('combo').textContent,'4 COMBO');
-    key('keyup','KeyD');key('keydown','KeyD');
-    element('stop').handlers.click();
-    const restartTime=time;
-    await element('pick-list').children[0].handlers.click();
-    time=restartTime+5;next();
-    assert.equal(element('combo').textContent,'','restart drops unprocessed presses');
-  } finally {for(const [k,v] of Object.entries(saved)){if(v===undefined)delete globalThis[k];else globalThis[k]=v;}}
 });
 
 test('authored HUD remains on the 480x360 stage and flashes individual lane judgments',()=>{

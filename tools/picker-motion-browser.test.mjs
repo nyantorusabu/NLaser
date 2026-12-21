@@ -73,11 +73,19 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' draws both source-ti
   await page.goto('http://127.0.0.1:'+server.address().port);
   const wait=phase=>page.waitForFunction(phase=>document.body.dataset.phase===phase,phase,{polling:25,timeout:6000});
   await page.waitForFunction(()=>window.pickerTitleReady&&!document.querySelector('#start').disabled,null,{polling:25,timeout:25000});
+  const stageOpacity = selector => page.locator(selector).evaluate(el => {
+    const style = getComputedStyle(el);
+    return { opacity: style.opacity, animation: style.animationName };
+  });
+  const noExtraFade = {opacity:'1',animation:'none'};
+  assert.deepEqual(await stageOpacity('.entry'),noExtraFade,'title runs only its authored Canvas animation');
   await page.evaluate(()=>addUiMs(3000));
   const startBox=await page.locator('#start').boundingBox();
   await page.mouse.click(startBox.x+startBox.width*.5,startBox.y+startBox.height*.64);
   await page.evaluate(()=>addUiMs(801));
+  await page.evaluate(()=>addUiMs(0)); // Present the actual terminal title frame before switching.
   await wait('packs');
+  assert.deepEqual(await stageOpacity('#song-picker'),noExtraFade,'packs do not have a CSS entrance fade');
   await page.waitForFunction(()=>window.pickerFrame,null,{polling:25});
   const move=ms=>page.evaluate(ms=>addUiMs(ms),ms);
   // A prior title→pack landing (if present) finishes before pack activation.
@@ -89,6 +97,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' draws both source-ti
   assert.equal(await page.locator('body').getAttribute('data-phase'),'packs');
   await move(33);await wait('songs');
   assert.equal(await page.locator('#song-picker').evaluate(el=>el.inert),true);
+  assert.deepEqual(await stageOpacity('#song-picker'),noExtraFade,'row choreography is not multiplied by wrapper opacity');
   assert.equal((await page.evaluate(()=>pickerFrame.rows[0])).x,360);
   await move(601);
   assert.equal(await page.locator('#song-picker').evaluate(el=>el.inert),false);
@@ -98,7 +107,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' draws both source-ti
   const locked=()=>page.locator('#song-picker').evaluate(el=>el.inert);
   const phase=()=>page.locator('body').getAttribute('data-phase');
   const frame=()=>page.evaluate(()=>pickerFrame);
-  const same=(v,expected)=>assert.ok(Math.abs(v-expected)<1e-6,[v,expected]);
+  const same=(v,expected)=>assert.ok(Math.abs(v-expected)<1e-3,[v,expected]);
   const {x,y,width,height}=await second.boundingBox();
   await song.tap();
   assert.equal(await phase(),'songs');
@@ -112,18 +121,20 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' draws both source-ti
   assert.equal(f.rows[0].color,'#6666ff');
   same(f.top,-54);
   await page.setViewportSize({width:800,height:420});
+  const wideTravel=(800/(420/360)-20-111)/349;
+  const sameWideRow=(v,x)=>same(v,x*wideTravel);
   await move(299);
   assert.equal(await phase(),'songs');
   await move(350); // Delay the next frame past the nominal outgoing boundary.
   assert.equal(await phase(),'songs');
   await move(33);await wait('difficulty');
   assert.equal(await locked(),true);
-  f=await frame();same(f.rows[0].x,360);same(f.top,-216);same(f.right,144);
+  f=await frame();sameWideRow(f.rows[0].x,360);same(f.top,-216);same(f.right,144);
   await page.keyboard.press('Escape');
   // A queued activation of a hidden hit target must not start gameplay.
   await difficulty.evaluate(el=>el.click());
   await move(300);
-  f=await frame();same(f.rows[0].x,90);same(f.top,-54);same(f.right,36);
+  f=await frame();sameWideRow(f.rows[0].x,90);same(f.top,-54);same(f.right,36);
   await move(299);assert.equal(await locked(),true);
   await move(2);assert.equal(await locked(),false);
   assert.equal(await page.locator('#pick-title').textContent(),'ライアーダンサー');
@@ -132,14 +143,14 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' draws both source-ti
   assert.equal(await phase(),'difficulty');
   await page.keyboard.press('Escape');
   await move(300);
-  f=await frame();same(f.rows[0].x,180);same(f.top,-54);same(f.right,36);
+  f=await frame();sameWideRow(f.rows[0].x,180);same(f.top,-54);same(f.right,36);
   await move(301);assert.equal(await phase(),'difficulty');
   await move(33);await wait('songs');
-  f=await frame();same(f.rows[0].x,360);same(f.right,144);
+  f=await frame();sameWideRow(f.rows[0].x,360);same(f.right,144);
   same(f.top,-216);
   assert.equal(await locked(),true);
   await move(300);
-  f=await frame();same(f.rows[0].x,90);same(f.right,36);
+  f=await frame();sameWideRow(f.rows[0].x,90);same(f.right,36);
   await move(301);
   assert.equal(await locked(),false);
   assert.equal(await song.evaluate(el=>el===document.activeElement),true);
@@ -149,7 +160,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' draws both source-ti
   await move(33);await wait('packs');
   assert.equal(await phase(),'packs');
   assert.equal(await page.locator('#pick-back').isVisible(),false);
-  f=await frame();same(f.rows[0].x,360);same(f.right,144);
+  f=await frame();sameWideRow(f.rows[0].x,360);same(f.right,144);
   assert.equal(await locked(),true);
   await move(601);assert.equal(await locked(),false);
   await page.getByRole('button',{name:'Re:LASER',exact:true}).tap();

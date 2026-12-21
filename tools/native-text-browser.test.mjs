@@ -38,7 +38,11 @@ for(const [engine,exe] of [['Chromium',process.env.RELASER_CHROMIUM_PATH],['WPE 
    window.fontDraws={};
    const p=CanvasRenderingContext2D.prototype,draw=p.drawImage,fill=p.fillText;
    function sample(ctx,kind,transform,fitByWidth=false){
-    if(ctx.canvas.id!=='picker-canvas'||document.body.dataset.phase!=='songs')return;
+    const id=ctx.canvas.id;
+    const songList=id==='picker-canvas'&&document.body.dataset.phase==='songs';
+    const hudProbe=id==='native-hud-font-fixture';
+    if(!songList&&!hudProbe)return;
+    if(hudProbe)kind='hud-'+kind;
     if(ctx.canvas.clientWidth===0||ctx.canvas.clientHeight===0)return;
     const sx=transform.a*ctx.canvas.clientWidth/ctx.canvas.width;
     const sy=transform.d*ctx.canvas.clientHeight/ctx.canvas.height;
@@ -80,6 +84,20 @@ for(const [engine,exe] of [['Chromium',process.env.RELASER_CHROMIUM_PATH],['WPE 
   const wide=await collect();
   for(const x of [...wide.atlas,...wide.fallback])
    assert.ok(Math.abs(x.sx/x.sy-1)<.01,JSON.stringify(x));
+  await page.evaluate(async title=>{
+   const {drawPlayHud}=await import('/playfield.mjs');
+   const {loadGlyphAssets}=await import('/glyph-stage.mjs');await loadGlyphAssets();
+   const canvas=document.createElement('canvas');canvas.id='native-hud-font-fixture';
+   canvas.width=480;canvas.height=360;canvas.style.cssText='position:absolute;left:-1000px;width:480px;height:360px';
+   document.body.append(canvas);
+   drawPlayHud(canvas.getContext('2d'),{point:()=>[240,120,1]},480,360,
+    {title,difficulty:'Expert',offset:0},{combo:50,points:60000,miss:0,far:0},[],-500,'#000',
+    {labels:['D','F','J','K'],mask:0},'native',{justPercent:99.95});
+   canvas.remove();
+  },fixtureTitle);
+  const hud=await page.evaluate(()=>[...fontDraws['hud-atlas'],...fontDraws['hud-fallback']]);
+  assert.ok(hud.length>30);
+  for(const x of hud)assert.ok(Math.abs(x.sx/x.sy-1)<.01,JSON.stringify(x));
   await page.locator('#picker-settings').click();await wait('settings');
   await page.evaluate(()=>{
    const radio=document.querySelector('input[name=screen-mode][value=scratch]');

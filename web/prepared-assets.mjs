@@ -237,3 +237,6 @@ export async function preparePackageAudio(parsed,archive,{job,validate=probe}={}
   return {recordings:new Map(),total,done};
  }finally{parent?.removeEventListener('abort',cancel);}
 }
+
+// The same local decoder for ordinary imports and transferred recordings.
+export {probe as validateRecordingBytes};

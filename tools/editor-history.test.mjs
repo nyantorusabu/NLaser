@@ -159,11 +159,22 @@ test('Re:013, Ne:013 and NODENOTE each drive distinct docks, palettes and distan
  assert.ok(graph.dock.xGrid);assert.ok(graph.dock.link);
  assert.equal(ne.grid.distance,EDIT_GRID.distance);
  assert.ok(Math.abs(graph.grid.distance-EDIT_GRID.pitch*4*180/350)<1e-9);
- for(const [style,original] of [['re013',re],['ne013',ne],['nodenote',graph]])for(const [w,h] of [[412,915],[915,412],[1280,800]]){
-  const v=editorViewport(w,h,'native',style);
-  assert.deepEqual(v.dock,original.dock,style);
-  assert.equal(v.sx,v.sy);
-  assert.ok(v.px>=-1e-7&&v.py>=-1e-7);
+ for(const [style,original] of [['re013',re],['ne013',ne],['nodenote',graph]]){
+  assert.deepEqual(editorViewport(480,360,'native',style).dock,original.dock,style);
+  for(const [w,h] of [[412,915],[915,412],[1280,800]]){
+   const v=editorViewport(w,h,'native',style),aspect=`${style} ${w}×${h}`;
+   assert.notDeepEqual(v.dock.grid,original.dock.grid,aspect);
+   assert.equal(v.sx,v.sy,aspect);
+   assert.equal(v.px,0,aspect);assert.equal(v.py,0,aspect);
+   for(const id of ['undo','redo','selectNotes','copyNotes','pasteNotes']){
+    const [x,y,width,height]=v.dock[id];
+    assert.ok(width>0&&height>0&&x>=0&&y>=0&&x+width<=v.width&&y+height<=v.height,`${aspect} ${id}`);
+   }
+   assert.equal(Boolean(v.timingPanel),style==='re013',aspect);
+   assert.equal(Boolean(v.dock.xGrid),style==='nodenote',aspect);
+   if(style==='nodenote')assert.ok(v.dock.link,aspect);
+   else assert.equal(v.grid.distance,original.grid.distance,aspect);
+  }
  }
 });
 
@@ -182,4 +193,28 @@ test('NODENOTE X grid maps safely between lane units and graph cells and keeps b
  assert.equal(fine.beat,2);assert.ok(fine.lane>=1&&fine.lane<=4);
  const ne=editorViewport(412,915,'native','ne013');
  assert.equal(editorViewportCell(ne,ne.grid.x+1.5*ne.grid.pitch,ne.grid.y-ne.grid.distance/16,5,16).lane,2);
+});
+
+test('classic event rails use one sorted event per beat/type, exact defaults, and existing undo',()=>{
+ const chart={...linkedChart(),tempo:[],speed:[],camera:[],colors:[],guides:[]},draft=openChartEdit(chart);
+ assert.equal(draft.toggleClassicEvent('tempo',2,4),true);
+ assert.deepEqual(draft.events().tempo,[[2,120]]);
+ draft.toggleClassicEvent('speed',2,4);
+ draft.toggleClassicEvent('camera',2,3);
+ draft.toggleClassicEvent('colors',2,3);
+ assert.deepEqual(draft.events(),{
+  tempo:[[2,120]],speed:[[2,1]],camera:[['2','0.333','0','0','0','0','0','0']],
+  colors:[['2','0.333','null','null','null']],guides:[],
+ });
+ draft.updateEvent('tempo',0,[2,180]);
+ draft.toggleClassicEvent('tempo',2,4);
+ assert.deepEqual(draft.events().tempo,[]);
+ assert.deepEqual(draft.events().speed,[[2,1]]);
+ assert.equal(draft.undo(),true);
+ assert.deepEqual(draft.events().tempo,[[2,180]]);
+ draft.toggleClassicEvent('tempo',0,4);
+ assert.deepEqual(draft.events().tempo,[[0,120],[2,180]]);
+ assert.throws(()=>draft.toggleClassicEvent('guides',2,4));
+ assert.equal(draft.value().notes.length,chart.notes.length);
+ assert.deepEqual(draft.value().edges,chart.edges);
 });

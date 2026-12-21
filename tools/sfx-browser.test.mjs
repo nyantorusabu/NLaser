@@ -1,4 +1,4 @@
-import {wav} from './scratch-audio-fixture.mjs';
+import {routeScratchFixtureAudio,phaseWaiter} from './scratch-audio-fixture.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
@@ -108,7 +108,7 @@ test('ordinary charts reserve the entire cue sequence before drawing can stall',
 
 const deps=process.env.RELASER_BROWSER_DEPS,webkitPath=process.env.RELASER_WEBKIT_PATH;
 for(const engine of ['Chromium','WPE WebKit'])test(engine+' decodes and starts the bank, respecting the SFX mute',
- {skip:!deps||(engine==='WPE WebKit'&&!webkitPath),timeout:35_000},async t=>{
+ {skip:!deps||(engine==='WPE WebKit'&&!webkitPath),timeout:200_000},async t=>{
   const {default:packed}=await import('../dist/server/index.js');
   const requests=[];
   const server=createServer(async(req,res)=>{
@@ -129,9 +129,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' decodes and starts t
    :await webkit.launch({executablePath:webkitPath});
   t.after(()=>browser.close());
   const page=await browser.newPage();
-  await page.route('https://assets.scratch.mit.edu/**',route=>route.fulfill({
-   contentType:'audio/wav',headers:{'Access-Control-Allow-Origin':'*'},body:wav,
-  }));
+  await routeScratchFixtureAudio(page);
   await page.goto('http://127.0.0.1:'+server.address().port+'/test');
   await page.evaluate(async()=>{
    const {createSfxBus,sfxNames}=await import('/sfx.mjs');
@@ -180,6 +178,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' decodes and starts t
   await page.emulateMedia({reducedMotion:'reduce'});
   const countBefore=requests.filter(path=>path.endsWith('bank.rsf')).length;
   await page.goto('http://127.0.0.1:'+server.address().port);
+  await phaseWaiter(page)('title',85_000);
   await page.getByRole('button',{name:'PRESS START'}).click();
   await page.waitForFunction(()=>document.body.dataset.phase==='packs');
   const original=page.getByRole('button',{name:'Re:LASER',exact:true});

@@ -107,12 +107,19 @@ test('Chromium manages installed Packages and only removes their own records and
   const nonReduced=async()=>{
    await page.emulateMedia({reducedMotion:'no-preference'});
    await button('Manage Package').tap();await phase('nyaddon');
-   await page.waitForFunction(()=>manageMotion.some(x=>x>50));
-   await page.waitForFunction(()=>manageMotion.at(-1)===0);
+   await page.waitForFunction(()=>manageMotion.length&&manageMotion.at(-1)===0);
+   const samples=await page.evaluate(()=>new Promise(resolve=>{
+    const start=performance.now(),samples=[];
+    const frame=()=>{samples.push(...manageMotion.splice(0));
+     if(performance.now()-start<370)requestAnimationFrame(frame);else resolve(samples);
+    };
+    requestAnimationFrame(frame);
+   }));
+   assert.ok(samples.length&&samples.every(x=>x===0),'Manage Package does not add a slide');
    await page.emulateMedia({reducedMotion:'reduce'});
   };
   await nonReduced();
-  assert.equal(await page.locator('#pick-list button').first().getAttribute('aria-label'),'Manage Package');
+  assert.equal(await page.locator('#pick-list button').first().getAttribute('aria-label'),'ALL');
   for(const name of ['Manage Package','追加する','削除する'])await heading(name).waitFor();
   for(const name of ['ファイルを選ぶ','公式スタジオ','ScratchプロジェクトURL'])await button(name).waitFor();
   assert.equal(await button('すべてリセット').getAttribute('aria-description'),'すべてのPackageを削除し初期状態に戻します');

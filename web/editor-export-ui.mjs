@@ -1,4 +1,4 @@
-import {drawStageText} from './glyph-stage.mjs';
+import {drawStageText,setStageTextMode} from './glyph-stage.mjs';
 // The editor's transport choice, independent from canvas size and touch mapping.
 export function mountEditorExport(root,{run,report}){
  const menu=root.querySelector('[data-editor-export]'),template=menu.querySelector('input[type=file]'),
@@ -18,6 +18,7 @@ export function mountEditorExport(root,{run,report}){
   if(canvas.height!==h)canvas.height=h;
   canvas.style.height=height+'px';
   const ctx=canvas.getContext('2d');if(!ctx)return;
+  setStageTextMode(ctx,document.body.dataset.screenMode);
   ctx.setTransform(w/width,0,0,h/height,0,0);ctx.clearRect(0,0,width,height);
   const origin=panel.getBoundingClientRect();
   for(const button of actions){

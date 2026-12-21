@@ -74,25 +74,77 @@ for(const [engine,executablePath] of [['Chromium',process.env.RELASER_CHROMIUM_P
   const btn=name=>page.getByRole('button',{name,exact:true});
   const root=page.locator('#nyaddon'),pick=page.locator('#pick-list');
   const status=()=>root.getByRole('status');
+  async function capture(name){
+   if(process.env.RELASER_SCREENSHOTS)await page.screenshot({
+    path:join(process.env.RELASER_SCREENSHOTS,engine.replaceAll(' ','-')+'-'+name+'.png'),
+   });
+  }
   const open=async()=>{await btn('Manage Package').click();await wait('nyaddon');await btn('ファイルを選ぶ').waitFor();};
   const back=async()=>{await btn('Package一覧に戻る').click();await wait('packs');};
+  async function geometry(width,height,mode='native'){
+   await page.setViewportSize({width,height});
+   return page.evaluate(async({width,height,mode})=>{
+    const root=document.querySelector('#nyaddon'),unit=Math.min(width/480,height/360);
+    const expectedW=mode==='native'?width:480*unit,expectedH=mode==='native'?height:360*unit;
+    const button=root.querySelector('[data-nya=back]');
+    for(let frame=0;frame<30;frame++){
+     const box=root.getBoundingClientRect(),head=button.getBoundingClientRect();
+     if(Math.abs(box.width-expectedW)<1&&Math.abs(box.height-expectedH)<1&&Math.abs(head.width-expectedW)<1)break;
+     await new Promise(requestAnimationFrame);
+    }
+    await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+    const box=root.getBoundingClientRect(),canvas=root.querySelector('canvas');
+    const transform=canvas.getContext('2d').getTransform();
+    const rect=(selector)=>{
+     const el=root.querySelector(selector);if(!el||el.hidden)return null;
+     const r=el.getBoundingClientRect();
+     return [(r.x-box.x)/unit,(r.y-box.y)/unit,r.width/unit,r.height/unit];
+    };
+    const input=root.querySelector('.nya-id');
+    return {outer:[box.width,box.height],header:rect('[data-nya=back]'),scroll:rect('.nya-scroll'),
+     file:rect('[data-nya=file]'),search:rect('.nya-id'),card:rect('[data-nya=project-48000]'),
+     font:input.hidden?null:parseFloat(getComputedStyle(input).fontSize)/unit,
+     canvas:[transform.a/canvas.width*box.width/unit,transform.d/canvas.height*box.height/unit]};
+   },{width,height,mode});
+  }
+  function compareGeometry(a,b){
+   assert.ok([a,b].every(z=>z.canvas.every(v=>Math.abs(v-1)<.002)),'Canvas scales equally on x and y');
+   for(const key of ['header','scroll','file','search','card','font']){
+    const left=[a[key]].flat(),right=[b[key]].flat();
+    assert.equal(left.length,right.length,key);
+    assert.ok(left.every((v,i)=>v===null?right[i]===null:Math.abs(v-right[i])<.25),
+     key+': '+JSON.stringify({left,right}));
+   }
+  }
+
   const songBack=async()=>{await btn('Package一覧に戻る').click();await wait('packs');};
   await page.goto(address);
   await page.waitForFunction(()=>!document.getElementById('start').disabled,null,{polling:25});
   const startBox=await btn('PRESS START').boundingBox();
   await page.mouse.click(startBox.x+startBox.width*.5,startBox.y+startBox.height*.64);await wait('packs');
-  assert.equal(await pick.locator('button').first().getAttribute('aria-label'),'Manage Package');
+  assert.equal(await pick.locator('button').first().getAttribute('aria-label'),'ALL');
   assert.equal(await page.locator('#pick-back').isVisible(),false,'pack catalogue stays headerless');
   await btn('Re:LASER').click();await wait('songs');await songBack();
   await open();
+  const portrait=await geometry(390,780);
+  assert.deepEqual(portrait.outer,[390,780],'Full Manage Package actually fills portrait');
+  await capture('manage-full-portrait');
+  compareGeometry(portrait,await geometry(780,1560));
+  const wide=await geometry(1280,720);
+  assert.deepEqual(wide.outer,[1280,720],'Full Manage Package actually fills desktop');
+  compareGeometry(wide,await geometry(640,360));
+  assert.ok(Math.abs(portrait.file[3]-wide.file[3])<.25,'row height stays authored across aspects');
+  assert.match(await page.locator('.nya-lane').evaluate(e=>getComputedStyle(e).translate),/^0px(?: 0px){0,2}$/,'Manage Package is static');
+  await geometry(390,780);
   assert.equal(await page.locator('#project').getAttribute('accept'),'.rlmap,.rmpack,.zip,.sb3');
   await page.locator('#project').setInputFiles({name:'unsupported.txt',mimeType:'text/plain',buffer:Buffer.from('unsupported')});
   assert.match(await status().textContent(),/\.rlmap、\.rmpack、\.zip、\.sb3/);
   const map=await readFile(new URL('./fixtures/rustlaser-example.rlmap',import.meta.url));
   const [chooser]=await Promise.all([page.waitForEvent('filechooser'),btn('ファイルを選ぶ').click()]);
   await chooser.setFiles({name:'fixture.rlmap',mimeType:'application/json',buffer:map});
-  await wait('songs');await btn('Offset Grid').waitFor();
-  await songBack();await btn('Offset Grid').waitFor();
+  const standalone=page.getByRole('button',{name:/^Offset Grid /});
+  await wait('songs');await standalone.waitFor();
+  await songBack();assert.equal(await btn('Offset Grid').count(),0);
   assert.deepEqual(calls,[]);
 
   await open();
@@ -106,6 +158,19 @@ for(const [engine,executablePath] of [['Chromium',process.env.RELASER_CHROMIUM_P
   await search.waitFor();
   await root.getByRole('heading',{name:'公式スタジオ',exact:true}).waitFor();
   await btn('Entry 1').waitFor();
+  const studio=await geometry(390,780);
+  assert.ok(studio.search&&studio.card);
+  await root.locator('.nya-scroll').evaluate(element=>{element.scrollTop=160;});
+  const scrollPosition=()=>root.locator('.nya-scroll').evaluate(element=>element.scrollTop);
+  assert.equal(await scrollPosition(),160);
+  await geometry(780,1560);
+  assert.ok(Math.abs(await scrollPosition()-320)<2,'same aspect keeps the logical scroll offset');
+  await root.locator('.nya-scroll').evaluate(element=>{element.scrollTop=0;});
+  compareGeometry(studio,await geometry(780,1560));
+  const desktopStudio=await geometry(1280,720);
+  await capture('studio-full-desktop');
+  compareGeometry(desktopStudio,await geometry(640,360));
+  await geometry(390,780);
   const shortHeight=(await btn('Entry 1').boundingBox()).height;
   assert.deepEqual(calls,['list:0']);
   await page.waitForFunction(()=>window.cardArtRendered,null,{polling:25});
@@ -154,5 +219,17 @@ for(const [engine,executablePath] of [['Chromium',process.env.RELASER_CHROMIUM_P
   assert.equal(await btn('Manage Package').evaluate(button=>document.activeElement===button),true);
   await page.locator('#picker-settings').click();await wait('settings');
   assert.equal(await page.locator('#settings #project, #settings #studio, #settings-packs').count(),0);
+  await btn('画面').click();
+  await page.locator('#option-mode-scratch').click();
+  assert.equal(await page.locator('body').getAttribute('data-screen-mode'),'scratch');
+  await page.keyboard.press('Escape');await wait('packs');await open();
+  const fixed=await geometry(390,780,'scratch');
+  assert.deepEqual(fixed.outer,[390,292.5]);
+  compareGeometry(fixed,await geometry(1280,720,'scratch'));
+  await btn('公式スタジオ').click();await btn('Entry 1').waitFor();
+  const fixedStudio=await geometry(1280,720,'scratch');
+  await capture('studio-4x3-desktop');
+  compareGeometry(fixedStudio,await geometry(390,780,'scratch'));
+  await page.keyboard.press('Escape');await btn('ファイルを選ぶ').waitFor();await back();
   assert.deepEqual(failures,[]);
  });

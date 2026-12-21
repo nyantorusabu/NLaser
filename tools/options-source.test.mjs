@@ -14,9 +14,24 @@ test('OPTION.draw anchors the back rail and four keys on the authored stage',()=
  assert.deepEqual(stage.controls['option-sfx-offset'],[360,240,120,20]);
  const portrait=settingsLayout(390,780,'native');
  assert.equal(portrait.sx,portrait.sy,'portrait settings do not distort art or text');
- assert.ok(portrait.py>0,'portrait adds room around the original settings');
- assert.deepEqual(portrait.controls,stage.controls);
- assert.deepEqual(settingsLayout(1560,480,'native').controls,stage.controls);
+ assert.equal(portrait.py,0,'portrait exposes the full settings stage');
+ assert.equal(portrait.controls['settings-close'][3],portrait.height);
+ assert.equal(portrait.controls['option-mode-native'][1],271);
+ assert.equal(portrait.bars['option-music'].y,stage.bars['option-music'].y);
+ const wide=settingsLayout(1560,480,'native');
+ for(const l of [portrait,wide])for(let i=1;i<=4;i++)
+  assert.deepEqual(l.controls['rebind-'+i],stage.controls['rebind-'+i]);
+ // Both rows must use Full's extra width; button height and margins stay authored.
+ for(const ids of [['option-mode-scratch','option-mode-native'],['settings-screen','settings-touch','settings-display','settings-system','settings-files','settings-ui-style','settings-account','settings-resources']]){
+  const dx=(wide.width-480)/ids.length;
+  for(const [i,id] of ids.entries()){
+   const [x,y,w,h]=stage.controls[id];assert.deepEqual(wide.controls[id],[x+i*dx,y,w+dx,h]);
+  }
+  const [left,,width]=wide.controls[ids.at(-1)];assert.equal(left+width,wide.width-11);
+ }
+ assert.equal(wide.bars['option-offset'].length,230+(wide.width-480));
+ assert.equal(wide.bars['option-sfx-offset'].length,100);
+ assert.equal(wide.bars['option-sfx-offset'].x,wide.width-60);
 });
 test('OPTION.bar emits the original spacing and rail sizes without a DOM',async()=>{
  const wasm=(await WebAssembly.instantiate(await readFile(new URL('../web-dist/rustlaser.wasm',import.meta.url)))).instance.exports;

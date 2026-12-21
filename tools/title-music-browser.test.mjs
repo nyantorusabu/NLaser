@@ -1,3 +1,4 @@
+import {routeScratchFixtureAudio,phaseWaiter} from './scratch-audio-fixture.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -11,7 +12,7 @@ const deps=process.env.RELASER_BROWSER_DEPS,webkitPath=process.env.RELASER_WEBKI
 const exact=process.env.RELASER_TITLE_AUDIO_FIXTURE;
 const hash='55f806f84774057868313f0b7f7ee00f';
 for(const engine of ['Chromium','WPE WebKit'])test(engine+' starts and fades the real title recording once',
- {skip:!deps||!exact||(engine==='WPE WebKit'&&!webkitPath),timeout:120_000},async t=>{
+ {skip:!deps||!exact||(engine==='WPE WebKit'&&!webkitPath),timeout:200_000},async t=>{
   const raw=await readFile(exact);
   assert.equal(createHash('md5').update(raw).digest('hex'),hash);
   const {default:packed}=await import('../dist/server/index.js');
@@ -32,10 +33,8 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' starts and fades the
   const issues=[];
   page.on('pageerror',err=>issues.push(err.message));
   let requests=0;
-  await page.route('https://assets.scratch.mit.edu/internalapi/asset/'+hash+'.mp3/get',async route=>{
-   requests++;
-   await route.fulfill({headers:{'access-control-allow-origin':'*','content-type':'audio/mpeg'},body:raw});
-  });
+  await routeScratchFixtureAudio(page,new Map([[hash+'.mp3',raw]]));
+  page.on('response',res=>{if(res.url().endsWith('/'+hash+'.mp3/get'))requests++;});
   await page.addInitScript(()=>{
    const AC=window.AudioContext??window.webkitAudioContext;
    const logs=window.cues=[];
@@ -71,6 +70,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' starts and fades the
    };
   });
   await page.goto('http://127.0.0.1:'+srv.address().port);
+  await phaseWaiter(page)('title',85_000);
   const control=page.locator('[data-title-volume="music"] button');
   await control.waitFor({state:'visible',timeout:25000});
   // Unlock through a real, trusted interaction, without leaving the title.

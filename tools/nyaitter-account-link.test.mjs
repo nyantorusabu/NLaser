@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {createApp} from '../worker/server.mjs';
+import {createApp,GAME_FAMILY_MOUNT} from '../worker/server.mjs';
 import {createNyaitterAccountLink} from '../worker/nyaitter-account-link.mjs';
 import {createNyaitterAccountClient,consumeNyaitterLinkOutcome} from '../web/nyaitter-account.mjs';
 
@@ -15,7 +15,7 @@ const config={gameOrigin:origin,nyaitterApiBase:'https://provider-api.test/serve
  nyaitterAuthorizePage:authPage,appId:'ne-laser-fixture',appName:'Fixture Ne:Laser',apiToken:'synthetic-secret-never-send-to-ui',
  callback:origin+base+'/callback'};
 
-function fixture({customConfig=config,initiate,exchange,resolveActor}={}){
+function fixture({customConfig=config,initiate,exchange,resolveActor,mountPath='/'}={}){
  const pending=new Map(),profiles=new Map(),calls=[];
  let currentTime=500000;
  const handler=createNyaitterAccountLink({
@@ -52,13 +52,13 @@ function fixture({customConfig=config,initiate,exchange,resolveActor}={}){
     user:{...profile,scid:'hidden',me:'extra',icon_data:'https://example.test/private'}});
   },
  });
- const app=createApp({}, {accountLink:handler});
+ const app=createApp({}, {accountLink:handler,mountPath});
  const send=(route,{actor='actor-A',method='GET',site=origin,bodyType='application/json'}={})=>{
   const headers=new Headers();
   if(actor)headers.set('fixture-actor',actor);
   if(site)headers.set('origin',site);
   if(bodyType)headers.set('content-type',bodyType);
-  return app.fetch(new Request(origin+base+route,{method,headers}));
+  return app.fetch(new Request(origin+mountPath.slice(0,-1)+base+route,{method,headers}));
  };
  const start=(opts={})=>send('/start',{method:'POST',...opts});
  const callback=(state,query='code='+approved+'&token='+approved,opts={})=>
@@ -178,6 +178,24 @@ test('an unlink or a newer initiation invalidates a callback that was already ex
   assert.equal(f.profiles.size,0);
   if(action==='start')assert.notEqual(f.pending.get('actor-A').state,first);
  }
+});
+
+test('the mounted auth callback has exactly the registered subpath and never returns to the Hub',async()=>{
+ const mountPath=GAME_FAMILY_MOUNT,callback=origin+mountPath.slice(0,-1)+base+'/callback';
+ const f=fixture({mountPath,customConfig:{...config,callback}});
+ assert.equal((await f.start()).status,200);
+ assert.equal(f.calls[0].body.redirect_uri,callback);
+ const {state}=f.pending.get('actor-A');
+ const r=await f.callback(state,'code='+approved+'&next=https://other.test/');
+ assert.equal(r.headers.get('location'),origin+mountPath+'?nyaitter-link=linked');
+ assert.deepEqual(await (await f.send('/session')).json(),{available:true,linked:true,profile});
+ const wrong=fixture({mountPath,customConfig:config});
+ assert.equal((await wrong.start()).status,503,'old root registration cannot start the mounted flow');
+ assert.deepEqual(await (await wrong.send('/session')).json(),{available:false,linked:false});
+ assert.equal(wrong.calls.length,0);
+ const modified=[],history={state:null,replaceState(...args){modified.push(args);}};
+ assert.equal(consumeNyaitterLinkOutcome({href:origin+mountPath+'index.html?x=2&nyaitter-link=denied#keep'},history),'denied');
+ assert.deepEqual(modified,[[null,'',mountPath+'index.html?x=2#keep']]);
 });
 
 test('browser client uses only same-origin API and never treats the callback URL as linked proof',async()=>{

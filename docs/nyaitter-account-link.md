@@ -1,6 +1,6 @@
 # Nyaitter account linking
 
-The Account screen (`web/account-stage.mjs`) is drawn entirely on the Canvas stage with the game's pixel glyphs and palette (`#aaccff` header/idle rows, `#6666ff` active rows and headings, white panel, `#aaaaaa`/`#25324d` secondary text). Invisible native buttons preserve keyboard/touch/assistive access and a `.sr-only` live status carries the state text; there is no generic HTML panel. It reads the same-origin `/api/account/nyaitter` endpoints and shows:
+The Account tab uses the same Settings Canvas, navigation and focus as the other tabs. It has no independent stage or title/picker shortcuts. The invisible native controls and live status are drawn by the existing Settings layout.
 
 - **NOT CONFIGURED** — when the host has no verified account-link configuration (or the session endpoint is absent, e.g. static hosting). Local play is unchanged and no account can be linked.
 - **NOT LINKED** — `LINK NYAITTER` posts `/start` and navigates only to the validated HTTPS authorization URL.
@@ -9,11 +9,11 @@ The Account screen (`web/account-stage.mjs`) is drawn entirely on the Canvas sta
 
 Entry points are drawn in the existing scenes and reuse the same layout coordinates:
 
-- **Title**: the `ACCOUNT` capsule at the lower right of the title stage (`web/title-stage.mjs`).
-- **Picker**: the `ACCOUNT` capsule directly below the Settings gear in the left gutter (`web/picker-stage.mjs`).
-- **Settings**: the fifth `アカウント` tab next to 画面/タッチ/表示/音源 (`web/settings-stage.mjs`, `web/index.html`). It opens the Account stage and returns to the same settings tab.
 
-Returning from the provider lands on `/?nyaitter-link=linked|denied|failed`. That value is only a navigation hint: `consumeNyaitterLinkOutcome` strips it from the URL and opens the Account screen, whose state always comes from `GET /session`. If the hint says `linked` while the session is unlinked, the screen shows the unlinked state with "連携状態を確認できませんでした". Browser storage is not used for account state; only the Worker's host-bound store keeps the linked profile.
+
+- Open the Pickers’ Settings gear, then アカウント. Switch to any other tab within the same scene, or use the standard Settings back rail to close it.
+
+Returning from the provider lands on `/?nyaitter-link=linked|denied|failed`. That value is only a navigation hint: `consumeNyaitterLinkOutcome` strips it from the URL and selects the Account tab under Settings, whose state always comes from `GET /session`. If the hint says `linked` while the session is unlinked, the screen shows the unlinked state with "連携状態を確認できませんでした". Browser storage is not used for account state; only the Worker's host-bound store keeps the linked profile.
 
 ## Server setup
 
@@ -47,5 +47,5 @@ This implementation still needs a real registration, callback allowlist, credent
 ## Verification
 
 - `node --test tools/nyaitter-account-link.test.mjs` — 6 contract tests: genuine unavailability/isolation, host actor & same-origin POST requirements (no request-supplied viewer or return URL), tight wire + S256 + one-use state + profile-only persistence + replay/cross-actor rejection, invalid/expired/redirected/out-of-scope/token-bearing responses, unlink/newer-start invalidating an in-flight callback, and the browser client parsing/URL-hint handling.
-- `node --test tools/nyaitter-account-browser.test.mjs` (Chromium, packaged build) — packaged Worker stays unavailable with no source served; Canvas Title/Picker/Settings entries and the unavailable Account screen; local play flows remain intact; mocked same-origin API drives unlinked/linked/error/hint states; hover/keyboard/touch, PKCE link POST, URL cleanup, unlink POST, storage cleanliness, unsafe authorization URL rejection, and a 412x915 native viewport with 44 px touch targets.
-- Screenshots: `/workspace/work/nlaser_screenshots/nyaitter-account-*.png`.
+- `node --test tools/nyaitter-account-browser.test.mjs` exercises unconfigured mode, shared Settings routing, OAuth return, and link/unlink against simulated same-origin account responses in Chromium and WPE WebKit.
+- Screenshots: `./local-evidence/nlaser_screenshots/nyaitter-account-*.png`.

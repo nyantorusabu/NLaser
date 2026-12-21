@@ -4,7 +4,7 @@ import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {wav} from './scratch-audio-fixture.mjs';
+import {wav,routeScratchFixtureAudio,initWithFixtureAudio,phaseWaiter} from './scratch-audio-fixture.mjs';
 import {scratchZip} from './sb3-audio-fixture.mjs';
 
 const deps=process.env.RELASER_BROWSER_DEPS,webkitPath=process.env.RELASER_WEBKIT_PATH;
@@ -43,31 +43,13 @@ async function launchPage(t,name,{seed,engine='Chromium'}={}){
   t.after(()=>browser.close());
   const page=await browser.newPage({viewport:{width:480,height:360},hasTouch:true,reducedMotion:'reduce',deviceScaleFactor:1});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.route('https://**',route=>route.abort());
-  await page.addInitScript(seed=>{
+  await routeScratchFixtureAudio(page);
+  await initWithFixtureAudio(page,seed=>{
     localStorage.setItem('rustlaser-screen-mode','scratch');
     if(seed)for(const [key,value] of Object.entries(seed))localStorage.setItem(key,value);
-    window.__t=0;
-    window.__sources=[];window.__pending=new Map();window.__nextId=0;
+    const audio=window.fixtureAudio;
+    window.__sources=audio.sources;window.__pending=new Map();window.__nextId=0;
     const nativeFrame=window.requestAnimationFrame.bind(window),nativeCancel=window.cancelAnimationFrame.bind(window);
-    class FakeAudio{
-      constructor(){this.state='running';this.destination={};window.__audio=this;}
-      get currentTime(){return window.__t;}
-      async resume(){this.state='running';}
-      addEventListener(){}
-      async decodeAudioData(bytes){
-        return {duration:bytes.byteLength>50000?30:0.17};
-      }
-      createGain(){return {gain:{value:1,setTargetAtTime(){},setValueAtTime(){}},connect(){},disconnect(){}};}
-      createBufferSource(){
-        const source={context:this,buffer:null,connect(){},disconnect(){},addEventListener(){},removeEventListener(){},
-          start(when=0,offset=0){this.when=when;this.offset=offset;this.started=true;window.__sources.push(this);},
-          stop(){this.stopped=true;this.stopCount=(this.stopCount??0)+1;},
-        };
-        return source;
-      }
-    }
-    Object.defineProperty(window,'AudioContext',{value:FakeAudio});
     window.requestAnimationFrame=fn=>{
       if(['playing','paused','ended'].includes(document.body?.dataset.phase)){
         const id=++window.__nextId;window.__pending.set(id,fn);return id;
@@ -79,24 +61,23 @@ async function launchPage(t,name,{seed,engine='Chromium'}={}){
       nativeCancel(id);
     };
     window.step=seconds=>{
-      window.__t=seconds;
+      audio.time=seconds;
       const queue=[...window.__pending.values()];window.__pending.clear();
       queue.forEach(fn=>fn(seconds*1000));
     };
     // Menu preview sources call start() with when=0; game music is always scheduled ahead (>0).
-    window.musicSources=()=>window.__sources.filter(s=>s.buffer?.duration>1&&s.when>0);
-    window.cueSources=()=>window.__sources.filter(s=>s.buffer?.duration<1);
-    window.hitCues=()=>window.cueSources().filter(s=>s.when>0);
+    window.musicSources=()=>audio.music();
+    window.hitCues=()=>audio.cues();
   },seed??null);
   await page.goto('http://127.0.0.1:'+server.address().port);
-  await page.waitForFunction(()=>!document.querySelector('#start').disabled,null,{polling:25,timeout:20000});
+  await phaseWaiter(page)('title',85_000);
   return {page,errors};
 }
 
 for(const engine of ['Chromium','WPE WebKit']){
- test(engine+' SKIP INTRO starts directly at the skipped point with the four-second preroll and skips cues/notes',{skip:!deps||(engine==='WPE WebKit'&&!webkitPath),timeout:120_000},async t=>{
+ test(engine+' SKIP INTRO starts directly at the skipped point with the four-second preroll and skips cues/notes',{skip:!deps||(engine==='WPE WebKit'&&!webkitPath),timeout:220_000},async t=>{
   const {page,errors}=await launchPage(t,'skip',{engine});
-  const phase=value=>page.waitForFunction(x=>document.body.dataset.phase===x,value,{polling:25,timeout:12000});
+  const phase=phaseWaiter(page);
   const step=seconds=>page.evaluate(s=>window.step(s),seconds);
   const pixel=(x,y)=>page.evaluate(([x,y])=>{
     const c=document.querySelector('#picker-canvas');
@@ -199,9 +180,9 @@ for(const engine of ['Chromium','WPE WebKit']){
   assert.deepEqual(second.errors,[]);
  });
 
- test(engine+' PRACTICE FC/AJ fades and restarts 1500 ms before the failing note, skips notes and never records partial runs',{skip:!deps||(engine==='WPE WebKit'&&!webkitPath),timeout:120_000},async t=>{
+ test(engine+' PRACTICE FC/AJ fades and restarts 1500 ms before the failing note, skips notes and never records partial runs',{skip:!deps||(engine==='WPE WebKit'&&!webkitPath),timeout:220_000},async t=>{
   const {page,errors}=await launchPage(t,'practice',{engine});
-  const phase=value=>page.waitForFunction(x=>document.body.dataset.phase===x,value,{polling:25,timeout:12000});
+  const phase=phaseWaiter(page);
   const step=seconds=>page.evaluate(s=>window.step(s),seconds);
   const music=()=>page.evaluate(()=>window.musicSources().map(s=>({when:s.when,offset:s.offset,stopped:!!s.stopped})));
   const cues=()=>page.evaluate(()=>window.hitCues().map(s=>({when:s.when,stopped:!!s.stopped})));

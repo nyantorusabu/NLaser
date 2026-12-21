@@ -1,18 +1,19 @@
 import {drawStageText as glyph,loadGlyphAssets,onGlyphAssets,setStageTextMode} from './glyph-stage.mjs';
 import {drawOriginalArt,loadOriginalArt} from './original-art.mjs';
 import {scratchProjectID,studioTitleLines} from './studio.mjs';
-import {MENU_ROUTE_MS,sampleMenuRoute} from './picker-stage.mjs';
+import {MENU_ROUTE_MS,sampleMenuRoute,uiStageViewport} from './picker-stage.mjs';
 import {roundedStroke} from './settings-stage.mjs';
 
 const palette={white:'#fff',header:'#e6efff',blue:'#aaccff',purple:'#6666ff',ink:'#232064',
  yellow:'#ffcf35',muted:'#474470'};
 const title={import:'Manage Package',store:'公式スタジオ',id:'ScratchプロジェクトURL',delete:'選択して削除',confirm:'削除の確認'};
 const trim=(s,n)=>Array.from(s).length>n?Array.from(s).slice(0,Math.max(1,n-1)).join('')+'…':s;
-export function nyaddonLayout(w,h){
- const unit=Math.max(.74,Math.min(1.4,w/520,h/310));
- const head=Math.min(72,Math.max(48,62*unit)),gap=Math.max(8,13*unit), margin=Math.min(26,Math.max(12,w*.03));
- const status=Math.max(25,32*unit);
- return {w,h,unit,head,margin,gap,status};
+export function nyaddonLayout(w,h,mode){
+ const {width,height,sx,px,py}=uiStageViewport(w,h,mode);
+ // Keep the original 480×360 tuning in logical units. Only the available
+ // row width / scroll height change when Full exposes a different aspect.
+ const unit=480/520,head=62*unit,gap=13*unit,margin=480*.03,status=32*unit;
+ return {w:width,h:height,scale:sx,px,py,unit,head,margin,gap,status};
 }
 
 function scene(L,S,callbacks){
@@ -124,9 +125,9 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
   ctx.drawImage(image,x+(w-dw)/2,y+(h-dh)/2,dw,dh);
  }
  function maybeLoad(){
-  if(root.hidden||page!=='store'||loading||importing||error||!Number.isSafeInteger(next)||next<1
+  if(!L||root.hidden||page!=='store'||loading||importing||error||!Number.isSafeInteger(next)||next<1
     ||emptyPages>=2||typing.trim()&&searchBudget<=0)return;
-  if(scroller.scrollHeight-scroller.scrollTop-scroller.clientHeight>Math.max(42,L.gap*2))return;
+  if(scroller.scrollHeight-scroller.scrollTop-scroller.clientHeight>Math.max(42,L.gap*2)*L.scale)return;
   if(typing.trim())searchBudget--;
   void actions.fetch();
  }
@@ -155,7 +156,7 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
   go(to){
    generation++;cancelImport();clearTimeout(searchTimer);page=to;message='';error=false;loading=false;importing=false;typing='';formFault=false;
    if(to==='store'){projects=[];next=0;exhausted=false;searchBudget=3;emptyPages=0;}
-   scroller.scrollTop=0;contentMotion=performance.now();render('heading');
+   scroller.scrollTop=0;contentMotion=to==='import'?-Infinity:performance.now();render('heading');
    if(to==='store')void actions.fetch(true);
    if(to==='id')input.focus({preventScroll:true});
   },
@@ -228,7 +229,10 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
    exhausted,query,matches:terms.length?projects.filter(project=>terms.every(term=>project.search.includes(term))):projects,
    paused:emptyPages>=2||query&&searchBudget<=0};
  }
- const positioned=(node,[x,y,w,h])=>Object.assign(node.style,{left:x+'px',top:y+'px',width:w+'px',height:h+'px'});
+ const cssPx=value=>value*L.scale+'px';
+ const positioned=(node,[x,y,w,h],px=0,py=0)=>Object.assign(node.style,{
+  left:x*L.scale+px+'px',top:y*L.scale+py+'px',width:cssPx(w),height:cssPx(h),
+ });
  const ariaName=item=>item.id==='back'?(page==='import'?'Package一覧に戻る':page==='confirm'?'削除の確認を閉じる':'Manage Packageに戻る'):item.name;
  function sync(node,items){
   const keys=new Set(),old=new Map([...node.children].map(btn=>[btn.dataset.nya,btn]));
@@ -255,16 +259,21 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
  }
  function render(focusId){
   if(root.hidden)return;
-  if(!root.clientWidth||!root.clientHeight)return;
-  const nextLayout=nyaddonLayout(root.clientWidth,root.clientHeight);
+  const {width,height}=root.getBoundingClientRect();
+  if(!width||!height)return;
+  const nextLayout=nyaddonLayout(width,height,document.body.dataset.screenMode);
+  const scroll=L&&L.scale!==nextLayout.scale?scroller.scrollTop/L.scale:null;
+  root.style.setProperty('--nya-unit',nextLayout.scale+'px');
   L=nextLayout;S=spec();if(!S.message)L.status=0;segments=scene(L,S,actions);
   heading.textContent=title[page];
   const studioStatus=page==='store'?
    loading?'読み込み中…':exhausted&&!error?'すべてのPackageを読み込みました':'':'';
   const announcement=message||studioStatus;
   if(live.textContent!==announcement)live.textContent=announcement;
-  positioned(scroller,[0,L.head,L.w,Math.max(0,L.h-L.head-L.status)]);
-  lane.style.height=segments.contentHeight+'px';
+  positioned(top,[0,0,L.w,L.head],L.px,L.py);
+  positioned(scroller,[0,L.head,L.w,Math.max(0,L.h-L.head-L.status)],L.px,L.py);
+  lane.style.height=cssPx(segments.contentHeight);
+  if(scroll!==null)scroller.scrollTop=scroll*L.scale;
   sync(top,segments.surface);sync(controls,segments.content);
   progress.hidden=!importing;
   if(importJob?.value){
@@ -335,23 +344,26 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
  }
  function paint(){
   if(root.hidden||!L||!segments||!ctx)return;
-  const {w,h,head,status,unit:u}=L,dpr=Math.min(2,devicePixelRatio||1);
-  const dw=Math.round(w*dpr),dh=Math.round(h*dpr);
+  const {w,h,head,status,scale,px,py,unit:u}=L,dpr=Math.min(2,devicePixelRatio||1);
+  const bounds=canvas.getBoundingClientRect(),dw=Math.round(bounds.width*dpr),dh=Math.round(bounds.height*dpr);
+  if(!dw||!dh)return;
   if(canvas.width!==dw||canvas.height!==dh){canvas.width=dw;canvas.height=dh;}
   setStageTextMode(ctx,document.body.dataset.screenMode);
-  ctx.setTransform(dw/w,0,0,dh/h,0,0);ctx.fillStyle=palette.white;ctx.fillRect(0,0,w,h);
+  ctx.setTransform(dw/bounds.width*scale,0,0,dh/bounds.height*scale,
+   dw/bounds.width*px,dh/bounds.height*py);
+  ctx.fillStyle=palette.white;ctx.fillRect(0,0,w,h);
   ctx.fillStyle=palette.header;ctx.fillRect(0,0,w,head);
   const wasm=getWasm?.(),elapsed=performance.now()-contentMotion;
   const move=!reduce.matches&&wasm?.menu_route_frame&&elapsed<MENU_ROUTE_MS?
    sampleMenuRoute(wasm,true,elapsed,true):null;
   if(move)queue();
   const headerY=move?.top??0,rowsX=move?.rows??0;
-  top.style.translate='0 '+headerY+'px';lane.style.translate=rowsX+'px 0';
+  top.style.translate='0 '+cssPx(headerY);lane.style.translate=cssPx(rowsX)+' 0';
   ctx.save();ctx.translate(0,headerY);
   for(const item of segments.surface)drawItem(item,0);
   ctx.restore();
   ctx.save();ctx.beginPath();ctx.rect(0,head,w,h-head-status);ctx.clip();ctx.translate(rowsX,0);
-  const offset=head-scroller.scrollTop;
+  const topScroll=scroller.scrollTop/scale,offset=head-topScroll;
   if(segments.fieldBox){
    const [x,y,w,h]=segments.fieldBox;
    ctx.fillStyle=palette.header;ctx.fillRect(x,y+offset,w,h);
@@ -368,9 +380,9 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
    drawItem(item,offset);
   }
   ctx.restore();
-  const visible=h-head-status,total=scroller.scrollHeight;
+  const visible=h-head-status,total=scroller.scrollHeight/scale;
   if(total>visible+2){
-   const size=Math.max(18,(visible-8)*visible/total),at=head+4+(visible-8-size)*scroller.scrollTop/(total-visible);
+   const size=Math.max(18,(visible-8)*visible/total),at=head+4+(visible-8-size)*topScroll/(total-visible);
    ctx.fillStyle=palette.blue;ctx.fillRect(w-5,at,3,size);
   }
   if(S.message){

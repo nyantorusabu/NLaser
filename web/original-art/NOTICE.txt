@@ -34,3 +34,18 @@ MISS feedback costume (miss.png, asset 7b10185740b0d1bf16a64d5ed7ddb554.png,
 referenced by PLAYER.hanteiText / ":miss:" in pinned project 388537072;
 bytes unchanged, tinted and faded by Canvas at runtime. The same CC BY-SA 2.0
 attribution above applies.
+
+Event toolbar and event gutter icons (event-*.png and editor-wrench.png) use unchanged ADDEVENTicon, WRENCHicon,
+SPEEDicon, BPMicon, CAMicon and COLicon costumes, matched to the pinned
+Re:LASER 2.17 project and reproduced from the attributed NYADDON archive.
+CC BY-SA 2.0; tint, size and placement are rendered at runtime.
+
+Guide placement toolbar icon (guide-add.png): unchanged ADDLINEicon costume
+from pinned Re:LASER 2.17 project 388537072, asset
+0d8b8cac8799d53f322abc1eb5195c25.png (16×16, center 8,8).
+The same CC BY-SA 2.0 attribution above applies.
+
+Link editing toolbar icon (link-add.png): unchanged ADDLINKicon costume
+from pinned Re:LASER 2.17 project 388537072, asset
+b1bac075aeeb3ce8235017fc09981332.png (16×16, center 8,8),
+matched to the attributed NYADDON archive. CC BY-SA 2.0 as above.

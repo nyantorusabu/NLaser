@@ -12,6 +12,14 @@ export function trackPackId(key){
   }catch{return null;}
 }
 
+export function packTrackIdentity(packId,song,index){
+ const base=song?.charts?.[0];
+ if(!packId||!base)return null;
+ const {songRow,bpm,offset,audioAsset}=base;
+ const row=Number.isSafeInteger(songRow)?songRow:index;
+ return {id:JSON.stringify([packId,row,song.title,bpm,offset]),row,bpm,offset,audioAsset};
+}
+
 function database(){
   if(!globalThis.indexedDB)return Promise.resolve(null);
   connection??=new Promise((resolve,reject)=>{
@@ -52,7 +60,7 @@ export async function readPacks(){
     typeof pack.title==='string'&&Array.isArray(pack.songs)&&pack.songs.length>0);
 }
 
-export async function savePack(pack,archive,{recordings=new Map(),glyphs=new Map(),signal}={}){
+export async function savePack(pack,archive,{recordings=new Map(),glyphs=new Map(),signal,expectedAbsent=false,assignedAudio=[]}={}){
   const db=await database();
   if(!db)throw new Error('端末に保存できません。');
   const bytes=archive?await archive.arrayBuffer():null;
@@ -63,13 +71,16 @@ export async function savePack(pack,archive,{recordings=new Map(),glyphs=new Map
    recordingRows.push([asset,await recording.arrayBuffer()]);
   }
   if(signal?.aborted)throw signal.reason;
+  if(assignedAudio.some(a=>trackPackId(a.id)!==pack.id||!(a.bytes instanceof ArrayBuffer)))throw Error('割当音源の参照が不正です。');
   await new Promise((resolve,reject)=>{
-    const tx=db.transaction([packStore,archiveStore,recordingStore,glyphStore],'readwrite');
+    const tx=db.transaction([packStore,archiveStore,recordingStore,glyphStore,...(assignedAudio.length?[audioStore]:[])],'readwrite');
     const abort=()=>{try{tx.abort();}catch{}};
+    let problem;
     signal?.addEventListener('abort',abort,{once:true});
     tx.oncomplete=()=>{signal?.removeEventListener('abort',abort);resolve();};
-    tx.onabort=()=>{signal?.removeEventListener('abort',abort);reject(signal?.reason??tx.error??Error('端末に保存できません。'));};
-    try{
+    tx.onabort=()=>{signal?.removeEventListener('abort',abort);reject(signal?.reason??problem??tx.error??Error('端末に保存できません。'));};
+    const store=()=>{
+     try{
       tx.objectStore(packStore).put(pack);
       if(bytes)tx.objectStore(archiveStore).put({id:pack.id,bytes});
       else tx.objectStore(archiveStore).delete(pack.id);
@@ -77,8 +88,39 @@ export async function savePack(pack,archive,{recordings=new Map(),glyphs=new Map
       else tx.objectStore(recordingStore).delete(pack.id);
       if(glyphs.size)tx.objectStore(glyphStore).put({id:pack.id,glyphs:[...glyphs]});
       else tx.objectStore(glyphStore).delete(pack.id);
-    }catch(error){abort();reject(error);}
+      for(const row of assignedAudio)tx.objectStore(audioStore).put(row);
+     }catch(error){problem=error;abort();}
+    };
+    if(!expectedAbsent){store();return;}
+    const prior=tx.objectStore(packStore).getKey(pack.id);
+    prior.onsuccess=()=>{
+     if(prior.result!==undefined){problem=Error('同じIDのPackageがすでにあります。変更されていません。');abort();}
+     else store();
+    };
   });
+}
+
+// Read only the explicitly selected Pack, its documented archive and the
+// exact active assigned recording keys in one snapshot. Do not scan any DB.
+export async function readPackageTransferSnapshot(id){
+ if(!isImportedPackId(id))return null;
+ const db=await database();if(!db)return null;
+ return new Promise((resolve,reject)=>{
+  const tx=db.transaction([packStore,archiveStore,audioStore],'readonly');
+  const pack=tx.objectStore(packStore).get(id),archive=tx.objectStore(archiveStore).get(id),assigned=[];
+  tx.onabort=()=>reject(tx.error);tx.oncomplete=()=>resolve(pack.result?
+   {pack:pack.result,archive:archive.result?.bytes,assigned}:null);
+  pack.onsuccess=()=>{
+   const songs=pack.result?.songs;
+   if(!Array.isArray(songs))return;
+   for(const [index,song] of songs.entries()){
+    const track=packTrackIdentity(id,song,index);
+    if(!track)continue;
+    const entry=tx.objectStore(audioStore).get(track.id);
+    entry.onsuccess=()=>{if(entry.result)assigned.push(entry.result);};
+   }
+  };
+ });
 }
 
 // The editor saves a local copy and any local source recording atomically.

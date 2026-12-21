@@ -1,3 +1,4 @@
+import {drawOptionButton} from './settings-stage.mjs';
 import {drawStageText, setStageTextMode} from './glyph-stage.mjs';
 import {stageViewport} from './picker-stage.mjs';
 
@@ -113,15 +114,9 @@ export function drawPauseStage(ctx, w, h, {mode = 'scratch', chart = null, focus
   if (difficulty) drawStageText(ctx, difficulty, left + width / 2, L.difficultyY, 8, 260, 'center', gray);
   L.rows.forEach((row, index) => {
     const active = index === focus;
-    const shifted = row.centerX + (active ? -8 : 0);
-    ctx.fillStyle = active ? blue : light;
-    ctx.fillRect(shifted, row.y - row.radius, Math.max(0, row.right - shifted), row.radius * 2);
-    ctx.beginPath();
-    ctx.arc(shifted, row.y, row.radius, 0, Math.PI * 2);
-    ctx.fill();
-    // Focus/hover follows the picker's selected-row style: active blue fill
-    // with a leftward shift, without an extra rectangular outline.
-    drawStageText(ctx, row.label, (shifted - row.radius + row.right) / 2, row.y, 15, 220, 'center', white);
+    const x=row.centerX-row.radius,width=row.right-x;
+    drawOptionButton(ctx,x,row.y-row.radius,width,row.radius*2,active?blue:light);
+    drawStageText(ctx,row.label,x+width/2,row.y,15,width-24,'center',white);
   });
   ctx.restore();
 }

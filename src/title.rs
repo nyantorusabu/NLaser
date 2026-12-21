@@ -33,7 +33,9 @@ impl TitleFrame {
         if ms < TRAILS_END_MS {
             let t = (ms - CREATOR_END_MS) / 1000.;
             return Self::Trails([0.5, 0.6, 0.7].map(|delay| {
-                -150. + 2000. * (t - delay).max(0.).powi(2)
+                // Read the actual branches of TITLE.draw.sub's oM:
+                // aVB takes the quadratic while t < delay; b-b holds at -150 after.
+                -150. + 2000. * (t - delay).min(0.).powi(2)
             }));
         }
         if ms < SINGLE_END_MS { return Self::Single; }
@@ -130,7 +132,18 @@ mod tests {
     #[test]
     fn entry_has_disjoint_source_ranges() {
         assert_eq!(TitleFrame::entry(400.), TitleFrame::Creator(1.));
-        assert_eq!(TitleFrame::entry(1400.), TitleFrame::Trails([-150.; 3]));
+        match TitleFrame::entry(1400.) {
+            TitleFrame::Trails(x) => for (actual, expected) in x.into_iter().zip([350., 570., 830.]) {
+                assert!((actual - expected).abs() < 1e-9);
+            },
+            other => panic!("{other:?}"),
+        }
+        match TitleFrame::entry(1950.) {
+            TitleFrame::Trails(x) => for (actual, expected) in x.into_iter().zip([-150., -145., -105.]) {
+                assert!((actual - expected).abs() < 1e-9);
+            },
+            other => panic!("{other:?}"),
+        }
         assert!(matches!(TitleFrame::entry(2099.), TitleFrame::Trails(_)));
         assert_eq!(TitleFrame::entry(2100.), TitleFrame::Single);
         assert_eq!(TitleFrame::entry(2200.), TitleFrame::Blank);

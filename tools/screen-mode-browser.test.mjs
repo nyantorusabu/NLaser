@@ -1,16 +1,21 @@
 import {beatmapFixture} from './sb3-audio-fixture.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readFile} from 'node:fs/promises';
+import {createServer} from 'node:http';
+import {once} from 'node:events';
+import {wav} from './scratch-audio-fixture.mjs';
+import {fixtureOriginal,withBootFixtureAudio} from './original-pack.mjs';
+import {parseProject} from '../web/charts.mjs';
 import {pathToFileURL} from 'node:url';
 import {join} from 'node:path';
 import {cameraProjection} from '../web/playfield.mjs';
 
 const deps=process.env.RELASER_BROWSER_DEPS;
-const wasm=process.env.RELASER_TEST_WASM;
 const engines=[['Chromium',process.env.RELASER_CHROMIUM_PATH],['WPE WebKit',process.env.RELASER_WEBKIT_PATH]];
-const origin='http://rustlaser.test';
-const sizes=[[960,360],[320,618]];
+const sizes=[[1280,720],[393,851]];
+const reference=withBootFixtureAudio(parseProject({targets:[{isStage:true,lists:{rows:['譜面データ/charts',[
+ '#Boot fixture/120/0','*NORMAL/3','1/1/0/1/null','3/4/0/1/null',
+]]}}]}));
 const modes=['scratch','native'];
 const selectedMode=process.env.RELASER_SCREEN_MODE,selectedSize=process.env.RELASER_VIEWPORT_SIZE;
 
@@ -25,32 +30,43 @@ test('full-aspect projection stays centered and does not stretch the lane axes',
 });
 
 for(const [name,exe] of engines)test(name+' keeps browser pixel aspect and modal input across all screen modes',
- {skip:!deps||!wasm||!exe,timeout:240_000},async t=>{
+ {skip:!deps||!exe,timeout:240_000},async t=>{
  const {chromium,webkit}=await import(pathToFileURL(join(deps,'playwright-core/index.mjs')));
  const browser=await (name==='Chromium'?chromium:webkit).launch({executablePath:exe,headless:true,
   ...(name==='Chromium'?{args:['--no-sandbox','--no-zygote','--disable-dev-shm-usage']}:{}),
  });
  t.after(()=>browser.close());
  const page=await browser.newPage({viewport:{width:320,height:618},hasTouch:true,deviceScaleFactor:2,reducedMotion:'reduce'});
- const runtime=await readFile(wasm);
- const mime={mjs:'text/javascript',html:'text/html',css:'text/css',wasm:'application/wasm',png:'image/png',svg:'image/svg+xml',woff2:'font/woff2'};
- await page.route('**/*',async route=>{
-  const url=new URL(route.request().url());
-  if(url.origin!==origin)return route.abort();
-  const path=url.pathname==='/'?'index.html':url.pathname.slice(1);
-  const ext=path.split('.').at(-1);
-  if(path==='rustlaser.wasm')return route.fulfill({body:runtime,contentType:mime.wasm});
-  try{
-   const body=await readFile(new URL('../web/'+path,import.meta.url));
-   return route.fulfill({body,contentType:mime[ext]??'application/octet-stream'});
-  } catch {return route.fulfill({status:404,body:''});}
- });
+ const bundle=process.env.RELASER_SCREEN_BUNDLE;
+ const {default:packed}=await import(bundle?pathToFileURL(bundle):'../dist/server/index.js');
+ const server=createServer(async(req,res)=>{
+  const url=new URL(req.url,'http://127.0.0.1'),original=fixtureOriginal(reference,url);
+  if(original){res.setHeader('content-type',original[1]);res.end(original[0]);return;}
+  const response=await packed.fetch(new Request(url));
+  res.writeHead(response.status,Object.fromEntries(response.headers));
+  res.end(Buffer.from(await response.arrayBuffer()));
+ }).listen(0,'127.0.0.1');
+ await once(server,'listening');
+ t.after(()=>{server.closeAllConnections();server.close();});
+ const origin='http://127.0.0.1:'+server.address().port;
+ page.on('console',msg=>{if(msg.type()==='error')t.diagnostic(msg.text());});
+ page.on('pageerror',error=>t.diagnostic(error.stack||error.message));
+ page.setDefaultTimeout(10000);
+ await page.route('https://assets.scratch.mit.edu/**',route=>route.fulfill({
+  contentType:'audio/wav',body:wav,headers:{'access-control-allow-origin':'*'},
+ }));
  await page.addInitScript(()=>{
   const mode=new URL(location.href).searchParams.get('mode');
   if(mode)localStorage.setItem('rustlaser-screen-mode',mode);
   let clock=0, token=0;
   const nativeFrame=requestAnimationFrame,nativeCancel=cancelAnimationFrame,pending=new Map();
-  Object.defineProperty(window,'AudioContext',{value:class{get currentTime(){return clock}async resume(){}}});
+  Object.defineProperty(window,'AudioContext',{value:class{
+   get currentTime(){return clock}
+   async resume(){}
+   async decodeAudioData(){return {duration:16};}
+   createGain(){return {gain:{value:1,setTargetAtTime(){}},connect(){}};}
+   createBufferSource(){return {connect(){},start(){},stop(){},addEventListener(){}};}
+  }});
   window.requestAnimationFrame=fn=>{
    if(!['playing','ended'].includes(document.body?.dataset.phase))return nativeFrame(fn);
    pending.set(--token,fn);return token;
@@ -68,7 +84,12 @@ for(const [name,exe] of engines)test(name+' keeps browser pixel aspect and modal
    (window.canvasAxes[phase+':'+id+':'+kind]??=new Set()).add(Number(ratio.toFixed(6)));
   };
   const p=CanvasRenderingContext2D.prototype;
-  const nativeArc=p.arc,nativeLine=p.lineTo,nativeImage=p.drawImage;
+  const nativeArc=p.arc,nativeLine=p.lineTo,nativeImage=p.drawImage,nativeRect=p.fillRect;
+  p.fillRect=function(...args){
+   if(this.canvas.id==='canvas'&&document.body?.dataset.phase==='playing'&&this.fillStyle==='#aaaaaa'&&Math.abs(args[1])<2)
+    window.progressWidth=args[2];
+   return nativeRect.apply(this,args);
+  };
   p.arc=function(...args){
    if(document.body?.dataset.phase!=='ended'||(args[0]===240&&args[1]===360&&args[2]===115))capture(this,'circle');
    if(this.canvas.id==='settings-canvas'&&args[2]===6){
@@ -106,16 +127,45 @@ for(const [name,exe] of engines)test(name+' keeps browser pixel aspect and modal
  },mode);
  const checkCanvas=async(selector,w,h,mode)=>{
   const fit=mode==='scratch'?Math.min(w/480,h/360):null;
-  const A=await bbox(selector),expected=fit?[480*fit,360*fit]:[w,h];
-  assert.ok(Math.abs(A.w-expected[0])<1&&Math.abs(A.h-expected[1])<1,JSON.stringify({mode,selector,A,expected}));
-  assert.ok(Math.abs(A.bw-2*A.w)<2&&Math.abs(A.bh-2*A.h)<2,JSON.stringify(A));
+  const expected=fit?[480*fit,360*fit]:[w,h];
+  // WebKit can paint one frame with the previous dynamic viewport unit
+  // immediately after changing mode or size. Assert the committed frame.
+  const matches=A=>Math.abs(A.w-expected[0])<1&&Math.abs(A.h-expected[1])<1&&
+   Math.abs(A.bw-2*A.w)<2&&Math.abs(A.bh-2*A.h)<2;
+  let A;
+  for(let i=0;i<40;i++){
+   A=await bbox(selector);
+   if(matches(A))return;
+   await page.waitForTimeout(25);
+  }
+  assert.ok(matches(A),JSON.stringify({mode,selector,A,expected}));
+ };
+ const assertUniformResize=async(canvas,selectors,w,h)=>{
+  const measure=()=>page.evaluate(([canvas,selectors])=>{
+   // The probe lives in the isolated test context, not the app or CSS.
+   const box=document.querySelector(canvas).getBoundingClientRect(),u=Math.min(box.width/480,box.height/360);
+   return selectors.map(selector=>{
+    const r=document.querySelector(selector).getBoundingClientRect();
+    return [(r.x-box.x)/u,(r.y-box.y)/u,r.width/u,r.height/u];
+   });
+  },[canvas,selectors]);
+  const waitFrames=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+  const before=await measure(),multiple=w>h ? .5 : 2;
+  await page.setViewportSize({width:w*multiple,height:h*multiple});await waitFrames();
+  const after=await measure();
+  for(let i=0;i<selectors.length;i++)for(let k=0;k<4;k++)
+   assert.ok(Math.abs(before[i][k]-after[i][k])<.035,
+    JSON.stringify({selector:selectors[i],w,h,multiple,before:before[i],after:after[i]}));
+  await page.setViewportSize({width:w,height:h});await waitFrames();
  };
  for(const [w,h] of sizes){
   for(const mode of modes){
    if((selectedMode&&selectedMode!==mode)||(selectedSize&&selectedSize!==w+'x'+h))continue;
    await page.setViewportSize({width:w,height:h});
    await page.goto(origin+'/?mode='+mode);
-   await page.waitForFunction(mode=>document.body.dataset.screenMode===mode&&!document.querySelector('#start').disabled,mode);
+   await page.locator('#boot-loader').waitFor({state:'hidden',timeout:12000});
+   assert.equal(await page.locator('body').getAttribute('data-screen-mode'),mode);
+   assert.equal(await page.locator('#start').isEnabled(),true);
    await page.waitForFunction(()=>window.canvasAxes['title:title-canvas:art']?.size>0);
    const expectedRatio=1;
    await checkCanvas('#title-canvas',w,h,mode);
@@ -123,10 +173,18 @@ for(const [name,exe] of engines)test(name+' keeps browser pixel aspect and modal
    const title=await page.locator('#title-canvas').boundingBox();
    const volume=await page.locator('[data-title-volume="music"]').boundingBox();
    const volumeScaleY=Math.min(title.width/480,title.height/360);
-   const titleLeft=title.x+(title.width-480*volumeScaleY)/2,titleBottom=title.y+(title.height+360*volumeScaleY)/2;
+   const titleLeft=title.x,titleBottom=title.y+title.height;
    assert.ok(Math.abs(volume.x-titleLeft)<1&&Math.abs(volume.y+volume.height-titleBottom+39*volumeScaleY)<1,
     JSON.stringify({mode,title,volume}));
+   const shot=label=>process.env.RELASER_SCREENSHOTS&&page.screenshot({
+    path:join(process.env.RELASER_SCREENSHOTS,`${name.replaceAll(' ','-')}-${w}x${h}-${mode}-${label}.png`),
+   });
+   await shot('title');
+   assert.equal(await page.locator('#title-account').count(),0,'Account belongs only in settings');
+   if(mode==='native')await assertUniformResize('#title-canvas',['#start','[data-title-volume=music]','[data-title-volume=sfx]'],w,h);
    const packName=`display-${w}x${h}-${mode}.sb3`;
+   await page.getByRole('button',{name:'PRESS START',exact:true}).tap();await wait('packs');
+   await page.getByRole('button',{name:'Manage Package',exact:true}).tap();await wait('nyaddon');
    await page.locator('#project').setInputFiles(beatmapFixture(packName,chart));
    await wait('songs');
    await page.waitForFunction(()=>window.canvasAxes['songs:picker-canvas:circle']?.size>0);
@@ -135,26 +193,28 @@ for(const [name,exe] of engines)test(name+' keeps browser pixel aspect and modal
    const picker=await page.locator('#picker-canvas').boundingBox();
    const rows=await page.locator('#pick-list').boundingBox();
    const pickerX=Math.min(picker.width/480,picker.height/360),pickerY=pickerX;
-   const pickerLeft=picker.x+(picker.width-480*pickerX)/2,pickerBottom=picker.y+(picker.height+360*pickerY)/2;
+   const pickerLeft=picker.x,pickerBottom=picker.y+picker.height;
    const back=await page.locator('#pick-back').boundingBox();
-   assert.ok(Math.abs(back.x-pickerLeft)<1&&Math.abs(back.width-480*pickerX)<1&&Math.abs(back.height-95*pickerY)<1);
+   assert.ok(Math.abs(back.x-pickerLeft)<1&&Math.abs(back.width-picker.width)<1&&Math.abs(back.height-95*pickerY)<1);
    const headerPixel=(factor=.8,y=4)=>page.locator('#picker-canvas').evaluate((c,[x,y])=>{
     const r=c.getBoundingClientRect();
     return [...c.getContext('2d').getImageData((x-r.x)*c.width/r.width,(y-r.y)*c.height/r.height,1,1).data];
    },[back.x+back.width*factor,back.y+y*pickerY]);
-   for(const factor of [.02,.98]){
+   for(const factor of [.35,.98]){
     assert.equal(await page.getByRole('button',{name:'Package一覧に戻る',exact:true}).count(),1);
     assert.deepEqual(await headerPixel(factor,75),[170,204,255,255]);
     const point=[back.x+factor*back.width,back.y+75*pickerY];
     assert.equal(await page.evaluate(([x,y])=>document.elementFromPoint(x,y)?.id,point),'pick-back');
     await page.touchscreen.tap(...point);await wait('packs');
     assert.equal(await page.locator('#pick-back').isVisible(),false);
-    assert.equal(await page.locator('#pick-title').textContent(),'パック');
+    assert.equal(await page.locator('#pick-title').textContent(),'Package一覧');
     assert.deepEqual(await headerPixel(),[255,255,255,255]);
     await page.getByRole('button',{name:packName,exact:true}).click();await wait('songs');
    }
-   assert.ok(Math.abs(rows.x+rows.width-pickerLeft-480*pickerX+20*pickerX)<1&&Math.abs(rows.y+rows.height-pickerBottom)<1,
+   assert.ok(Math.abs(rows.x+rows.width-pickerLeft-picker.width+20*pickerX)<1&&Math.abs(rows.y+rows.height-pickerBottom)<1,
     JSON.stringify({mode,picker,rows}));
+   await shot('songs');
+   if(mode==='native')await assertUniformResize('#picker-canvas',['#pick-back','#pick-list','#pick-list button','.pick-scroll-rail','#picker-edit','#picker-settings'],w,h);
    const rail=await page.locator('.pick-scroll-rail').boundingBox();
    await page.waitForFunction(()=>{
     const list=document.querySelector('#pick-list');return list.scrollHeight-list.clientHeight>20;
@@ -168,6 +228,9 @@ for(const [name,exe] of engines)test(name+' keeps browser pixel aspect and modal
     top:el.scrollTop,height:el.scrollHeight,viewport:el.clientHeight,phase:document.body.dataset.phase,
    }));
    assert.ok(Math.abs(scroll.top/(scroll.height-scroll.viewport)-.5)<.02,JSON.stringify({mode,scroll}));
+   await page.touchscreen.tap(rail.x+rail.width/2,rail.y+rail.height-3*pickerY);
+   const ending=await page.locator('#pick-list').evaluate(el=>({top:el.scrollTop,max:el.scrollHeight-el.clientHeight}));
+   assert.ok(Math.abs(ending.top-ending.max)<1,'bottom of the Full scroll rail reaches the last row');
    await page.touchscreen.tap(rail.x+rail.width/2,rail.y+10*pickerY);
    assert.equal(await page.locator('#pick-list').evaluate(el=>el.scrollTop),0);
    const gear=await page.locator('#picker-settings').boundingBox();
@@ -182,13 +245,16 @@ for(const [name,exe] of engines)test(name+' keeps browser pixel aspect and modal
    const close=await page.locator('#settings-close').boundingBox();
    const tab=await page.locator('#settings-files').boundingBox();
    const settingsX=Math.min(settings.width/480,settings.height/360),settingsY=settingsX;
-   const settingsLeft=settings.x+(settings.width-480*settingsX)/2,settingsBottom=settings.y+(settings.height+360*settingsY)/2;
+   const settingsLeft=settings.x;
    assert.ok(Math.abs(close.x-settingsLeft)<1&&Math.abs(close.width-50*settingsX)<1);
-   assert.ok(Math.abs(tab.x+tab.width-settingsLeft-(80+(480-81)*5/6-10)*settingsX)<1&&
-    Math.abs(tab.y+tab.height-settingsBottom+22*settingsY)<1,JSON.stringify({mode,settings,tab}));
+   // File tab is fifth of eight tabs. Surplus logical width is divided equally.
+   const logicalWidth=mode==='native'?w/settingsX:480;
+   const filesRight=80+35+43+35+49+35+4*4+5*(logicalWidth-480)/8;
+   assert.ok(Math.abs(tab.x+tab.width-settingsLeft-filesRight*settingsX)<1&&
+    Math.abs(tab.y+tab.height-settings.y-338*settingsY)<1,JSON.stringify({mode,settings,tab}));
    // Actual rendered violet rim around the same circular slider marker,
    // sampled horizontally and vertically in the canvas bitmap.
-   if(w===320&&mode==='native')assert.deepEqual(await page.evaluate(()=>{
+   if(w===393&&mode==='native')assert.deepEqual(await page.evaluate(()=>{
     const {x,y,sx,sy}=window.sliderMark;
     const ctx=document.querySelector('#settings-canvas').getContext('2d');
     const purple=(px,py)=>{
@@ -198,12 +264,19 @@ for(const [name,exe] of engines)test(name+' keeps browser pixel aspect and modal
     const r=[-5.1,-4.9,4.9,5.1];
     return [r.some(n=>purple(x+n*sx,y)),r.some(n=>purple(x,y+n*sy))];
    }),[true,true]);
-   if(mode==='native'&&w>2*h){
+   if(mode==='native'&&w/h>4/3){
     const speed=await page.locator('#option-speed').boundingBox(),music=await page.locator('#option-music').boundingBox();
-    assert.ok(music.y>speed.y&&music.x<speed.x,JSON.stringify({speed,music}));
+    assert.ok(music.y>speed.y&&Math.abs(music.x-speed.x)<1,JSON.stringify({speed,music}));
    }
    const keys=await page.locator('#rebind-1').boundingBox();
-   assert.ok(keys.width>23&&keys.height>=21);
+   assert.ok(Math.abs(keys.width-40*settingsX)<1&&keys.height>=21);
+   assert.ok(Math.abs(keys.x-settings.x-120*settingsX)<1);
+   assert.equal(await page.evaluate(([x,y])=>document.elementFromPoint(x,y)?.id,[keys.x+keys.width/2,keys.y+keys.height/2]),'rebind-1');
+   await shot('settings');
+   if(mode==='native')await assertUniformResize('#settings-canvas',[
+    '#settings-close','#rebind-1','#rebind-2','#rebind-3','#rebind-4','#option-speed','#option-music',
+    '#option-sfx-offset','#option-mode-native','#settings-display','#settings-files',
+   ],w,h);
    await selectMode(mode);
    await page.locator('#settings-close').click();
    await wait('songs');
@@ -222,6 +295,9 @@ for(const [name,exe] of engines)test(name+' keeps browser pixel aspect and modal
    await page.evaluate(()=>{delete canvasAxes['playing:canvas:lane'];stepModeFrame(3.9);});
    await checkCanvas('#canvas',w,h,mode);
    const laneRatio=(await axes('playing:canvas:lane'))[0];
+   assert.ok(await page.evaluate(()=>Math.abs(window.progressWidth-document.querySelector('#canvas').width)<2),
+    'drawn playback timeline spans the available canvas');
+   await shot('play');
    const target=1;
    assert.ok(Math.abs(laneRatio-target)<.006,JSON.stringify({w,h,mode,laneRatio,target}));
    await page.evaluate(()=>stepModeFrame(7));
@@ -229,18 +305,49 @@ for(const [name,exe] of engines)test(name+' keeps browser pixel aspect and modal
    await checkCanvas('#canvas',w,h,mode);
    const resultAxes=await axes('ended:canvas:circle');
    assert.ok(resultAxes.length&&resultAxes.every(x=>Math.abs(x-expectedRatio)<.006));
-   if(w===320&&mode==='native'){
+   if(w===393&&mode==='native'){
     const header=await page.locator('#canvas').evaluate(c=>{
      const scale=Math.min(c.width/480,c.height/360);
-     return [...c.getContext('2d').getImageData(c.width*.5,(c.height-360*scale)/2+12*scale,1,1).data];
+     return [...c.getContext('2d').getImageData(c.width*.5,12*scale,1,1).data];
     });
     assert.deepEqual(header,[102,102,255,255]);
    }
    const result=await page.locator('#canvas').boundingBox();
    const resultX=Math.min(result.width/480,result.height/360),resultY=resultX;
-   const point=[result.x+(result.width-480*resultX)/2+30*resultX,result.y+(result.height-360*resultY)/2+30*resultY];
+   const point=[result.x+30*resultX,result.y+30*resultY];
+   await shot('result');
    assert.equal(await page.evaluate(([x,y])=>document.elementFromPoint(x,y)?.id,point),'result-back');
    await page.touchscreen.tap(...point);await wait('difficulty');
+   await page.getByRole('button',{name:'EDIT',exact:true}).tap();
+   await page.locator('#pick-list button').first().tap();await wait('editor');
+   await checkCanvas('#chart-editor > canvas',w,h,mode);
+   const editCanvas=await page.locator('#chart-editor > canvas').boundingBox();
+   const editGrid=await page.locator('#chart-editor [data-tool=grid]').boundingBox();
+   const nativeWorkspace=mode==='native'&&Math.abs(editCanvas.width/editCanvas.height-4/3)>1e-6;
+   const editorScale=nativeWorkspace?Math.min(editCanvas.width,editCanvas.height)/390:Math.min(editCanvas.width/480,editCanvas.height/360);
+   if(nativeWorkspace){
+    const width=editCanvas.width/editorScale;
+    const expectedLeft=editCanvas.width<editCanvas.height?34:Math.max(152,Math.min(.3*width,220))+18;
+    assert.ok(Math.abs(editGrid.x-editCanvas.x-expectedLeft*editorScale)<1);
+    assert.ok(Math.abs(editGrid.width-(width-expectedLeft-52)*editorScale)<1);
+    assert.ok(Math.abs(editGrid.y+editGrid.height-editCanvas.y-editCanvas.height)<1);
+    assert.ok(editGrid.width>editCanvas.width*.54&&editGrid.y>editCanvas.y);
+   }else{
+    assert.ok(Math.abs(editGrid.height-editCanvas.height)<1);
+    assert.ok(Math.abs(editGrid.width-200*editorScale)<1);
+    assert.ok(Math.abs(editGrid.x+editGrid.width-editCanvas.x-editCanvas.width+40*editorScale)<1);
+   }
+   const editPoint=[editGrid.x+editGrid.width/8,editGrid.y+editGrid.height-(30+2.25*90)*editorScale];
+   const pixelAtEditPoint=()=>page.locator('#chart-editor > canvas').evaluate((c,[x,y])=>{
+    const r=c.getBoundingClientRect();
+    return [...c.getContext('2d').getImageData((x-r.x)*c.width/r.width,(y-r.y)*c.height/r.height,1,1).data];
+   },editPoint);
+   assert.equal(await page.evaluate(([x,y])=>document.elementFromPoint(x,y)?.dataset.tool,editPoint),'grid');
+   const beforeEdit=await pixelAtEditPoint();
+   await page.touchscreen.tap(...editPoint);
+   assert.notDeepEqual(await pixelAtEditPoint(),beforeEdit,'note painted where the viewport grid was tapped');
+   await shot('editor');
+   if(mode==='native')await assertUniformResize('#chart-editor > canvas',['#chart-editor [data-tool=grid]','#chart-editor [data-tool=save]','#chart-editor [data-tool=note]'],w,h);
   }
  }
 });
