@@ -6,7 +6,10 @@ import {MIN_SCROLL_SPEED,MAX_SCROLL_SPEED,SCROLL_SPEED_STEP,normalizeScrollSpeed
 // Cartesian Scratch coordinates to the shared Canvas stage's top-left.
 import {PICK_COLORS,glyph,focus,stageViewport} from './picker-stage.mjs';
 
-const TABS=[['settings-screen','画面'],['settings-touch','タッチ'],['settings-display','表示'],['settings-files','音源']];
+// The Account tab opens the separate Nyaitter account stage; it is never the
+// current settings panel (no aria-pressed/aria-controls), so it is drawn as an
+// idle tab while the Canvas and navigation stay in this module's layout.
+const TABS=[['settings-screen','画面'],['settings-touch','タッチ'],['settings-display','表示'],['settings-files','音源'],['settings-account','アカウント']];
 const MODES=[['scratch','Scratch 4:3'],['native','ネイティブフル'],['full','フル']];
 const {blue,white,side,active}=PICK_COLORS;
 const ink='#25324d';

@@ -19,6 +19,7 @@
   <div class="entry-content">
    <h1 id="game-title">Ne:Laser</h1>
    <button id="start" disabled>PRESS START</button>
+   <button id="title-account" type="button" aria-label="Nyaitterアカウント">ACCOUNT</button>
   </div>
   <div class="title-volume" data-title-volume="music" hidden>
    <button type="button" aria-expanded="false" aria-controls="title-music-volume">MUSIC</button>
@@ -56,7 +57,7 @@
    </form>
   </dialog>
   <div class="selection"><aside class="selection-tuning" aria-label="曲選択の設定">
-   <div class="selection-tools"><button id="picker-settings" class="menu-settings" aria-label="設定"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 2h4l1 3 3-1 2 2-1 3 3 1v4l-3 1 1 3-2 2-3-1-1 3h-4l-1-3-3 1-2-2 1-3-3-1v-4l3-1-1-3 2-2 3 1z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
+   <div class="selection-tools"><button id="picker-settings" class="menu-settings" aria-label="設定"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 2h4l1 3 3-1 2 2-1 3 3 1v4l-3 1 1 3-2 2-3-1-1 3h-4l-1-3-3 1-2-2 1-3-3-1v-4l3-1-1-3 2-2 3 1z"/><circle cx="12" cy="12" r="3"/></svg></button><button type="button" id="picker-account" aria-label="Nyaitterアカウント">ACCOUNT</button></div>
    <span>OFFSET</span><div><button id="offset-minus" aria-label="判定調整を5ミリ秒下げる">−</button><output id="offset-readout">0</output><button id="offset-plus" aria-label="判定調整を5ミリ秒上げる">+</button></div>
   </aside><div id="pick-list" role="group"></div></div>
  </section>
@@ -142,6 +143,7 @@
     <button id="settings-touch" aria-controls="settings-touch-panel" aria-pressed="false">タッチ</button>
     <button id="settings-display" aria-controls="settings-display-panel" aria-pressed="false">表示</button>
     <button id="settings-files" aria-controls="settings-files-panel" aria-pressed="false">音源</button>
+    <button id="settings-account" type="button">アカウント</button>
    </nav>
    <div id="settings-panels" class="settings-panels">
     <section id="settings-view-panel" class="settings-panel" aria-labelledby="settings-screen">
@@ -194,6 +196,14 @@
    </div>
   </div>
   <input id="offset" type="hidden" value="0">
+ </section>
+ <section id="account-stage" class="account-stage" hidden aria-labelledby="account-title">
+  <canvas id="account-canvas" aria-hidden="true"></canvas>
+  <h2 id="account-title" class="sr-only" tabindex="-1">Nyaitterアカウント</h2>
+  <button id="account-back" type="button" aria-label="戻る"></button>
+  <button id="account-link" type="button" aria-label="Nyaitterと連携する"></button>
+  <button id="account-unlink" type="button" aria-label="Nyaitterとの連携を解除する"></button>
+  <p id="account-status" class="sr-only" role="status" aria-live="polite"></p>
  </section>
  <section id="nyaddon" aria-labelledby="nyaddon-title" hidden>
   <canvas aria-hidden="true"></canvas><h2 id="nyaddon-title" class="sr-only" tabindex="-1">Manage Package</h2>
