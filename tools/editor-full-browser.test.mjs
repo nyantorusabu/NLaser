@@ -227,8 +227,16 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' uses every editor fe
   await tap('ノーツを置く・消す');
   assert.notDeepEqual(await raisedGuide(),[238,170,0,255],'tapping at the chosen height removes only that guide');
   await style.selectOption('ne013');
-  assert.equal(await heightSlider.count(),0);
-  assert.equal(await button('ガイドを置く・消す').count(),0);
+  // The guide tool and its height slider are visible in Ne:013 too, not hidden by default.
+  await tap('ガイドを置く・消す');
+  assert.equal(await button('ガイドを置く・消す').getAttribute('aria-pressed'),'true');
+  const neHeightSlider=page.getByRole('slider',{name:'ガイドの高さ',exact:true});
+  await neHeightSlider.waitFor({state:'visible'});
+  const neHeightBox=await neHeightSlider.boundingBox();
+  await page.touchscreen.tap(neHeightBox.x+neHeightBox.width/2,neHeightBox.y+neHeightBox.height/2);
+  assert.equal(await neHeightSlider.inputValue(),'50','guide height is settable in Ne:013 too');
+  await tap('ガイドを置く・消す');
+  assert.equal(await button('ガイドを置く・消す').getAttribute('aria-pressed'),'false');
 
   // 2. Event editing: typed GUI cards. Every value is entered through a real control.
   await tap('イベント編集');

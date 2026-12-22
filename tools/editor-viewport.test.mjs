@@ -107,6 +107,23 @@ test('classic Guide uses authored fractional lanes and never overlaps another to
  assert.equal(classicGuideCell({inField:false,lane:2,beat:0},4),null);
 });
 
+test('Ne:013 shows the guide tool and its height slider without overlapping another tool',()=>{
+ for(const [width,height] of [[480,360],[412,915],[915,412]])for(const mode of ['scratch','native']){
+  for(const guideMode of ['note','guide']){
+   const v=editorViewport(width,height,mode,'ne013',90,guideMode),{dock}=v;
+   for(const key of ['guide','guideHeight']){
+    if(guideMode==='note'&&key==='guideHeight')continue;
+    const [x,y,w,h]=dock[key];
+    assert.ok(w>0&&h>0,[mode,width,height,guideMode,key].join('/'));
+    for(const [id,[a,b,c,d]] of Object.entries({...dock,export:v.exportBox})){
+     if(id===key||['confirm','discard','outside','more','grid'].includes(id))continue;
+     assert.ok(x+w<=a||a+c<=x||y+h<=b||b+d<=y,[mode,width,height,guideMode,key,id].join('/'));
+    }
+   }
+  }
+ }
+});
+
 
 test('NODENOTE style has its own structure: ink header, grid rows, bands, info bar, 7 slots and craft',()=>{
  for(const [w,h,portrait] of [[412,915,true],[915,412,false],[480,360,false]]){

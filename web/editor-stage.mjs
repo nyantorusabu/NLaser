@@ -32,7 +32,7 @@ export function editorDockBounds(w,h){
  return {x:w-dw,y:0,w:dw,h,side:'right'};
 }
 const originalDock={back:[10,10,40,40],save:[50,10,40,40],move:[90,10,40,40],recording:[132,10,34,40],mods:[168,10,30,40],
- undo:[10,145,40,40],redo:[50,145,40,40],selectNotes:[10,190,44,40],copyNotes:[54,190,48,40],pasteNotes:[102,190,48,40],link:[150,190,42,40],
+ undo:[10,145,40,40],redo:[50,145,40,40],guide:[92,145,40,40],guideHeight:[14,111,158,30],selectNotes:[10,190,44,40],copyNotes:[54,190,48,40],pasteNotes:[102,190,48,40],link:[150,190,42,40],
  zoom:[40,230,120,28],snap:[40,258,120,28],editStyle:[165,234,68,40],
  note:[10,315,40,40],meta:[54,315,40,40],inspect:[96,315,40,40],events:[138,315,40,40],playHere:[180,315,40,40],more:[54,315,40,40],
  playStart:[445,246,34,34],earlier:[445,284,34,34],later:[445,322,34,34],
@@ -65,17 +65,20 @@ export function snapGraphLane(lane,division=4){
 
 // The non-classic editors use their own wider workspace in Full. Use a reference
 // short side, never CSS-pixel breakpoints: doubling a display cannot move a tool.
-function fullWorkspace(stage,zoom,graph){
+function fullWorkspace(stage,zoom,graph,mode='note'){
  const unit=Math.min(stage.width,stage.height)/390;
  const width=stage.width/unit,height=stage.height/unit,sx=stage.sx*unit;
  const portrait=stage.height>360+1e-6,pad=8,touch=44,rail=52;
- const primaryCount=14,sliderCount=graph?3:2;
+ // The guide-height slider only exists while placing guides; it shares the
+ // slider row with zoom/snap (and the X grid in the graph style).
+ const guideMode=mode==='guide';
+ const primaryCount=15,sliderCount=(graph?3:2)+(guideMode?1:0);
  const usableColumns=Math.max(1,Math.floor((width-pad*2)/touch));
  const dialogW=Math.min(260,width-pad*2),dialogX=(width-dialogW)/2,dialogY=(height-160)/2;
  const commonDock=(slot,slider,left,top,pitch)=>({
-  back:slot(0),save:slot(1),move:slot(2),note:slot(3),link:slot(4),recording:slot(5),mods:slot(6),
+  back:slot(0),save:slot(1),move:slot(2),note:slot(3),link:slot(4),recording:slot(5),mods:slot(6),guide:slot(14),
   editStyle:slot(8),meta:slot(9),inspect:slot(10),events:slot(11),playHere:slot(12),playStart:slot(13),more:slot(9),
-  ...(graph?{xGrid:slider(2)}:{}),zoom:slider(0),snap:slider(1),
+  ...(graph?{xGrid:slider(2)}:{}),...(guideMode?{guideHeight:slider(sliderCount-1)}:{}),zoom:slider(0),snap:slider(1),
   earlier:[width-touch-pad,height-touch*2-pad,touch,touch],later:[width-touch-pad,height-touch-pad,touch,touch],
   grid:[left,top,pitch*4,Math.max(1,height-top)],outside:[0,0,width,height],
   discard:[width/2-80,dialogY+52,70,70],confirm:[width/2+10,dialogY+52,70,70],
@@ -260,7 +263,7 @@ function nodenoteLayout(stage,zoom){
 }
 
 // One layout drives the canvas, its real controls and pointer coordinates.
-export function editorViewport(w,h,screenMode,editStyle='ne013',distance=grid.distance){
+export function editorViewport(w,h,screenMode,editStyle='ne013',distance=grid.distance,mode='note'){
  // The recovered v22 call site passed the distance as the fourth argument.
  if(typeof editStyle==='number'){distance=editStyle;editStyle='ne013';}
  const stage=uiStageViewport(w,h,screenMode),zoom=boundedDistance(distance),graph=editStyle==='nodenote',classic=editStyle==='re013';
@@ -269,7 +272,7 @@ export function editorViewport(w,h,screenMode,editStyle='ne013',distance=grid.di
  // Change composition only when the aspect supplies a useful new column
  // (two authored lanes) or one full beat; otherwise extend the source plane.
  const extraColumn=stage.width-480>=2*grid.pitch-1e-6,extraBeat=stage.height-360>=grid.distance-1e-6;
- if(screenMode==='native'&&!classic&&(extraColumn||extraBeat))return fullWorkspace(stage,zoom,graph);
+ if(screenMode==='native'&&!classic&&(extraColumn||extraBeat))return fullWorkspace(stage,zoom,graph,mode);
  const dx=stage.width-480,dy=stage.height-360;
  // Start in the authored lane and beat coordinates. A tall Full stage
  // exposes more real beats; the classic wide budget below only alters X.
@@ -622,12 +625,12 @@ export function mountChartEditor(root){
   if(dockBounds)panels.setBounds(dockBounds);else panels.setBounds(null);
   const chartW=dockBounds&&dockBounds.side==='right'?Math.max(200,w-dockBounds.w):w;
   const chartH=dockBounds&&dockBounds.side==='bottom'?Math.max(180,h-dockBounds.h):h;
-  geometry=editorViewport(chartW,chartH,screenMode,prefs.edit,distance);
+  geometry=editorViewport(chartW,chartH,screenMode,prefs.edit,distance,mode);
   const {px,py,sx,sy,dock}=geometry;
   ctx.setTransform(dw/w,0,0,dh/h,0,0);ctx.fillStyle=palette.graph&&geometry.node?'#f7f9fa':palette.background;ctx.fillRect(0,0,w,h);
   ctx.translate(px,py);ctx.scale(sx,sy);
   const nodeStyle=prefs.edit==='nodenote';
-  xGrid.hidden=!palette.graph;linkButton.hidden=false;buttons.guide.hidden=prefs.edit==='ne013';
+  xGrid.hidden=!palette.graph;linkButton.hidden=false;buttons.guide.hidden=false;
   guideHeightInput.hidden=(mode!=='guide'&&!guideMove)||buttons.guide.hidden;
   for(const id of ['xMinus','xPlus','yMinus','yPlus','gridFit','gridReset','craftResizeMinus','craftResizePlus','craftRotate','craftBend','craftSubdivide','craftIntersect','craftRandom','craftFlip','seek','bandTempo','bandSpeed','bandCamera','bandColors','bandGuides'])if(buttons[id])buttons[id].hidden=!nodeStyle;
   if(buttons.earlier)buttons.earlier.hidden=buttons.later.hidden=nodeStyle;
@@ -856,7 +859,7 @@ export function mountChartEditor(root){
   buttons.events.setAttribute('aria-label',classic?'イベントを置く':'イベント編集');
   buttons.inspect.setAttribute('aria-label',classic?'ノーツ・イベントを選んで編集':'ノーツ属性・リンク');
   buttons.events.setAttribute('aria-pressed',String(classic&&mode==='addevent'));
-  buttons.guide.setAttribute('aria-pressed',String(classic&&mode==='guide'));
+  buttons.guide.setAttribute('aria-pressed',String(mode==='guide'));
   buttons.inspect.setAttribute('aria-pressed',String(classic&&mode==='event-edit'));
   buttons.playHere.setAttribute('aria-pressed',String(previewing));
   buttons.recording.disabled=confirming||saving||modPanel.visible||exportOpen||!settings.validateRecording;
@@ -1058,8 +1061,10 @@ export function mountChartEditor(root){
    }
    ctx.lineWidth=1.5;ctx.setLineDash([4,3]);ctx.strokeRect(rx+.5,ry+.5,rw,rh);ctx.restore();
   }
-  if(palette.graph||classic){
-   const guideColor=classic?'#eeaa00':'#99d9f9';
+  // Guides are drawn in every style: the guide tool is no longer hidden
+  // in Ne:013, so its points and links must be visible there too.
+  {
+   const guideColor=palette.graph?'#99d9f9':'#eeaa00';
    const drawGuideMark=(x,y,tint=guideColor)=>{ctx.fillStyle=tint;ctx.beginPath();
     if(classic)ctx.arc(x,y,5,0,Math.PI*2);
     else{ctx.moveTo(x,y-4);ctx.lineTo(x+4,y);ctx.lineTo(x,y+4);ctx.lineTo(x-4,y);ctx.closePath();}
@@ -1081,7 +1086,7 @@ export function mountChartEditor(root){
     const tint=moving||classicLinkStart?.type==='guide'&&classicLinkStart.index===index?'#ff0000':guideColor;
     return {x:laneX(point.lane),origin,y:origin-elevation,tint,links:guideLinkTokens(row)};
    });
-   const cursor=classic&&mode==='guide'&&current
+   const cursor=(classic||!palette.graph)&&mode==='guide'&&current
     ?{x:laneX(current.lane),origin:yAt(current.beat),y:yAt(current.beat)-guideLift(guideHeight)}:null;
    if(cursor||guidePoints.some(Boolean)){
     ctx.save();
@@ -1176,11 +1181,11 @@ export function mountChartEditor(root){
   for(const [id,label] of [['meta','Map'],['inspect','属性'],['events','イベ'],['guide',''],['playHere',''],['playStart','']]){
    const rect=dock[id],el=buttons[id];
    if(!rect||!el||el.hidden)continue;
-   const [x,y,w,h]=rect,active=id==='playHere'&&previewing||classic&&(id==='events'&&mode==='addevent'||id==='guide'&&mode==='guide'||id==='inspect'&&mode==='event-edit');
+   const [x,y,w,h]=rect,active=id==='playHere'&&previewing||id==='guide'&&mode==='guide'||classic&&(id==='events'&&mode==='addevent'||id==='inspect'&&mode==='event-edit');
    const hovered=!el.disabled&&el.matches(':hover');
    if(active||hovered)chip(rect,active?'active':'hover');
    const ink=el.disabled?disabledInk:active||hovered||el.matches(':focus-visible')?palette.chosen:panelInk;
-   if(classic&&(id==='events'||id==='inspect'||id==='guide'))drawOriginalArt(ctx,id==='events'?'event-add':id==='guide'?'guide-add':'editor-wrench',x+w/2,y+h/2,400,{color:ink});
+   if(id==='guide'||classic&&(id==='events'||id==='inspect'))drawOriginalArt(ctx,id==='events'?'event-add':id==='guide'?'guide-add':'editor-wrench',x+w/2,y+h/2,400,{color:ink});
    else if(id==='playHere'||id==='playStart'){
     const cx=x+w/2,cy=y+h/2;ctx.save();ctx.fillStyle=ink;ctx.strokeStyle=ink;ctx.lineWidth=2;ctx.lineCap='round';
     if(id==='playHere'&&previewing){ctx.fillRect(cx-5,cy-5,10,10);}
@@ -1435,7 +1440,7 @@ export function mountChartEditor(root){
   palette=stylePalette(value);blue=palette.accent;grey=palette.soft;disabledInk=palette.graph?'#a8b2bc':'#aaa';
   root.dataset.editStyle=value;
   const validModes=value==='re013'?['note','move','select','guide','classic-link','addevent','event-edit']
-   :value==='nodenote'?['note','move','select','link','guide']:['note','move','select','link'];
+   :value==='nodenote'?['note','move','select','link','guide']:['note','move','select','link','guide'];
   if(!validModes.includes(mode))mode='note';
   eventHover=null;classicLinkStart=null;guideHeightGesture=null;lastGuidePointerY=null;
   if(!palette.graph)linkStart=null;
