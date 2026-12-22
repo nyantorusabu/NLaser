@@ -103,6 +103,12 @@ export function uiStageViewport(w,h,mode='scratch'){
 }
 // The source's boundary covers the half diagonal of its 480×360 stage.
 // Full exposes extra stage units; 4:3 does not.
+// The title→songs "wipe" is the original's own two-part motion, not a white
+// disc: TITLE.draw.sub rogo3 expands the #aaccff icon disc (size 50+2000t^2,
+// x -150+200t^2, y 50-100t^2, angle 500t^2, 0.8s) until it covers the stage,
+// then MENU.draw.sub senkyoku_init_fromtitle draws the blue ring for 0.6s.
+// There is no white circular wipe anywhere in project.json 2.17, so no white
+// wipe is drawn here; this scale only sizes that authored art in Full mode.
 export function titleWipeScale(width,height,mode){
  if(mode!=='native')return 1;
  const size=Math.hypot(width,height)/600;
