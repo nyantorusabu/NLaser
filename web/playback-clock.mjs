@@ -72,6 +72,21 @@ export function tempoBeatSpanMs(bpm, tempo = [], fromBeat = 0, beats = LEAD_IN_B
   return total;
 }
 
+// Inverse of tempoBeatSpanMs: the chart beat reached after `ms` milliseconds
+// from chart beat 0, integrating the authored tempo map (used by the editor
+// playhead while previewing a recording).
+export function beatAtTempoMs(bpm, tempo = [], ms = 0, {min = -10000, max = 10000} = {}) {
+ const target = Number(ms);
+ if (!Number.isFinite(target)) return 0;
+ let lo = min, hi = max;
+ for (let i = 0; i < 52; i++) {
+  const mid = (lo + hi) / 2;
+  const span = tempoBeatSpanMs(bpm, tempo, Math.min(0, mid), Math.abs(mid));
+  if (span < target) lo = mid; else hi = mid;
+ }
+ return (lo + hi) / 2;
+}
+
 // Duration of `beats` chart beats ending at beat 0 (kept for the tempo-clock
 // agreement tests with WASM beat_time(0) - beat_time(-beats)).
 export function tempoLeadInMs(bpm, tempo = [], beats = LEAD_IN_BEATS) {

@@ -7,6 +7,7 @@ import {createStylePreferences} from './style-preferences.mjs';
 import {drawOriginalArt,loadEditorArt,loadOptionArt} from './original-art.mjs';
 import {glyph,uiStageViewport} from './picker-stage.mjs';
 import {guideLinkIndex,guideLinkTokens} from './guide-links.mjs';
+import {beatAtTempoMs} from './playback-clock.mjs';
 
 const grid=EDIT_GRID;
 // Original left panel (main/apF): distance slider m@ is sqrt(10)..sqrt(1000),
@@ -18,6 +19,18 @@ const authored=Object.freeze({background:'#fff',panel:'#eee',accent:'#6666ff',so
 // #333/#555 grid, #ff4d55 highlight, #88ddff accent and white outlines.
 const node=Object.freeze({background:'#262626',panel:'#f7f9fa',accent:'#88ddff',soft:'#a3a3a1',subgrid:'#333333',head:'#ffdd88',chosen:'#ff4d55',ghost:'#88ddff33',graph:true,ink:'#262626',line:'#555555'});
 export const stylePalette=style=>style==='nodenote'?node:authored;
+// The inspector dock sits beside the chart and reserves its own strip; it is
+// never a screen-covering modal. Portrait phones get a bottom dock, wider
+// screens a right-hand dock.
+export function editorDockBounds(w,h){
+ if(!(w>0&&h>0))return null;
+ if(h>=w){
+  const dh=Math.round(Math.max(240,Math.min(h*.36,400)));
+  return {x:0,y:h-dh,w,h:dh,side:'bottom'};
+ }
+ const dw=Math.round(Math.max(280,Math.min(w*.34,400)));
+ return {x:w-dw,y:0,w:dw,h,side:'right'};
+}
 const originalDock={back:[10,10,40,40],save:[50,10,40,40],move:[90,10,40,40],recording:[132,10,34,40],mods:[168,10,30,40],
  undo:[10,145,40,40],redo:[50,145,40,40],selectNotes:[10,190,44,40],copyNotes:[54,190,48,40],pasteNotes:[102,190,48,40],link:[150,190,42,40],
  zoom:[40,230,120,28],snap:[40,258,120,28],editStyle:[165,234,68,40],
@@ -31,7 +44,7 @@ const nodenoteDock={...originalDock,zoom:[40,233,120,24],snap:[40,257,120,24],xG
  playHere:[200,315,32,40],more:[98,315,32,40]};
 // Re:013 keeps the original Re:LASER classic dock with the history row beside
 // undo/redo, timing sliders below it and style/audio options along the bottom.
-const classicDock={...originalDock,recording:[10,275,40,40],mods:[54,275,40,40],editStyle:[98,275,76,40],meta:[174,275,56,40],link:[50,315,40,40],events:[130,315,40,40],guide:[90,315,40,40],guideHeight:[14,111,158,30],inspect:[130,10,40,40],playHere:[170,315,40,40],
+const classicDock={...originalDock,recording:[10,275,40,40],mods:[54,275,40,40],editStyle:[98,275,76,40],meta:[174,275,56,40],link:[176,145,42,40],events:[130,315,40,40],guide:[90,315,40,40],guideHeight:[14,111,158,30],inspect:[130,10,40,40],playHere:[170,315,40,40],
  earlier:[465,284,15,34],later:[465,322,15,34],
  undo:[8,145,30,40],redo:[38,145,30,40],selectNotes:[68,145,34,40],copyNotes:[102,145,36,40],pasteNotes:[138,145,36,40],zoom:[40,205,120,28],snap:[40,233,120,28]};
 
@@ -60,9 +73,9 @@ function fullWorkspace(stage,zoom,graph){
  const usableColumns=Math.max(1,Math.floor((width-pad*2)/touch));
  const dialogW=Math.min(260,width-pad*2),dialogX=(width-dialogW)/2,dialogY=(height-160)/2;
  const commonDock=(slot,slider,left,top,pitch)=>({
-  back:slot(0),save:slot(1),move:slot(2),note:slot(3),recording:slot(4),mods:slot(5),
-  editStyle:slot(7),meta:slot(8),inspect:slot(9),events:slot(10),playHere:slot(11),playStart:slot(12),more:slot(8),
-  ...(graph?{xGrid:slider(2)}:{}),link:slot(13),zoom:slider(0),snap:slider(1),
+  back:slot(0),save:slot(1),move:slot(2),note:slot(3),link:slot(4),recording:slot(5),mods:slot(6),
+  editStyle:slot(8),meta:slot(9),inspect:slot(10),events:slot(11),playHere:slot(12),playStart:slot(13),more:slot(9),
+  ...(graph?{xGrid:slider(2)}:{}),zoom:slider(0),snap:slider(1),
   earlier:[width-touch-pad,height-touch*2-pad,touch,touch],later:[width-touch-pad,height-touch-pad,touch,touch],
   grid:[left,top,pitch*4,Math.max(1,height-top)],outside:[0,0,width,height],
   discard:[width/2-80,dialogY+52,70,70],confirm:[width/2+10,dialogY+52,70,70],
@@ -104,7 +117,7 @@ function fullWorkspace(stage,zoom,graph){
    history:[pad,historyY,dockWidth-pad*2,cardH],clipboard:[pad,clipboardY,dockWidth-pad*2,cardH],timingPanel:null,
    noteBox:null,
    dialog:[dialogX,dialogY,dialogW,160],
-   exportBox:toolbarSlot(6),
+   exportBox:toolbarSlot(7),
   };
  }
  const left=34;
@@ -113,28 +126,31 @@ function fullWorkspace(stage,zoom,graph){
  const toolbarExtra=(primaryRows+secondaryRows-1)*touch+4;
  const toolbarSlot=n=>[pad+n%columns*touch,pad+Math.floor(n/columns)*touch,touch,touch];
  const secondarySlot=n=>[pad+n%columns*touch,pad+primaryRows*touch+4+Math.floor(n/columns)*touch,touch,touch];
- const top=174+toolbarExtra,bottom=height;
+ const toolbarBottom=pad+primaryRows*touch+4+secondaryRows*touch+2;
+ // Compress the title/difficulty block right under the tool rows so the
+ // chart starts immediately below its sliders (no dead gap).
+ const titleY=toolbarBottom+5,difficultyY=titleY+17,slidersY=difficultyY+20;
+ const top=slidersY+touch+4,bottom=height;
  const pitch=Math.max(1,(width-left-rail)/4);
  const portraitSliderWidth=(width-pad*(sliderCount+1))/sliderCount;
- const sliderRect=i=>[pad+i*(portraitSliderWidth+pad),130+toolbarExtra,portraitSliderWidth,touch];
+ const sliderRect=i=>[pad+i*(portraitSliderWidth+pad),slidersY,portraitSliderWidth,touch];
  const dock={...commonDock(toolbarSlot,sliderRect,left,top,pitch),
   undo:secondarySlot(0),redo:secondarySlot(1),
   selectNotes:secondarySlot(2),copyNotes:secondarySlot(3),pasteNotes:secondarySlot(4),
  };
- const toolbarBottom=pad+primaryRows*touch+4+secondaryRows*touch+2;
  return {
   width,height,px:0,py:0,native:true,
   sx,sy:sx,dock,grid:{...grid,x:left,y:bottom-30,pitch,top,height:bottom-top,
    distance:graph?Math.min(pitch*4*180/350,Math.max(48,(bottom-top)/3.5))*zoom/grid.distance:zoom},
-  title:[pad,72+toolbarExtra,width-pad*2],
-  difficulty:[pad,94+toolbarExtra,width-pad*2],
-  recordingLabel:[pad,109+toolbarExtra,width-pad*2],
-  status:[pad,122+toolbarExtra,width-pad*2],
+  title:[pad,titleY,width-pad*2],
+  difficulty:[pad,difficultyY,width-pad*2],
+  recordingLabel:[pad,titleY,width-pad*2],
+  status:[pad,difficultyY,width-pad*2],
   tools:[0,0,width,toolbarBottom],
-  slidersPanel:[pad,130+toolbarExtra,width-pad*2,touch],slidersOnPanel:true,
+  slidersPanel:[pad,slidersY,width-pad*2,touch],slidersOnPanel:true,
   history:null,clipboard:null,timingPanel:null,noteBox:null,
   dialog:[dialogX,dialogY,dialogW,160],
-  exportBox:toolbarSlot(6),
+  exportBox:toolbarSlot(7),
  };
 }
 
@@ -193,7 +209,7 @@ function nodenoteLayout(stage,zoom){
   distance:(gridH/4*(zoom/grid.distance))*S};
  dock.grid=[fieldGrid.x,fieldGrid.top,fieldGrid.pitch*4,fieldGrid.height];
  // 7 slots: brush / tools, mirroring NODENOTE's inventory column on wide screens.
- const slotIds=['note','move','selectNotes','copyNotes','pasteNotes','link','guide'];
+ const slotIds=['note','move','link','selectNotes','copyNotes','pasteNotes','guide'];
  if(portrait){
   const gap=4,cell=Math.min(44,(editW-gap*6)/7);
   slotIds.forEach((id,i)=>{dock[id]=rx(4+i*(cell+gap),slotsTop,cell,slotsH);});
@@ -380,7 +396,7 @@ const roundRectPath=(ctx,x,y,w,h,r=4)=>{
 
 export function mountChartEditor(root){
  const canvas=root.querySelector('canvas'),ctx=canvas.getContext('2d',{alpha:false});
- const heading=root.querySelector('h2'),live=root.querySelector(':scope > p[role=status]')??root.querySelector('[role=status]'),modal=root.querySelector('[role=dialog][aria-label="未保存の変更"]');
+ const heading=root.querySelector('h2'),live=root.querySelector(':scope > p[role=status]')??root.querySelector('[role=status]');
  const exportDetails=root.querySelector('[data-editor-export]'),exportTrigger=exportDetails.querySelector('summary');
  const recordingInput=root.querySelector('#chart-editor-recording-file'),recordingName=root.querySelector('#chart-editor-recording-name');
  const buttons=Object.fromEntries([...root.querySelectorAll('[data-tool]')].map(el=>[el.dataset.tool,el]));
@@ -453,7 +469,7 @@ export function mountChartEditor(root){
   return snapBeat(base+(geometry.grid.y-local)/geometry.grid.distance,divide);
  }
  function useEventTrack(type,beat){
-  if(!working||sheetOpen()||confirming||saving||previewing||modPanel.visible||exportDetails.open||!Number.isFinite(beat)||Math.abs(beat)>10000)return;
+  if(!working||confirming||saving||previewing||modPanel.visible||exportDetails.open||!Number.isFinite(beat)||Math.abs(beat)>10000)return;
   if(mode==='addevent'){edit(()=>working.toggleClassicEvent(type,beat,divide));return;}
   if(mode!=='event-edit'&&mode!=='move')return;
   const tolerance=20/geometry.grid.distance;
@@ -465,18 +481,21 @@ export function mountChartEditor(root){
   if(nearest>=0)openSheet('event',{type,index:nearest});
  }
  const openSheet=(kind,details={})=>{
-  if(!working||confirming||saving||modPanel.visible||exportDetails.open)return;
+  if(!working||saving||modPanel.visible||exportDetails.open)return;
+  if(confirming&&kind!=='confirm')return;
   cancelGuideMove();classicLinkStart=null;guideHeightGesture=null;
   if(kind==='inspect'){
    const note=inspectTarget();
-   if(!note){panels.open('note',{note:null,empty:true});return;}
+   if(!note){setStatus('ノーツを選んでください。');paint();return;}
    panels.open('note',{note});
    return;
   }
   panels.open(kind,details);
+  paint();
  };
  const closeSheet=()=>{if(panels?.isOpen())panels.close();};
  const sheetOpen=()=>Boolean(panels?.isOpen());
+ function syncConfirming(){confirming=sheetOpen()&&panels?.kind()==='confirm';}
  function inspectTarget(){
   if(!working)return null;
   if(working.selected.size)return [...working.selected][0];
@@ -496,7 +515,11 @@ export function mountChartEditor(root){
   changed:()=>{changed=true;setStatus('');},
   repaint:()=>{if(panels?.isOpen())panels.refresh();},
   panelsChanged:()=>{if(panels?.isOpen())panels.refresh();},
-  focusAfterClose:()=>{try{buttons.grid.focus({preventScroll:true});}catch{}},
+  dockChanged:()=>{syncConfirming();paint();},
+  confirmSave:()=>{void save(false);},
+  discardAndClose:()=>{if(!saving)settings.close();},
+  cancelConfirm:()=>{closeSheet();buttons.back.focus({preventScroll:true});},
+  focusAfterClose:(kind)=>{try{(kind==='confirm'?buttons.back:buttons.grid).focus({preventScroll:true});}catch{}},
  });
  function stopPreview(){
   if(!preview)return;
@@ -575,7 +598,11 @@ export function mountChartEditor(root){
   setStageTextMode(ctx,screenMode);
   const dpr=Math.min(devicePixelRatio||1,2),dw=Math.round(w*dpr),dh=Math.round(h*dpr);
   if(canvas.width!==dw||canvas.height!==dh){canvas.width=dw;canvas.height=dh;}
-  geometry=editorViewport(w,h,screenMode,prefs.edit,distance);
+  const dockBounds=sheetOpen()?editorDockBounds(w,h):null;
+  if(dockBounds)panels.setBounds(dockBounds);else panels.setBounds(null);
+  const chartW=dockBounds&&dockBounds.side==='right'?Math.max(200,w-dockBounds.w):w;
+  const chartH=dockBounds&&dockBounds.side==='bottom'?Math.max(180,h-dockBounds.h):h;
+  geometry=editorViewport(chartW,chartH,screenMode,prefs.edit,distance);
   const {px,py,sx,sy,dock}=geometry;
   ctx.setTransform(dw/w,0,0,dh/h,0,0);ctx.fillStyle=palette.graph&&geometry.node?'#f7f9fa':palette.background;ctx.fillRect(0,0,w,h);
   ctx.translate(px,py);ctx.scale(sx,sy);
@@ -834,7 +861,8 @@ export function mountChartEditor(root){
   if(!working||root.hidden||!ctx)return;
   layout();if(!geometry)return;
   field.dataset.scrollBeat=String(Number(base.toFixed(4)));
-  modal.hidden=!confirming;
+  field.dataset.selectedCount=String(working?.selected?.size??0);
+  syncConfirming();
   const hideExport=confirming||saving||Boolean(recordingJob)||modPanel.visible||!settings.export;
   if(hideExport&&!exportDetails.hidden)exportDetails.open=false;
   exportDetails.hidden=hideExport;
@@ -853,13 +881,11 @@ export function mountChartEditor(root){
   buttons.recording.disabled=confirming||saving||modPanel.visible||exportOpen||!settings.validateRecording;
   buttons.save.disabled||=Boolean(recordingJob);
   zoom.disabled=snap.disabled=xGrid.disabled=styleSelect.disabled=confirming||saving||modPanel.visible||exportOpen;
-  guideHeightInput.disabled=styleSelect.disabled||previewing||Boolean(sheetOpen());
+  guideHeightInput.disabled=styleSelect.disabled||previewing;
   for(const id of ['undo','redo','selectNotes','copyNotes','pasteNotes','link'])if(buttons[id].disabled!==undefined)buttons[id].disabled=confirming||saving||modPanel.visible||exportOpen;
   buttons.undo.disabled||=!working.canUndo;
   buttons.redo.disabled||=!working.canRedo;
   buttons.copyNotes.disabled||=!working.selected.size;
-  for(const id of ['outside','discard','confirm'])buttons[id].disabled=saving;
-  buttons.confirm.disabled||=Boolean(recordingJob);
   buttons.note.setAttribute('aria-pressed',String(mode==='note'));
   buttons.move.setAttribute('aria-label',classic?'ノーツ・ガイドを移動':'ノーツを移動');
   buttons.move.setAttribute('aria-pressed',String(mode==='move'));
@@ -912,13 +938,13 @@ export function mountChartEditor(root){
    }
   }
   const editorEvents=working.events();
-  const hover=classic&&mode==='move'&&guideHover&&!guideMove&&!touchMove&&!keyboardMove&&!dragging&&!sheetOpen()&&!previewing
+  const hover=classic&&mode==='move'&&guideHover&&!guideMove&&!touchMove&&!keyboardMove&&!dragging&&!previewing
    ?classicTarget(guideHover,null,editorEvents.guides):null;
   const guideInfo=hover?.type==='guide'?hover:null;
   for(const track of classicEventTracks){
    const el=eventButtons.get(track.type),placing=mode==='addevent',editing=mode==='event-edit'||mode==='move';
    el.hidden=!classic||(!placing&&!editing)||(mode==='move'&&!editorEvents[track.type].length)||
-    Boolean(sheetOpen()||previewing||confirming||saving||modPanel.visible||exportOpen);
+    Boolean(previewing||confirming||saving||modPanel.visible||exportOpen);
    if(!classic)continue;
    const ww=20,originalRight=grid.x+4*grid.pitch;
    const x=track.x>originalRight?left+4*pitch+(track.x-originalRight):left+(track.x-grid.x);
@@ -1245,19 +1271,6 @@ export function mountChartEditor(root){
   }
   if(live.textContent&&geometry.showInfo!==false)color(ctx,live.textContent,status[0],status[1],10,status[2],canvasInk);  }
 
-  if(confirming){
-   ctx.fillStyle='#0006';ctx.fillRect(0,0,width,height);
-   roundRectPath(ctx,dialog[0],dialog[1],dialog[2],dialog[3],12);
-   ctx.fillStyle=palette.graph?'#f7f9fa':palette.panel;ctx.fill();
-   ctx.strokeStyle=palette.graph?'#262626':palette.accent;ctx.lineWidth=2;ctx.stroke();
-   const dialogTitleInk=palette.graph?'#262626':'#232064';
-   color(ctx,'未保存の変更',dialog[0]+dialog[2]/2,dialog[1]+22,11,dialog[2]-28,dialogTitleInk,'center');
-   ico('discard','editor-home');ico('confirm','editor-save');
-   for(const [id,label] of [['discard','保存せずに戻る'],['confirm','保存して続ける']]){
-    const [x,y,w,h]=dock[id];
-    color(ctx,label,x+w/2,y+h+9,8,w+10,dialogTitleInk,'center');
-   }
-  }
   ctx.restore();
  }
  if(sheetOpen())panels.refresh();
@@ -1293,9 +1306,10 @@ export function mountChartEditor(root){
  function askBack(){
   cancelGuideMove();
   if(!working||saving)return;
-  if(confirming){confirming=false;paint();buttons.back.focus({preventScroll:true});return;}
+  if(confirming){closeSheet();buttons.back.focus({preventScroll:true});return;}
+  if(sheetOpen())closeSheet();
   if(!dirty()){settings.close();return;}
-  confirming=true;paint();buttons.confirm.focus({preventScroll:true});
+  openSheet('confirm');
  }
  async function save(asCopy=false){
   if(!working||saving||recordingJob)return;
@@ -1304,10 +1318,12 @@ export function mountChartEditor(root){
   try{
    await settings.save(working.value(),{recording:selectedRecording,asCopy:Boolean(asCopy)});
    if(selectedRecording){activeRecordingName=selectedRecording.name;selectedRecording=null;}
-   working.saved();confirming=false;
+   working.saved();
+   if(sheetOpen())closeSheet();
+   confirming=false;
    setStatus('');
   }catch(err){setStatus(err.message||'Mapを保存できませんでした。');}
-  finally{saving=false;paint();(confirming?buttons.confirm:buttons.save).focus({preventScroll:true});}
+  finally{saving=false;paint();try{buttons.save.focus({preventScroll:true});}catch{}}
  }
  function historyAction(kind){
   if(!working||confirming||saving||modPanel.visible||exportDetails.open)return;
@@ -1454,7 +1470,6 @@ export function mountChartEditor(root){
  }
  Object.assign(buttons.back,{onclick:askBack});
  buttons.save.onclick=()=>openSheet('save');
- buttons.confirm.onclick=()=>void save(false);
  buttons.meta.onclick=()=>openSheet('meta');
  buttons.inspect.onclick=()=>{
   if(prefs.edit!=='re013'){openSheet('inspect');return;}
@@ -1481,7 +1496,6 @@ export function mountChartEditor(root){
   }catch(error){if(recordingJob===job)setStatus(error.message||'音源を読み込めませんでした。');}
   finally{if(recordingJob===job){recordingJob=null;paint();}}
  });
- buttons.discard.onclick=()=>{if(!saving)settings.close();};buttons.outside.onclick=askBack;
  buttons.move.onclick=()=>selectMode('move');buttons.note.onclick=()=>selectMode('note');
  buttons.selectNotes.onclick=()=>selectMode(mode==='select'?'note':'select');
  buttons.link.onclick=()=>{const next=prefs.edit==='re013'?'classic-link':'link';selectMode(mode===next?'note':next);};
@@ -1566,31 +1580,47 @@ export function mountChartEditor(root){
    if(note)edit(()=>working.updateNote(note,{height:Math.abs(note.height??0)>0?0:20}));
   }
  }
- field.addEventListener('click',e=>{if(e.detail===0&&working)editAtCursor();});
- field.addEventListener('pointerdown',e=>{
-  if(sheetOpen())return;
-  if(e.pointerType==='touch'&&palette.graph&&prefs.edit==='nodenote'){
-   fieldPointerTrack.set(e.pointerId,{x:e.clientX,y:e.clientY});
-   if(fieldPointerTrack.size===2){
-    const pts=[...fieldPointerTrack.values()];
-    pinchGesture={startDist:Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y)||1,startDistance:distance,moved:false,
-     started:performance.now(),center:{x:(pts[0].x+pts[1].x)/2,y:(pts[0].y+pts[1].y)/2}};
-    clearTimeout(longPressTimer);longPressTimer=0;dragging=null;pan=null;stopPanMomentum();return;
+ function chartEventHitAt(clientX,clientY){
+  if(!geometry||!working||prefs.edit!=='ne013')return null;
+  const r=root.getBoundingClientRect(),{px,py,sx,sy}=geometry;
+  const x=(clientX-r.left-px)/sx,y=(clientY-r.top-py)/sy;
+  const [left,top,w,h]=geometry.dock.grid;
+  if(x<left-4||x>left+26||y<top-10||y>top+h+10)return null;
+  const data=working.events();
+  let best=null,bestDy=12;
+  for(const type of ['tempo','speed','camera','colors']){
+   for(const [index,row] of (data[type]??[]).entries()){
+    const beat=Number(row[0]);if(!Number.isFinite(beat))continue;
+    const my=geometry.grid.y-(beat-base)*geometry.grid.distance;
+    const dy=Math.abs(my-y);
+    if(dy<bestDy){bestDy=dy;best={type,index};}
    }
   }
-  if(!working||!e.isPrimary||e.button!==0||saving||confirming||mode==='addevent'||((mode==='guide'||mode==='classic-link')&&(previewing||sheetOpen()||modPanel.visible||exportDetails.open)))return;
-  if(mode==='event-edit'){
-   const cell=xy(e);if(!cell)return;
-   const note=working.at(cell.beat,cell.lane);
-   if(note){working.select(note);openSheet('inspect');}
-   return;
+  return best;
+ }
+ field.addEventListener('click',e=>{if(e.detail===0&&working)editAtCursor();});
+ field.addEventListener('pointerdown',e=>{
+  if(e.pointerType==='touch'){
+   fieldPointerTrack.set(e.pointerId,{x:e.clientX,y:e.clientY});
+   if(fieldPointerTrack.size>=2){
+    // Two fingers: drag pans the timeline and pinching zooms, in every mode.
+    const pts=[...fieldPointerTrack.values()];
+    const cx=(pts[0].x+pts[1].x)/2,cy=(pts[0].y+pts[1].y)/2;
+    pinchGesture={startDist:Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y)||1,startDistance:distance,startBase:base,
+     startCenterY:cy,lastCenterY:cy,moved:false,started:performance.now(),center:{x:cx,y:cy}};
+    clearTimeout(longPressTimer);longPressTimer=0;dragging=null;selectionDrag=null;selectionRect=null;pan=null;touchMove=null;
+    stopPanMomentum();
+    try{field.releasePointerCapture(e.pointerId);}catch{}
+    paint();return;
+   }
   }
+  if(!working||!e.isPrimary||e.button!==0||saving||confirming||((mode==='guide'||mode==='classic-link')&&(previewing||modPanel.visible||exportDetails.open)))return;
   if(mode==='select'){
    const point=pointAt(e);if(!point||!point.inField)return;
    current=xy(e);
    selectionDrag={id:e.pointerId,start:{beat:point.beat,lane:point.lane},last:{beat:point.beat,lane:point.lane},
     moved:false,additive:e.shiftKey||e.ctrlKey||e.metaKey,base:[...working.selected]};
-   field.focus({preventScroll:true});field.setPointerCapture(e.pointerId);paint();return;
+   field.focus({preventScroll:true});try{field.setPointerCapture(e.pointerId);}catch{}paint();return;
   }
   guideHover=null;
   const point=pointAt(e),picked=!guideMove&&pickGuide(point);
@@ -1599,7 +1629,7 @@ export function mountChartEditor(root){
    dragging={id:e.pointerId,guide:true,picked,startClient:{x:e.clientX,y:e.clientY}};
    if(!picked)current=placementCell(e);
    lastGuidePointerY=e.clientY;
-   field.focus({preventScroll:true});field.setPointerCapture(e.pointerId);paint();return;
+   field.focus({preventScroll:true});try{field.setPointerCapture(e.pointerId);}catch{}paint();return;
   }
   const cell=placementCell(e);if(!cell)return;
   current=cell;
@@ -1609,7 +1639,7 @@ export function mountChartEditor(root){
    startClient:{x:e.clientX,y:e.clientY},lastClient:{x:e.clientX,y:e.clientY},lastTime:e.timeStamp||performance.now(),velocity:0,
    note:mode==='move'?hit:null,
    group:mode==='move'&&hit&&working.selected.size>1&&working.selected.has(hit)?[...working.selected]:null};
-  field.focus({preventScroll:true});field.setPointerCapture(e.pointerId);
+  field.focus({preventScroll:true});try{field.setPointerCapture(e.pointerId);}catch{}
   if(e.pointerType==='touch'&&palette.graph&&prefs.edit==='nodenote'&&hit){
    clearTimeout(longPressTimer);
    longPressTimer=setTimeout(()=>{
@@ -1638,16 +1668,25 @@ export function mountChartEditor(root){
   if(pinchGesture&&fieldPointerTrack.size>=2){
    const pts=[...fieldPointerTrack.values()];
    const dist=Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y)||1;
+   const cy=(pts[0].y+pts[1].y)/2;
    if(Math.abs(dist-pinchGesture.startDist)>8)pinchGesture.moved=true;
+   if(Math.abs(cy-pinchGesture.startCenterY)>8)pinchGesture.moved=true;
    if(pinchGesture.moved){
-    distance=boundedDistance(pinchGesture.startDistance*dist/pinchGesture.startDist);
-    zoom.value=String(Math.sqrt(distance));zoom.setAttribute('aria-valuetext',Number((distance/grid.distance).toFixed(3))+' 倍');paint();
+    if(Math.abs(dist-pinchGesture.startDist)>8){
+     distance=boundedDistance(pinchGesture.startDistance*dist/pinchGesture.startDist);
+     zoom.value=String(Math.sqrt(distance));zoom.setAttribute('aria-valuetext',Number((distance/grid.distance).toFixed(3))+' 倍');
+    }
+    if(geometry){
+     const dy=(cy-pinchGesture.startCenterY)/geometry.sy;
+     base=Math.min(limit(),Math.max(0,pinchGesture.startBase-dy/geometry.grid.distance));
+    }
+    paint();
    }
    return;
   }
   if((mode==='guide'||guideMove)&&e.pointerType==='mouse'){
    const previous=lastGuidePointerY;lastGuidePointerY=e.clientY;
-   if(guideHeightGesture&&!previewing&&!sheetOpen()&&!modPanel.visible&&!exportDetails.open){
+   if(guideHeightGesture&&!previewing&&!modPanel.visible&&!exportDetails.open){
     guideHeightGesture.pointer=xy(e);
     guideHeightGesture.cell??=guideHeightGesture.pointer;
     current=guideHeightGesture.cell;
@@ -1683,10 +1722,11 @@ export function mountChartEditor(root){
   }
   if(dragging?.id===e.pointerId){
    const dx=e.clientX-dragging.startClient.x,dy=e.clientY-dragging.startClient.y;
-   const distance=Math.hypot(dx,dy);
-   if(distance>10&&longPressTimer){clearTimeout(longPressTimer);longPressTimer=0;}
+   const movedDistance=Math.hypot(dx,dy);
+   if(movedDistance>10&&longPressTimer){clearTimeout(longPressTimer);longPressTimer=0;}
    // Touch/pen vertical drags scroll the timeline; taps still toggle or move notes.
-   if(e.pointerType!=='mouse'&&mode!=='select'&&distance>=8&&Math.abs(dy)>=Math.abs(dx)*.75&&!(mode==='move'&&dragging.hit)&&!(mode==='link'&&palette.graph&&dragging.hit)){
+   // A drag that started on a note in move mode moves the note instead.
+   if(e.pointerType!=='mouse'&&mode!=='select'&&movedDistance>=8&&Math.abs(dy)>=Math.abs(dx)*.75&&!(mode==='move'&&dragging.hit)&&!(mode==='link'&&palette.graph&&dragging.hit)){
     stopPanMomentum();
     pan={id:e.pointerId,startBase:base,startY:dragging.startClient.y,lastY:e.clientY,
      lastTime:e.timeStamp||performance.now(),velocity:0};
@@ -1709,12 +1749,14 @@ export function mountChartEditor(root){
   if(pinchGesture){
    if(fieldPointerTrack.size<2){
     const gesture=pinchGesture;pinchGesture=null;suppressTap=true;
-    setTimeout(()=>{suppressTap=false;},80);
     if(!gesture.moved&&performance.now()-gesture.started<600)nodeToggleLongShort(gesture.center);
    }
    return;
   }
-  if(suppressTap){suppressTap=false;clearTimeout(longPressTimer);longPressTimer=0;return;}
+  if(suppressTap){
+   if(fieldPointerTrack.size>0)return;
+   suppressTap=false;clearTimeout(longPressTimer);longPressTimer=0;return;
+  }
   clearTimeout(longPressTimer);longPressTimer=0;
   if(pan?.id===e.pointerId){
    const gesture=pan;pan=null;
@@ -1750,9 +1792,10 @@ export function mountChartEditor(root){
   }
   if(dragging?.id!==e.pointerId)return;
   const event=dragging,cell=placementCell(e);dragging=null;
+  const tapDistance=Math.hypot(e.clientX-event.startClient.x,e.clientY-event.startClient.y);
   if(event.guide){
    if(!pointAt(e)?.inField){cancelGuideMove();paint();return;}
-   if(event.picked&&cell&&Math.hypot(e.clientX-event.startClient.x,e.clientY-event.startClient.y)<5){
+   if(event.picked&&cell&&tapDistance<5){
     const {beat,lane}=guideMove.original;
     current=e.pointerType==='mouse'?{...cell,beat:pointAt(e).beat}:{beat,lane};
     paint();
@@ -1768,17 +1811,29 @@ export function mountChartEditor(root){
   }
   if(!cell){paint();return;}
   if(mode==='classic-link'){
-   if(Math.hypot(e.clientX-event.startClient.x,e.clientY-event.startClient.y)<8)selectClassicLink(pointAt(e));
+   if(tapDistance<8)selectClassicLink(pointAt(e));
    else paint();
    return;
   }
   if(mode==='guide'){
-   if(Math.hypot(e.clientX-event.startClient.x,e.clientY-event.startClient.y)<8)toggleGuideAt(cell);
+   if(tapDistance<8)toggleGuideAt(cell);
    else paint();
    return;
   }
+  if(tapDistance<8){
+   const ev=chartEventHitAt(e.clientX,e.clientY);
+   if(ev){openSheet('event',{type:ev.type,index:ev.index});return;}
+  }
   edit(()=>{
    if(mode==='select')return false;
+   if(mode==='addevent')return false;
+   if(mode==='event-edit'){
+    if(tapDistance<8){
+     const note=event.hit??working.at(cell.beat,cell.lane);
+     if(note){working.select(note);openSheet('inspect');}
+    }
+    return false;
+   }
    if(mode==='note'){
     if(palette.graph&&event.hit){
      const upPoint=pointAt(e),moved=event.startPoint&&upPoint?
@@ -1840,18 +1895,16 @@ export function mountChartEditor(root){
   pasteClip(clip);
  });
  root.addEventListener('wheel',e=>{
-  if(sheetOpen())return;
-  if(working&&!sheetOpen()&&!confirming&&!modPanel.visible&&!exportDetails.open&&!exportDetails.contains(e.target)&&!e.target.closest('input[type=range]')&&!e.target.closest('select')){e.preventDefault();shift(Math.sign(e.deltaY));}
+  // Wheel inside the inspector dock scrolls the dock, not the timeline.
+  if(e.target.closest?.('[data-editor-panels]'))return;
+  if(working&&!confirming&&!modPanel.visible&&!exportDetails.open&&!exportDetails.contains(e.target)&&!e.target.closest('input[type=range]')&&!e.target.closest('select')){e.preventDefault();shift(Math.sign(e.deltaY));}
  },{passive:false});
  root.addEventListener('keydown',e=>{
+  // The dock owns keys typed into its fields (Escape/Tab are handled there).
+  if(e.target.closest?.('[data-editor-panels]'))return;
   if(guideMove&&e.key==='Escape'){e.preventDefault();e.stopPropagation();cancelGuideMove();paint();return;}
-  if(!working||sheetOpen()||e.isComposing||modPanel.visible||exportDetails.contains(e.target)||e.target.closest('input[type=range]')||e.target.closest('select'))return;
-  if(e.key==='Escape'){e.preventDefault();e.stopPropagation();if(exportDetails.open)exportUi.close();else askBack();return;}
-  if(confirming&&e.key==='Tab'){
-   e.preventDefault();
-   if(!saving)(document.activeElement===buttons.confirm?buttons.discard:buttons.confirm).focus({preventScroll:true});
-   return;
-  }
+  if(!working||e.isComposing||modPanel.visible||exportDetails.contains(e.target)||e.target.closest('input[type=range]')||e.target.closest('select'))return;
+  if(e.key==='Escape'){e.preventDefault();e.stopPropagation();if(exportDetails.open)exportUi.close();else if(sheetOpen())closeSheet();else askBack();return;}
   if(confirming||saving)return;
   const modified=e.ctrlKey||e.metaKey;
   if(modified&&!e.altKey){

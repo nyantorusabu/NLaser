@@ -136,7 +136,13 @@ body[data-screen-mode=native] .options :is(#music-context,#music-name,.option-re
 }
 
 #status:empty,#settings-status:empty{display:none}
-#status{color:var(--relaser-ink);background:#fff;border:2px solid var(--relaser-blue);border-radius:14px;box-shadow:0 10px 28px #14123a33;padding:10px 16px;overflow-wrap:anywhere;margin:0;position:fixed;bottom:max(34px,env(safe-area-inset-bottom));left:50%;translate:-50% 0;width:min(calc(100% - 26px),520px);pointer-events:none;font:600 .9rem MenuJapanese,system-ui,sans-serif;animation:ui-toast-in var(--dur-base) var(--ease-out) both}
+/* Only failures (and short progress notes) are shown, as a flat Re:LASER line
+   without a floating white card. Informational results stay in the DOM for
+   assistive tech but take no visual space. */
+#status{margin:0;pointer-events:none;color:var(--relaser-ink);font:600 .86rem MenuJapanese,system-ui,sans-serif;overflow-wrap:anywhere}
+#status[data-tone=quiet]{position:fixed;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+#status[data-tone=progress],#status[data-tone=error]{position:fixed;bottom:max(12px,env(safe-area-inset-bottom));left:50%;translate:-50% 0;width:auto;max-width:min(calc(100% - 24px),520px);padding:3px 10px;background:#e6efff;border-left:3px solid var(--relaser-blue);border-radius:2px;text-align:left}
+#status[data-tone=error]{background:#ffe9e6;border-left-color:#c0392b}
 
 body:is([data-phase=starting],[data-phase=playing],[data-phase=paused],[data-phase=ended],[data-phase=replay]) .field{height:100dvh;background:#000;touch-action:none}
 body[data-phase=starting] .field{background:#fff}
@@ -168,16 +174,16 @@ body[data-screen-mode=scratch] #chart-editor{inset:auto;top:50%;left:50%;transla
 #chart-editor input[type=range][data-tool]{appearance:none;background:transparent}
 #chart-editor input[type=range][data-tool]::-webkit-slider-thumb{appearance:none;width:var(--range-handle,14px);height:14px}
 #chart-editor input[type=range][data-tool]::-moz-range-thumb{width:var(--range-handle,14px);height:14px;border:0}
-#chart-editor [data-tool=grid]{touch-action:none}
+#chart-editor > button[data-tool=grid][data-tool]{touch-action:none}
 #chart-editor [role=dialog]{position:absolute;inset:0;z-index:1}
 
-/* Canvas-drawn editor panels (editor-panels.mjs): visible pixels on Canvas,
-   invisible DOM input layer above it. Only the scrolling body accepts pan-y. */
-#chart-editor .editor-panels{position:absolute;inset:0;z-index:4;touch-action:pan-y;overscroll-behavior:contain}
+/* Canvas-drawn inspector dock (editor-panels.mjs): a non-modal dock beside the
+   chart, with visible pixels on Canvas and an invisible DOM control layer.
+   Only the scrolling body accepts pan-y. No backdrop and no full-screen card. */
+#chart-editor .editor-panels{position:absolute;inset:auto;left:0;top:0;z-index:4;overflow:hidden;touch-action:manipulation;overscroll-behavior:contain}
 #chart-editor .editor-panels[hidden]{display:none}
 #chart-editor .editor-panels>canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;aspect-ratio:auto}
 #chart-editor .editor-panel-layer{position:absolute;inset:0;pointer-events:none}
-#chart-editor .editor-panel-backdrop{position:absolute;inset:0;width:100%;height:100%;opacity:0;padding:0;border:0;touch-action:none;pointer-events:auto}
 #chart-editor .editor-panel-scroll{position:absolute;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;scrollbar-width:none;pointer-events:auto;background:transparent}
 #chart-editor .editor-panel-scroll::-webkit-scrollbar{display:none}
 #chart-editor .editor-panel-spacer{width:1px;pointer-events:none}
@@ -240,7 +246,7 @@ body[data-ui-style=nodenote] #picker-info-fields input{border-radius:0;border-co
 .song-picker #picker-filter-dialog button[value=apply]{background:var(--relaser-blue);color:#fff}
 .song-picker #picker-filter-dialog button[value=apply]:hover{filter:brightness(1.1)}
 
-#chart-editor .editor-event-track{position:absolute;opacity:0;touch-action:pan-y;padding:0}
+#chart-editor .editor-event-track{position:absolute;opacity:0;pointer-events:none;padding:0}
 #chart-editor .editor-event-track:focus-visible{outline:none}
 
 /* Canvas draws the score/disclosure. Hit targets are separate, not a second submit button. */

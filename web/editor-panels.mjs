@@ -109,17 +109,24 @@ export function mountEditorPanels(root,api){
  host.hidden=true;
  const canvas=document.createElement('canvas');canvas.setAttribute('aria-hidden','true');
  const layer=document.createElement('div');layer.className='editor-panel-layer';
- const backdrop=document.createElement('button');backdrop.type='button';backdrop.className='editor-panel-backdrop';
- backdrop.setAttribute('aria-label','パネルの外側をタップして閉じる');
  const fixedLayer=document.createElement('div');fixedLayer.className='editor-panel-fixed';
  fixedLayer.style.cssText='position:absolute;inset:0;pointer-events:none';
  const scroll=document.createElement('div');scroll.className='editor-panel-scroll';
  const spacer=document.createElement('div');spacer.className='editor-panel-spacer';
  scroll.append(spacer);
- layer.append(backdrop,scroll,fixedLayer);host.append(canvas,layer);
+ layer.append(scroll,fixedLayer);host.append(canvas,layer);
 
- let open=false,state=null,dom=new Map(),lastFrame=null,openedAt=0;
+ let open=false,state=null,dom=new Map(),lastFrame=null;
+ let bounds=null;
  const ctx=canvas.getContext('2d');
+ // The inspector is a dock beside the chart, never a screen-covering modal.
+ function setBounds(next){
+  bounds=next&&next.w>0&&next.h>0?next:null;
+  if(!bounds){host.style.cssText='';return;}
+  host.style.left=bounds.x+'px';host.style.top=bounds.y+'px';
+  host.style.width=bounds.w+'px';host.style.height=bounds.h+'px';
+  host.dataset.dockSide=bounds.side??'';
+ }
 
  function makeState(kind,details={}){
  const style=api.getStyle();
@@ -179,30 +186,36 @@ export function mountEditorPanels(root,api){
   if(!model)return;
   const next=makeState(kind,details);
   if(!next)return;
-  state=next;open=true;openedAt=performance.now();host.hidden=false;
+  state=next;open=true;host.hidden=false;
   scroll.replaceChildren(spacer);fixedLayer.replaceChildren();
   scroll.scrollTop=0;
   dom=new Map();
   host.setAttribute('aria-label',titleFor(state));
+  api.dockChanged?.();
   paint();
-  // Focus the first useful control so keyboard users land inside the panel.
+  // Focus the first useful control so keyboard users land inside the dock.
   queueMicrotask(()=>{
    if(!open)return;
-   const target=scroll.querySelector('input,button')??fixedLayer.querySelector('button');
+   let target=null;
+   if(state?.kind==='confirm')target=[...fixedLayer.querySelectorAll('button'),...scroll.querySelectorAll('button')].find(el=>el.getAttribute('aria-label')==='変更を保存して編集を続ける');
+   target??=scroll.querySelector('input,button')??fixedLayer.querySelector('button');
    try{target?.focus({preventScroll:true});}catch{}
   });
  }
  function closePanel(){
   if(!open)return;
+  const closedKind=state?.kind??null;
   open=false;state=null;host.hidden=true;
   dom=new Map();
   scroll.replaceChildren(spacer);fixedLayer.replaceChildren();
+  api.dockChanged?.();
   api.repaint();
-  api.focusAfterClose?.();
+  api.focusAfterClose?.(closedKind);
  }
  function titleFor(s){
   if(!s)return '編集パネル';
   if(s.kind==='save')return '保存';
+  if(s.kind==='confirm')return '未保存の変更';
   if(s.kind==='meta')return 'Map情報';
   if(s.kind==='note')return 'ノーツ属性・リンク';
   if(s.kind==='events')return 'イベント編集';
@@ -216,7 +229,6 @@ export function mountEditorPanels(root,api){
   }
   return '編集パネル';
  }
- backdrop.addEventListener('click',()=>{if(performance.now()-openedAt<400)return;closePanel();});
  host.addEventListener('keydown',e=>{
   if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closePanel();return;}
   if(e.key==='Tab'){
@@ -231,24 +243,16 @@ export function mountEditorPanels(root,api){
 
  // ---- panel layout builders ------------------------------------------------
  function cardFrame(style,W,H){
-  if(style==='re013'){
-   const k=Math.min((W-16)/360,(H-16)/270,1.6);
-   const w=Math.max(272,Math.min(W-10,360*k)),maxH=Math.max(230,H-10);
-   return {w,maxH,headerH:30,padX:10,padY:9,radius:2,scale:k};
-  }
-  if(style==='nodenote'){
-   const w=Math.min(440,W-10),maxH=Math.max(260,Math.min(H-10,560));
-   return {w,maxH,headerH:34,padX:13,padY:11,radius:2,scale:1};
-  }
-  const w=Math.min(460,W-14),maxH=Math.max(240,Math.min(H-14,560));
-  return {w,maxH,headerH:48,padX:16,padY:13,radius:14,scale:1};
+  if(style==='re013')return {w:W,maxH:H,headerH:28,padX:12,padY:10,radius:0,scale:1};
+  if(style==='nodenote')return {w:W,maxH:H,headerH:30,padX:14,padY:10,radius:0,scale:1};
+  return {w:W,maxH:H,headerH:42,padX:16,padY:12,radius:0,scale:1};
  }
 
  function buildScene(){
   if(!state)return null;
   const style=state.style,theme=themeOf(style),model=api.getModel();
   if(!model)return null;
-  const W=root.clientWidth||1,H=root.clientHeight||1;
+  const W=host.clientWidth||1,H=host.clientHeight||1;
   const frame=cardFrame(style,W,H);
   const contentW=frame.w-frame.padX*2;
   const draws=[],nodes=[],fixed=[];
@@ -337,23 +341,26 @@ export function mountEditorPanels(root,api){
   try{ buildContent(b,state,model,api); }
   catch(error){ b.note('内容を表示できませんでした: '+(error.message||error),{color:theme.danger}); }
   const contentH=Math.max(20,y+4);
-  // Frame placement.
-  const maxBodyH=Math.max(60,frame.maxH-frame.headerH-frame.padY);
-  const bodyH=Math.min(maxBodyH,contentH+2);
-  const cardH=frame.headerH+bodyH+frame.padY;
-  const x=(W-frame.w)/2,yCard=Math.max(6,Math.round((H-cardH)/2));
-  const card={x,y:yCard,w:frame.w,h:cardH};
-  const body={x:x+frame.padX,y:yCard+frame.headerH,w:contentW,h:bodyH};
+  // The dock fills the area the editor reserved for it.
+  const card={x:0,y:0,w:W,h:H};
+  const body={x:frame.padX,y:frame.headerH,w:contentW,h:Math.max(40,H-frame.headerH-frame.padY)};
   // Header close button (fixed, outside scroll).
-  const closeSize=style==='re013'?28:32;
+  const closeSize=style==='re013'?24:28;
   fixed.push({key:'button:close',kind:'button',aria:'閉じる',
-   x:card.x+card.w-frame.padX-closeSize+6,y:card.y+(frame.headerH-closeSize)/2,w:closeSize,h:closeSize,
+   x:card.w-frame.padX-closeSize-2,y:(frame.headerH-closeSize)/2,w:closeSize+4,h:closeSize+4,
    onClick:()=>{closePanel();}});
   return {W,H,frame,card,body,contentH,draws,nodes,fixed,theme,style,title:titleFor(state)};
  }
 
  function buildContent(b,s,model,api){
   const {theme,style,contentW}=b;
+  if(s.kind==='confirm'){
+   b.note('保存していない変更があります。');
+   b.button({key:'confirm',label:'変更を保存して編集を続ける',kind:'primary',onClick:()=>api.confirmSave?.()});
+   b.button({key:'discard',label:'保存せずに戻る',kind:'danger',onClick:()=>api.discardAndClose?.()});
+   b.button({key:'outside',label:'編集を続ける',onClick:()=>api.cancelConfirm?.()});
+   return;
+  }
   if(s.kind==='save'){
    b.note('現在の編集中の内容を保存します。');
    b.button({key:'saveOverwrite',label:'上書き保存',kind:'primary',onClick:()=>{closePanel();api.save(false);}});
@@ -364,9 +371,9 @@ export function mountEditorPanels(root,api){
    return;
   }
   if(s.kind==='meta'){
-   b.note('曲名・BPM・初期 offset・難易度名・レベルは、選曲画面の EDIT モードで変更できます。');
+   b.note('曲名・BPM・初期 offset・難易度名・レベルは選曲画面の EDIT モードで変更できます。');
    b.button({key:'openSongInfo',label:'選曲画面で編集',kind:'primary',onClick:()=>{closePanel();api.openSongInfo?.();}});
-   b.gap(4);b.heading('ノーツ');
+   b.gap(4);
    const count=model.notes.length;
    b.button({key:'removeAll',label:`全ノーツを削除 (${count})`,kind:'danger',
     onClick:()=>{
@@ -374,7 +381,6 @@ export function mountEditorPanels(root,api){
      if(applyPanel(()=>model.removeAllNotes())!==undefined)s.message='すべてのノーツを削除しました。';
      api.repaint();
     }});
-   b.button({key:'close',label:'閉じる',onClick:closePanel});
    return;
   }
   if(s.kind==='note'){
@@ -847,52 +853,49 @@ export function mountEditorPanels(root,api){
   if(canvas.width!==dw||canvas.height!==dh){canvas.width=dw;canvas.height=dh;}
   ctx.setTransform(dw/W,0,0,dh/H,0,0);
   ctx.clearRect(0,0,W,H);
-  // Backdrop
-  ctx.fillStyle=style==='nodenote'?'rgba(10,10,12,.55)':'rgba(23,21,59,.32)';
-  ctx.fillRect(0,0,W,H);
-  // Card shadow + body
-  ctx.save();
-  if(style==='ne013'){ctx.shadowColor='rgba(20,18,60,.28)';ctx.shadowBlur=24;ctx.shadowOffsetY=8;}
-  roundRect(ctx,card.x,card.y,card.w,card.h,frame.radius);ctx.fillStyle=theme.cardBg;ctx.fill();
-  ctx.restore();
-  roundRect(ctx,card.x,card.y,card.w,card.h,frame.radius);
-  ctx.strokeStyle=style==='re013'?theme.accent:style==='nodenote'?'#262626':theme.accent;ctx.lineWidth=style==='nodenote'?1.6:2;ctx.stroke();
+  // Dock surface: opaque, flat, sitting beside the chart (no backdrop/shadow).
+  ctx.fillStyle=theme.cardBg;ctx.fillRect(card.x,card.y,card.w,card.h);
   // Header
   if(style==='nodenote'){
-   ctx.save();roundRect(ctx,card.x,card.y,card.w,frame.headerH,0);ctx.clip();ctx.fillStyle=theme.headerBg;ctx.fillRect(card.x,card.y,card.w,frame.headerH);ctx.restore();
+   ctx.fillStyle=theme.headerBg;ctx.fillRect(card.x,card.y,card.w,frame.headerH);
   }else if(style==='ne013'){
-   ctx.fillStyle='#f2f2fb';roundRect(ctx,card.x+1,card.y+1,card.w-2,frame.headerH-1,frame.radius);ctx.fill();
-   ctx.fillStyle='#e3e3f5';ctx.fillRect(card.x+16,card.y+frame.headerH-1,card.w-32,1);
+   ctx.fillStyle='#f2f2fb';ctx.fillRect(card.x,card.y,card.w,frame.headerH);
+   ctx.fillStyle='#e3e3f5';ctx.fillRect(card.x+14,card.y+frame.headerH-1,card.w-28,1);
+  }else{
+   ctx.fillStyle='#e6efff';ctx.fillRect(card.x,card.y,card.w,frame.headerH);
+   ctx.fillStyle=theme.accent;ctx.fillRect(card.x,card.y+frame.headerH-2,card.w,2);
   }
   const headerTextY=card.y+frame.headerH/2+(style==='nodenote'?0:1);
-  fitText(ctx,scene.title,card.x+frame.padX+2,headerTextY,style==='re013'?16:style==='nodenote'?14:15.5,
-   card.w-frame.padX*2-44,'left',style==='re013'?theme.headerInk:theme.headerInk,800,theme.font);
-  if(style==='ne013'){
-   ctx.fillStyle=theme.accent;ctx.beginPath();ctx.arc(card.x+frame.padX+2,headerTextY,3,0,Math.PI*2);ctx.fill();
-  }
-  // Close × drawing (the hit target is the fixed invisible button)
+  fitText(ctx,scene.title,card.x+frame.padX+2,headerTextY,style==='re013'?14:style==='nodenote'?14:15.5,
+   card.w-frame.padX*2-48,'left',theme.headerInk,800,theme.font);
+  // Close x drawing (the hit target is the fixed invisible button)
   const closeRect=scene.fixed[0];
   {
-   const cx=closeRect.x+closeRect.w/2,cy=closeRect.y+closeRect.h/2,r=6.5;
+   const cx=closeRect.x+closeRect.w/2,cy=closeRect.y+closeRect.h/2,r=6;
    ctx.strokeStyle=style==='nodenote'?'#ffffff':theme.headerInk;ctx.lineWidth=2;ctx.lineCap='round';
    ctx.beginPath();ctx.moveTo(cx-r,cy-r);ctx.lineTo(cx+r,cy+r);ctx.moveTo(cx+r,cy-r);ctx.lineTo(cx-r,cy+r);ctx.stroke();
   }
-  // Body
+  // Body (clipped, scrolls internally)
   const scrollTop=scroll.scrollTop;
   ctx.save();
   ctx.beginPath();ctx.rect(body.x,body.y,body.w,body.h);ctx.clip();
   ctx.translate(body.x,body.y-scrollTop);
-  // content-local coordinates; draws were built for contentW=body.w
   for(const draw of scene.draws)draw(ctx);
   ctx.restore();
   // Scrollbar
   if(contentH>body.h+1){
-   const trackX=card.x+card.w-6,trackY=body.y+4,trackH=body.h-8;
+   const trackX=card.w-7,trackY=body.y+4,trackH=body.h-8;
    ctx.fillStyle=style==='nodenote'?'#3a3a3a':theme.pale;roundRect(ctx,trackX,trackY,4,trackH,2);ctx.fill();
    const thumb=Math.max(20,trackH*body.h/contentH);
    const pos=trackY+(trackH-thumb)*(scrollTop/Math.max(1,contentH-body.h));
    ctx.fillStyle=style==='nodenote'?'#9a9a9a':theme.accent;roundRect(ctx,trackX,trackY,4,thumb,2);ctx.fill();
   }
+  // Edge separators between the dock and the chart.
+  ctx.strokeStyle=style==='nodenote'?'#262626':theme.accent;ctx.lineWidth=2;
+  ctx.beginPath();
+  if(host.dataset.dockSide==='bottom'){ctx.moveTo(0,1);ctx.lineTo(card.w,1);}
+  else{ctx.moveTo(1,0);ctx.lineTo(1,card.h);}
+  ctx.stroke();
   // Sync DOM scroll container
   Object.assign(scroll.style,{left:body.x+'px',top:body.y+'px',width:body.w+'px',height:body.h+'px'});
   spacer.style.height=Math.max(0,contentH)+'px';
@@ -900,7 +903,7 @@ export function mountEditorPanels(root,api){
   syncNodes(scene.fixed,fixedLayer,'fixed:');
  }
 
- // ---- public API -----------------------------------------------------------
+// ---- public API -----------------------------------------------------------
  const panels={
   open:openPanel,
   close:closePanel,
@@ -908,6 +911,7 @@ export function mountEditorPanels(root,api){
   kind:()=>state?.kind??null,
   details:()=>state?.details??null,
   state:()=>state,
+  setBounds,
   paint,
   refresh(){if(open)paint();},
   setMessage(text){if(state){state.message=text;if(open)paint();}},
