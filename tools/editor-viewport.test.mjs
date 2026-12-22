@@ -1,4 +1,4 @@
-import {classicGuideCell} from '../web/editor-stage.mjs';
+import {classicGuideCell,selectionNeeded} from '../web/editor-stage.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {editorViewport,editorViewportCell} from '../web/editor-stage.mjs';
@@ -87,6 +87,13 @@ test('recovered zoom and division map pointer coordinates to the same editable b
    assert.ok(rx+rw<=gx||rx>=gx+gw||ry+rh<=gy||ry>=gy+gh,id);
   }
  }
+});
+
+test('craft buttons are honestly disabled without a selection',()=>{
+ for(const id of ['craftResizeMinus','craftResizePlus','craftRotate','craftBend','craftSubdivide','craftRandom','craftFlip','gridFit'])
+  assert.equal(selectionNeeded(id),1,id);
+ assert.equal(selectionNeeded('craftIntersect'),2);
+ for(const id of ['note','move','undo','redo','save','link','guide','meta'])assert.equal(selectionNeeded(id),0,id);
 });
 
 test('classic Guide uses authored fractional lanes and never overlaps another tool',()=>{

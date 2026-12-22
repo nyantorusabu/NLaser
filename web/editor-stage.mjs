@@ -262,6 +262,14 @@ function nodenoteLayout(stage,zoom){
   infoTop,slotsTop,craftTop,toolsTop,rightCol,portrait};
 }
 
+// How many selected notes a tool needs before it can act: every craft
+// transform needs at least one, Intersect joins two notes, and Fit needs
+// one note to fit to. Anything else needs none.
+export function selectionNeeded(id){
+ return id==='craftIntersect'?2:['craftResizeMinus','craftResizePlus','craftRotate','craftBend',
+  'craftSubdivide','craftRandom','craftFlip','gridFit'].includes(id)?1:0;
+}
+
 // The four touch gestures on the chart are separated by how the drag
 // starts and moves (handover section 2 rule 7): two fingers always
 // pan/zoom, select mode always drags a rectangle, a drag that starts on
@@ -754,11 +762,11 @@ export function mountChartEditor(root){
   }
   // ---- Grid setting rows (X grid / Y grid)
   const rowLabel=(txt,x,y,max)=>uiText(ctx,txt,x,y,8.5*S,max,'#5a6064','left',700);
-  const drawSmallBtn=(rect,label,active=false)=>{
+  const drawSmallBtn=(rect,label,active=false,disabled=false)=>{
    const [x,y,w,h]=rect;const r=2*S;
    ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fillStyle=active?'#262626':'#e6ebee';ctx.fill();
-   ctx.strokeStyle=active?'#262626':'#b9bfc3';ctx.lineWidth=1*S;ctx.stroke();
-   uiText(ctx,label,x+w/2,y+h/2,9*S,w-4*S,active?'#ffffff':'#262626','center',700);
+   ctx.strokeStyle=disabled?'#d5d9dc':active?'#262626':'#b9bfc3';ctx.lineWidth=1*S;ctx.stroke();
+   uiText(ctx,label,x+w/2,y+h/2,9*S,w-4*S,disabled?'#b0b0b0':active?'#ffffff':'#262626','center',700);
   };
   const drawSlider=(rect,fraction,label)=>{
    const [x,y,w,h]=rect;
@@ -774,7 +782,7 @@ export function mountChartEditor(root){
   drawSlider(dock.xGrid,(xDivision-1)/15,`X grid  ${xDivision}`);
   drawSmallBtn(dock.xPlus,'×');
   uiText(ctx,'offset +0.000',158*S,xr+6*S,8.5*S,70*S,'#5a6064','left',600);
-  drawSmallBtn(dock.gridFit,'合わせる');
+  drawSmallBtn(dock.gridFit,'合わせる',false,buttons.gridFit?.disabled);
   drawSmallBtn(dock.gridReset,'リセット');
   rowLabel('Y',4*S,(yRow+18)*S,12*S);
   drawSmallBtn(dock.yMinus,'÷');
@@ -826,10 +834,10 @@ export function mountChartEditor(root){
   const crafts=[['craftResizeMinus','リサイズ ÷'],['craftResizePlus','リサイズ ×'],['craftRotate','回転'],['craftBend','曲げる'],['craftSubdivide','細分化'],['craftIntersect','交点'],['craftRandom','ランダム'],['craftFlip','左右反転']];
   for(const [id,label] of crafts){
    const rect=dock[id];if(!rect)continue;
-   const [x,y,w,h]=rect;
+   const [x,y,w,h]=rect,disabled=buttons[id]?.disabled;
    ctx.beginPath();ctx.roundRect(x,y,w,h,2*S);ctx.fillStyle='#ffffff';ctx.fill();
-   ctx.strokeStyle='#262626';ctx.lineWidth=1.2*S;ctx.stroke();
-   uiText(ctx,label,x+w/2,y+h/2,Math.min(9.5*S,w/4.6),w-4*S,'#262626','center',700);
+   ctx.strokeStyle=disabled?'#bfbfbd':'#262626';ctx.lineWidth=1.2*S;ctx.stroke();
+   uiText(ctx,label,x+w/2,y+h/2,Math.min(9.5*S,w/4.6),w-4*S,disabled?'#b0b0b0':'#262626','center',700);
   }
   // ---- bottom tool row
   const tools=[['meta','Map情報'],['inspect','属性'],['events','イベ'],['save','保存'],['mods','Mod'],['recording','音源']];
@@ -886,6 +894,11 @@ export function mountChartEditor(root){
   buttons.undo.disabled||=!working.canUndo;
   buttons.redo.disabled||=!working.canRedo;
   buttons.copyNotes.disabled||=!working.selected.size;
+  // Craft buttons used to look enabled with nothing selected and answer
+  // with a toast. They are honestly disabled instead: every craft needs
+  // at least one selected note, and Intersect needs two.
+  for(const id of ['craftResizeMinus','craftResizePlus','craftRotate','craftBend','craftSubdivide','craftIntersect','craftRandom','craftFlip','gridFit'])
+   if(buttons[id])buttons[id].disabled=confirming||saving||modPanel.visible||exportOpen||working.selected.size<selectionNeeded(id);
   buttons.note.setAttribute('aria-pressed',String(mode==='note'));
   buttons.move.setAttribute('aria-label',classic?'ノーツ・ガイドを移動':'ノーツを移動');
   buttons.move.setAttribute('aria-pressed',String(mode==='move'));
