@@ -504,6 +504,83 @@
   freeze the page), browser tests for a sample plugin (button + custom
   screen + draw override) and for the approval flow. No plugin ships
   enabled by default; the sample plugin is a test fixture only.
+- Implementation (2026-12-23, parser (b) decided by the user 02:54 JST,
+  branch `muse/remediation-1222`, unpushed):
+  - `web/plugin-parser.mjs` — hand-written JS parser + static validator
+    (tokenizer, ASI-lite, template literals, destructuring, spread,
+    switch/try/for-of, optional chaining, `??`/`?.`/logical assignment).
+    Supported-feature list is explicit: `class` / `async` / `await` /
+    `new` / `this` / `var` / `import` / generators / labels / for-in /
+    `instanceof` are rejected as unsupported, and the banned-identifier
+    list from the Mod sandbox (`eval` / `Function` / `window` /
+    `document` / `fetch` / `JSON` / `Object` / `console` / timers /
+    `arguments` / …) is rejected as a security error. Unknown API names
+    and dynamic `api[...]` access are rejected at parse time. Destructuring
+    in parameter lists is NOT supported yet (handlers take one `event`
+    parameter); the sample fixture follows that form.
+  - `web/plugin-permissions.mjs` — manifest validation (unknown
+    permission/event rejected, `network` refused outright, account/cloud
+    approved only via the separate approval), the API surface table, the
+    per-call permission map, and PLUGIN_LIMITS (Mod sandbox numbers plus
+    loadMaxSteps 40,000, storage 64 KiB / 128 entries, 64 buttons,
+    16 screens). Fixed while wiring: PLUGIN_LIMITS had no
+    `maxArrayLength` (the Mod sandbox calls it `maxListLength`), so
+    `isPlainData` rejected every array and `freezeSnapshot` capped
+    nothing — both names now exist with the same number.
+  - `web/plugin-api.mjs` — the permission-gated API (ui / draw / play /
+    input / audio / settings / editor / storage / brokered account /
+    cloud) against a host-adapter contract; every call checks its
+    permission, return values are frozen snapshots, `input.inject` is
+    refused during a ranked run, settings are scoped keys only,
+    `storage.local` is per-plugin and size/entry capped, draw rows go
+    through the Mod draw-row validation (`decodeModDrawCommands`) with
+    the 512-row cap. `updateGrants` lets the host revoke/approve so the
+    change takes effect on the next call. `onPress` is required for
+    `ui.addButton` (a button without an action is dead UI).
+  - `web/plugin-runtime.mjs` — loader + event bus + lifecycle. Install
+    parses and validates (manifest from the host, or the source's
+    literal `export const manifest` read out of the AST without running
+    code; the host manifest wins). Enable runs the module scope under
+    the load budget and registers only the handlers for events the
+    manifest declares. Dispatch freezes each payload once and delivers
+    it in install order; one plugin's failure never stops the others.
+    Budget rule, decided in implementation: a budget breach stops the
+    plugin (a one-shot JS handler cannot be resumed, so the per-tick
+    cap stops instead of deferring the way resumable Mod threads do);
+    any other handler error only rejects that call and is recorded —
+    that is what lets a revoked permission fail one call without taking
+    the plugin's button and screen down (contract §9). A plugin whose
+    top-level code needs a permission that was never approved fails
+    enable loudly with the named permission error and stays installed
+    but disabled; revocation after a successful load is the case where
+    the plugin "loads but does nothing" (contract §9). Storage survives
+    disable/enable (per-plugin Map, in-memory).
+  - `web/mod-interpreter.mjs` — extended (uncommitted worktree change
+    carried in) so the plugin AST executes: destructuring, throw/try
+    (budget errors are never catchable), spread, switch, for-of,
+    `??`, bitwise ops, `in`, `typeof`/`void`/`~`, compound and logical
+    assignment, FunctionExpression / SequenceExpression /
+    DeleteExpression, optional chains. Mod behaviour unchanged
+    (Mod subset 30 pass, 0 fail, 3 skipped before and after).
+  - Sample plugin fixture: `tools/plugin-sample-fixture.mjs` (§9 form,
+    plus an account-declaring variant). Tests: 46 new plugin tests,
+    all passing (parser 10, permissions 7, API 12, runtime 17) —
+    permission gate, budgets, revocation, separate account approval,
+    sample plugin end to end on a fake host, default-empty manager.
+    Registered in `build.sh` and `tools/package.mjs`.
+  - REMAINING (not in this step): the real app host adapter + event
+    delivery in `app.mjs` (phase/tick/input/judgment/song/draw dispatch,
+    play/input/audio/settings/editor host functions, button/screen
+    hosting, draw-row painting after the host draw) and the approval
+    screen (a screen, not a dialog) + revocation UI; the browser
+    fixture for the sample plugin and the approval flow (all browser
+    tests skip on this VM: no RELASER_BROWSER_DEPS); `cargo test`,
+    `sh build.sh`, `node tools/package.mjs` not run here (no cargo on
+    this VM; package needs web-dist from build.sh). The per-tick
+    deferral wording in docs/plugin-system.md §5 ("deferred to the
+    next tick") does not apply to one-shot JS handlers — recorded here
+    as the implemented rule (stop on budget breach) rather than
+    silently rewording the contract.
 
 ## Intelligence resources used
 - Record here what each external resource actually contributed; do not
@@ -905,3 +982,42 @@
   browser verification of everything landed (all browser tests skip
   here) and the HEI/DIS confirmation once the original project.json
   is available.
+- 2026-12-23 (WS8 implementation, parser (b), branch
+  `muse/remediation-1222`, unpushed): sandbox core + event bus +
+  permission enforcement landed; the API-level UI / draw / play /
+  input / audio / settings / editor / broker surface that the design
+  step had already drafted is now wired to the runtime and tested.
+  New: `web/plugin-runtime.mjs` (loader + event bus + lifecycle),
+  `tools/plugin-sample-fixture.mjs` (§9 sample + account variant),
+  46 new tests (`plugin-parser` 10, `plugin-permissions` 7,
+  `plugin-api` 12, `plugin-runtime` 17) — all pass, 0 fail, 0 skipped.
+  Completed in the same step: `extractPluginManifest` (literal
+  manifest read from the AST without running code),
+  `PLUGIN_LIMITS.maxArrayLength` (was undefined — arrays were rejected
+  from storage/settings and freezeSnapshot capped nothing),
+  `updateGrants` for next-call revocation, and the shared-interpreter
+  extension for plugin AST nodes (destructuring, throw/try, spread,
+  switch, for-of, `??`, bitwise, `in`, typeof/void, compound/logical
+  assignment, optional chains). Two behaviours decided in
+  implementation and recorded in the WS8 section: a budget breach
+  stops the plugin (one-shot handlers cannot defer to the next tick),
+  while a non-budget handler error only rejects that call; and a
+  plugin whose top-level code needs an unapproved permission fails
+  enable loudly instead of loading dead. Evidence: plugin subset 46
+  pass; Mod subset 30 pass, 0 fail, 3 skipped (unchanged). Full-suite
+  regression: 685 tests, 448 pass, 3 fail, 234 skipped (the suite
+  total moved between runs as parallel lanes landed tests meanwhile;
+  the 3 fails are the 2 pre-existing song-audio-grouping failures
+  plus a mod-play file failure that passes alone, 7 pass / 1 skipped
+  — flaky/order-dependent, the same kind the WS3b entry notes; the
+  ranked-score-mount test passes). `node tools/package.mjs` SUCCEEDS
+  now (it could not run before: web-dist was stale — the four plugin
+  modules plus the WS5 lane's mod-how2-target.mjs were copied into
+  the git-ignored web-dist so the registered lists resolve; that sync
+  is build output, not a commit). `cargo test --locked` and
+  `sh build.sh` still NOT run here (no cargo on this VM).
+  `git diff --check` clean. REMAINING for WS8: the real app host
+  adapter + event delivery in `app.mjs`, the approval screen +
+  revocation UI, and the browser fixture for the sample plugin and
+  the approval flow (all browser tests skip here). No push, no merge,
+  no deploy file touched; 013.nyaitter.jp is legacy and untouched.
