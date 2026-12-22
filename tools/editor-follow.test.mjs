@@ -23,3 +23,23 @@ test('selection fills missing links and removes a complete chain in one undo',()
  model.undo();
  assert.deepEqual(model.value().edges,[[0,1]]);
 });
+test('two selected notes connect and disconnect with one link tap',()=>{
+ const model=openChartEdit({notes:[
+  {id:1,beat:1,lane:1,links:[]},{id:2,beat:2,lane:2,links:[]},
+ ],edges:[]});
+ model.select(model.notes[0]);model.select(model.notes[1],{additive:true});
+ assert.equal(model.selected.size,2);
+ model.toggleSelectionLinks();
+ assert.deepEqual(model.value().edges,[[0,1]]);
+ assert.deepEqual(model.notes[0].links,[2]);
+ model.toggleSelectionLinks();
+ assert.deepEqual(model.value().edges,[]);
+ model.undo();
+ assert.deepEqual(model.value().edges,[[0,1]]);
+});
+test('one selected note does not link on its own',()=>{
+ const model=openChartEdit({notes:[{id:1,beat:1,lane:1,links:[]},{id:2,beat:2,lane:2,links:[]}],edges:[]});
+ model.select(model.notes[0]);
+ assert.equal(model.toggleSelectionLinks(),false);
+ assert.deepEqual(model.value().edges,[]);
+});
