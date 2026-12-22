@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="ja">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
 <meta name="theme-color" content="#080b13"><title>Ne:Laser</title><link rel="stylesheet" href="./style.css"><link rel="stylesheet" href="./nyaddon.css">
 <script type="module" src="./main.mjs"></script>
 </head>
@@ -56,6 +56,19 @@
     </footer>
    </form>
   </dialog>
+  <button type="button" id="picker-song-info" aria-label="曲情報を編集" hidden>曲情報</button>
+  <dialog id="picker-info-dialog" aria-labelledby="picker-info-title">
+   <form method="dialog" id="picker-info-form">
+    <strong id="picker-info-title">曲の情報</strong>
+    <div id="picker-info-fields"></div>
+    <p id="picker-info-message" role="status"></p>
+    <footer>
+     <button type="button" id="picker-info-duplicate">複製</button>
+     <button type="button" id="picker-info-cancel">閉じる</button>
+     <button type="button" id="picker-info-save">保存</button>
+    </footer>
+   </form>
+  </dialog>
   <div class="selection"><aside class="selection-tuning" aria-label="曲選択の設定">
    <div class="selection-tools"><button id="picker-settings" class="menu-settings" aria-label="設定"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 2h4l1 3 3-1 2 2-1 3 3 1v4l-3 1 1 3-2 2-3-1-1 3h-4l-1-3-3 1-2-2 1-3-3-1v-4l3-1-1-3 2-2 3 1z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
    <span>OFFSET</span><div><button id="offset-minus" aria-label="判定調整を下げる">−</button><output id="offset-readout">0</output><button id="offset-plus" aria-label="判定調整を上げる">+</button></div>
@@ -97,6 +110,27 @@
   <input type="range" data-tool="snap" aria-label="拍の分割" min="1" max="16" step="1" value="4">
   <input type="range" data-tool="guideHeight" aria-label="ガイドの高さ" min="0" max="100" step="10" value="0" hidden>
   <input type="range" data-tool="xGrid" aria-label="横方向のグリッド分割" min="1" max="16" step="1" value="4" hidden>
+  <input type="range" data-tool="seek" aria-label="シーク" min="0" max="100" step="any" value="0" hidden>
+  <button type="button" data-tool="bandTempo" aria-label="BPM帯" hidden></button>
+  <button type="button" data-tool="bandSpeed" aria-label="Speed帯" hidden></button>
+  <button type="button" data-tool="bandCamera" aria-label="Camera帯" hidden></button>
+  <button type="button" data-tool="bandColors" aria-label="Color帯" hidden></button>
+  <button type="button" data-tool="bandGuides" aria-label="Guide帯" hidden></button>
+  <button type="button" data-tool="xMinus" aria-label="横グリッドを粗く" hidden>−</button>
+  <button type="button" data-tool="xPlus" aria-label="横グリッドを細かく" hidden>＋</button>
+  <button type="button" data-tool="yMinus" aria-label="縦グリッドを粗く" hidden>−</button>
+  <button type="button" data-tool="yPlus" aria-label="縦グリッドを細かく" hidden>＋</button>
+  <button type="button" data-tool="gridFit" aria-label="選択に合わせる" hidden>合わせる</button>
+  <button type="button" data-tool="gridReset" aria-label="グリッドをリセット" hidden>リセット</button>
+  <button type="button" data-tool="craftResizeMinus" aria-label="リサイズ ÷" hidden>÷</button>
+  <button type="button" data-tool="craftResizePlus" aria-label="リサイズ ×" hidden>×</button>
+  <button type="button" data-tool="craftRotate" aria-label="回転（左右反転）" hidden>回転</button>
+  <button type="button" data-tool="craftBend" aria-label="曲げる" hidden>曲げる</button>
+  <button type="button" data-tool="craftSubdivide" aria-label="細分化" hidden>細分化</button>
+  <button type="button" data-tool="craftIntersect" aria-label="交点" hidden>交点</button>
+  <button type="button" data-tool="craftRandom" aria-label="ランダム" hidden>ランダム</button>
+  <button type="button" data-tool="craftFlip" aria-label="左右反転" hidden>反転</button>
+  <section class="editor-panels" data-editor-panels role="dialog" aria-modal="true" aria-label="編集パネル" hidden></section>
   <div role="dialog" aria-modal="true" aria-label="未保存の変更" hidden>
    <button type="button" data-tool="outside" aria-label="編集を続ける"></button>
    <button type="button" data-tool="discard" aria-label="保存せずに戻る"></button>
@@ -128,13 +162,6 @@
    </div>
   </details>
   <p class="sr-only" role="status"></p>
-  <section class="editor-sheet" data-editor-sheet role="dialog" aria-modal="true" aria-labelledby="editor-sheet-title" hidden>
-   <div class="editor-sheet-card">
-    <header class="editor-sheet-head"><h3 id="editor-sheet-title" tabindex="-1"></h3><button type="button" data-sheet-close aria-label="閉じる">✕</button></header>
-    <div class="editor-sheet-body"></div>
-    <p class="editor-sheet-status" role="status"></p>
-   </div>
-  </section>
   <button type="button" data-tool="mods" aria-label="MapのModを管理" aria-haspopup="dialog"></button>
   <section class="editor-mods" role="dialog" aria-modal="true" aria-labelledby="editor-mods-title" hidden>
    <canvas aria-hidden="true"></canvas>

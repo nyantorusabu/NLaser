@@ -572,6 +572,41 @@ export function openChartEdit(source){
    if(!updates.length)return false;
    return mutate(()=>{for(const [note,next] of updates){note.width=next.width;note.height=next.height;}return true;});
   },
+  transformSelected(patchFn){
+   const targets=draft.notes.filter(note=>selected.has(note));
+   if(!targets.length)return false;
+   const updates=[];
+   for(const note of targets){
+    const source={beat:note.beat,lane:note.lane,width:note.width??1,height:note.height??0};
+    const patch=patchFn({...source})??{};
+    const target={beat:patch.beat??source.beat,lane:patch.lane??source.lane,width:patch.width??source.width,height:patch.height??source.height};
+    if(!valid(target.beat,target.lane))throw Error('変形後の位置が範囲外です。');
+    if(!Number.isFinite(target.width)||target.width<=0||target.width>1e6)throw Error('幅は 0 より大きく入力してください。');
+    if(!Number.isFinite(target.height)||Math.abs(target.height)>1e6)throw Error('高さが対応範囲を超えています。');
+    if(target.beat===source.beat&&target.lane===source.lane&&target.width===source.width&&target.height===source.height)continue;
+    updates.push([note,target]);
+   }
+   if(!updates.length)return false;
+   const planned=new Map(updates.map(([note,target])=>[note,target]));
+   for(const [note,target] of updates){
+    for(const other of draft.notes){
+     if(other===note)continue;
+     const ot=planned.get(other)??{beat:other.beat,lane:other.lane,width:other.width??1,height:other.height??0};
+     if(ot.beat===target.beat&&ot.lane===target.lane&&ot.height===target.height&&ot.width===target.width)
+      throw Error('同じ位置にノーツがあります。');
+    }
+   }
+   return mutate(()=>{
+    for(const [note,target] of updates){note.beat=target.beat;note.lane=target.lane;note.width=target.width;note.height=target.height;}
+    const moved=new Set(updates.map(([note])=>note));
+    const rest=draft.notes.filter(note=>!moved.has(note));
+    const ordered=updates.map(([note])=>note).sort((a,b)=>a.beat-b.beat);
+    // Stable insertion keeps unrelated authored order.
+    for(const note of ordered){const at=rest.findIndex(n=>n.beat>note.beat);if(at<0)rest.push(note);else rest.splice(at,0,note);}
+    draft.notes=rest;
+    return true;
+   });
+  },
   select(note,options){
    if(!draft.notes.includes(note))return false;
    const {additive=false,toggle=false}=selectionOptions(options);
