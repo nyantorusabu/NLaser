@@ -221,7 +221,7 @@ export function compileScratchTarget(target, {limits = {}} = {}) {
       throw new ModUnsupportedError('プロシージャの引数定義が不正です。');
     const seen = new Set([id, protoId]);
     const body = block.next ? compileBlock(block.next, seen) : null;
-    procedures.set(proccode, {argumentIds, argumentNames, body});
+    procedures.set(proccode, {argumentIds, argumentNames, body, warp: proto.mutation.warp === 'true'});
   }
 
   const scripts = [];
@@ -248,7 +248,12 @@ export function compileScratchTarget(target, {limits = {}} = {}) {
     if (node.opcode === 'procedures_call') {
       const proccode = node.mutation?.proccode;
       if (typeof proccode !== 'string' || !proccode) throw new ModUnsupportedError('プロシージャ呼び出しが不正です。');
-      if (!procedures.has(proccode) && !/^easyRenderer\.(?:line|rect|line3D)$/.test(proccode))
+      // A call whose proccode is the original authors' `//` comment marker and
+      // is not defined in this sprite is a no-op: real Scratch treats a call
+      // to a procedure not defined in the sprite as a no-op at runtime, and
+      // such definitions, where present, are always empty-bodied. Any other
+      // unresolved procedure still rejects explicitly below.
+      if (!procedures.has(proccode) && !/^easyRenderer\.(?:line|rect|line3D)$/.test(proccode) && !proccode.trimStart().startsWith('//'))
         throw new ModUnsupportedError(proccode.startsWith('easyRenderer.')
           ? `未対応の拡張APIです: ${proccode}` : `未対応のプロシージャです: ${proccode}`);
     }
@@ -303,10 +308,12 @@ export function createScratchSandbox(target, {permissions = [], limits = {}, glo
   const rng = typeof host.rng === 'function' ? host.rng : Math.random;
   const frame = {timeMs: 0, keys: new Set(), previousKeys: new Set(), mouseX: 0, mouseY: 0, mouseDown: false};
   let timerOrigin = 0;
-  let stopped = false, failure = null, totalSteps = 0, nextThreadId = 0, nextInstanceId = 0;
+  let stopped = false, failure = null, totalSteps = 0, nextThreadId = 0, nextInstanceId = 0, framesCompleted = 0;
   let effects = emptyEffects();
   const threads = [];
   const pen = {down: false, color: '#000000', size: 1, strokes: []};
+  // Monitor visibility (HOW2): names shown by data_showvariable/data_showlist.
+  const monitors = {variables: new Set(), lists: new Set()};
 
   const variablesOf = target.variables && typeof target.variables === 'object' ? target.variables : {};
   const listsOf = target.lists && typeof target.lists === 'object' ? target.lists : {};
@@ -504,19 +511,26 @@ export function createScratchSandbox(target, {permissions = [], limits = {}, glo
   function procedureCall(thread, node, callArgs) {
     const proccode = node.mutation?.proccode;
     if (typeof proccode !== 'string') throw new ModUnsupportedError('プロシージャ呼び出しが不正です。');
-    if (proccode.startsWith('easyRenderer.')) return extensionCall(thread, proccode, node);
+    // A local definition wins over the extension of the same name: the
+    // tutorial defines easyRenderer.text/image/add locally as wrappers
+    // around the local easyRenderer.add, and those must run, not reject.
     const procedure = program.procedures.get(proccode);
-    if (!procedure) throw new ModUnsupportedError(`未対応のプロシージャです: ${proccode}`);
-    if (thread.frames.length >= cfg.maxCallDepth) throw new ModBudgetError('プロシージャ呼び出しの深さ上限を超えました。');
-    let ids = [];
-    try { ids = JSON.parse(node.mutation.argumentids ?? '[]'); } catch { throw new ModUnsupportedError('プロシージャ引数が不正です。'); }
-    const bindings = new Map();
-    procedure.argumentNames.forEach((name, index) => {
-      const id = ids[index], raw = id ? node.inputs[id] : undefined;
-      bindings.set(name, raw === undefined ? '' : reporterValue(thread, raw));
-    });
-    thread.frames.push(bindings);
-    return procedure.body; // caller drives this with runStack
+    if (procedure) {
+      if (thread.frames.length >= cfg.maxCallDepth) throw new ModBudgetError('プロシージャ呼び出しの深さ上限を超えました。');
+      let ids = [];
+      try { ids = JSON.parse(node.mutation.argumentids ?? '[]'); } catch { throw new ModUnsupportedError('プロシージャ引数が不正です。'); }
+      const bindings = new Map();
+      procedure.argumentNames.forEach((name, index) => {
+        const id = ids[index], raw = id ? node.inputs[id] : undefined;
+        bindings.set(name, raw === undefined ? '' : reporterValue(thread, raw));
+      });
+      thread.frames.push(bindings);
+      if (procedure.warp) thread.warpDepth++;
+      return procedure.body;
+    }
+    if (proccode.startsWith('easyRenderer.')) return extensionCall(thread, proccode, node);
+    if (proccode.trimStart().startsWith('//')) return null; // comment call: no-op
+    throw new ModUnsupportedError(`未対応のプロシージャです: ${proccode}`);
   }
 
   function extensionCall(thread, proccode, node) {
@@ -575,7 +589,10 @@ export function createScratchSandbox(target, {permissions = [], limits = {}, glo
       for (let i = 0; i < times; i++) {
         const flow = yield* runStack(thread, node.inputs.SUBSTACK);
         if (flow === 'stop') return 'stop';
-        yield {kind: 'yield'};
+        // Inside a warp procedure loop iterations do not yield (Scratch warp
+        // runs the whole procedure in one frame). The per-tick step cap still
+        // yields as an escape hatch so a long warp cannot hang the page.
+        if (thread.warpDepth === 0 || thread.sliceSteps >= cfg.stepsPerTick) yield {kind: 'yield'};
         if (thread.instance.deleted) return 'stop';
       }
       return null;
@@ -584,7 +601,8 @@ export function createScratchSandbox(target, {permissions = [], limits = {}, glo
       for (;;) {
         const flow = yield* runStack(thread, node.inputs.SUBSTACK);
         if (flow === 'stop') return 'stop';
-        yield {kind: 'yield'};
+        framesCompleted++;
+        if (thread.warpDepth === 0 || thread.sliceSteps >= cfg.stepsPerTick) yield {kind: 'yield'};
         if (thread.instance.deleted) return 'stop';
       }
     }
@@ -599,7 +617,7 @@ export function createScratchSandbox(target, {permissions = [], limits = {}, glo
       while (!scratchBool(evalInput(thread, node, 'CONDITION'))) {
         const flow = yield* runStack(thread, node.inputs.SUBSTACK);
         if (flow === 'stop') return 'stop';
-        yield {kind: 'yield'};
+        if (thread.warpDepth === 0 || thread.sliceSteps >= cfg.stepsPerTick) yield {kind: 'yield'};
         if (thread.instance.deleted) return 'stop';
       }
       return null;
@@ -670,10 +688,15 @@ export function createScratchSandbox(target, {permissions = [], limits = {}, glo
       return null;
     }
     if (op === 'data_showvariable' || op === 'data_hidevariable' || op === 'data_showlist' || op === 'data_hidelist') {
-      if (op.startsWith('data_show') || op.startsWith('data_hide')) {
-        // Monitor visibility is host UI state; validate references exist.
-        if (op.endsWith('variable')) findVariable(thread.instance, node.fields.VARIABLE);
-        else findList(thread.instance, node.fields.LIST);
+      // Monitor visibility is host UI state; validate references exist.
+      if (op.endsWith('variable')) {
+        const row = findVariable(thread.instance, node.fields.VARIABLE);
+        if (op === 'data_showvariable') monitors.variables.add(row.name);
+        else monitors.variables.delete(row.name);
+      } else {
+        const row = findList(thread.instance, node.fields.LIST);
+        if (op === 'data_showlist') monitors.lists.add(row.name);
+        else monitors.lists.delete(row.name);
       }
       return null;
     }
@@ -714,10 +737,14 @@ export function createScratchSandbox(target, {permissions = [], limits = {}, glo
     }
     if (op === 'procedures_call') {
       const body = procedureCall(thread, node);
-      if (body === null) return null; // extension call executed directly
-      const flow = yield* runStack(thread, body);
-      thread.frames.pop();
-      return flow;
+      if (body === null) return null; // extension call executed directly, or a `//` comment call
+      const procedure = program.procedures.get(node.mutation?.proccode);
+      try {
+        return yield* runStack(thread, body);
+      } finally {
+        thread.frames.pop();
+        if (procedure?.warp) thread.warpDepth--;
+      }
     }
     requireCapability(op);
     if (op === 'motion_movesteps') { moveSteps(thread.instance, scratchNumber(evalInput(thread, node, 'STEPS'))); return null; }
@@ -824,7 +851,7 @@ export function createScratchSandbox(target, {permissions = [], limits = {}, glo
       throw new ModBudgetError('同時に動くスクリプトが上限を超えました。');
     const thread = {
       id: ++nextThreadId, script, instance, done: false, sliceSteps: 0, totalSteps: 0,
-      waitUntilMs: null, waitFor: null, frames: [],
+      waitUntilMs: null, waitFor: null, frames: [], warpDepth: 0,
     };
     thread.gen = runStack(thread, script.body);
     threads.push(thread);
@@ -868,6 +895,8 @@ export function createScratchSandbox(target, {permissions = [], limits = {}, glo
   function resetForStart() {
     if (failure) throw failure;
     stopped = false;
+    framesCompleted = 0;
+    monitors.variables.clear(); monitors.lists.clear();
     threads.length = 0;
     instances.length = 0; instances.push(root);
     root.deleted = false;
@@ -895,9 +924,50 @@ export function createScratchSandbox(target, {permissions = [], limits = {}, glo
     return {threads: queueBroadcast(signal).length};
   }
 
+  // Host state feed (variable API, B5): the host owns the chart clock, the
+  // 3D camera list and the lane keys, and pushes their current values by
+  // name. Every row with that name is updated, shared and sprite-local, so
+  // the value the sprite reads is the value the host just pushed. The
+  // easyRenderer output list is never a host input.
+  function updateHostState(state = {}) {
+    if (!state || typeof state !== 'object' || Array.isArray(state)) throw new ModSandboxError('ホスト状態が不正です。');
+    for (const [name, value] of Object.entries(state.variables ?? {})) {
+      if (typeof name !== 'string' || !name) continue;
+      for (const map of [shared.variables, root.variables]) {
+        const row = [...map.values()].find(row => row.name === name);
+        if (row) row.value = value;
+      }
+      if (![...shared.variables.values()].some(row => row.name === name) &&
+          ![...root.variables.values()].some(row => row.name === name)) {
+        shared.variables.set(name, {name, value});
+      }
+    }
+    for (const [name, items] of Object.entries(state.lists ?? {})) {
+      if (typeof name !== 'string' || !name || name === 'easyRenderer') continue;
+      if (!Array.isArray(items)) throw new ModSandboxError(`ホストリストが不正です: ${name}`);
+      if (items.length > cfg.maxListLength) throw new ModBudgetError('リストの長さが上限を超えました。');
+      let found = false;
+      for (const map of [shared.lists, root.lists]) {
+        const row = [...map.values()].find(row => row.name === name);
+        if (row) { row.items.length = 0; row.items.push(...items); found = true; }
+      }
+      if (!found) shared.lists.set(name, {name, items: items.slice()});
+    }
+  }
+
+  // Clear the easyRenderer output list to its 20-cell header. The loader
+  // calls this once per animation frame, before the frame's sub-ticks, so a
+  // Mod's draw rows never accumulate across frames.
+  function resetDrawRows() {
+    const out = findOutputList();
+    out.items.length = ROW_CELLS;
+    out.items.fill('');
+  }
+
   function tick(options = {}) {
     if (failure) throw failure;
     effects = emptyEffects();
+    if (options.hostState !== undefined) updateHostState(options.hostState);
     if (options.timeMs !== undefined) {
       if (!Number.isFinite(options.timeMs)) throw new ModSandboxError('時刻が不正です。');
       frame.timeMs = options.timeMs;
@@ -961,8 +1031,17 @@ export function createScratchSandbox(target, {permissions = [], limits = {}, glo
       fail(error);
       throw error;
     }
+    const monitorVariables = [], monitorLists = [];
+    for (const name of monitors.variables) {
+      try { monitorVariables.push(Object.freeze({name, value: findVariable(root, [name, '']).value})); } catch { /* monitor dropped */ }
+    }
+    for (const name of monitors.lists) {
+      try { monitorLists.push(Object.freeze({name, items: Object.freeze(findList(root, [name, '']).items.slice())})); } catch { /* monitor dropped */ }
+    }
     return Object.freeze({
       timeMs: frame.timeMs, steps: stepsThisTick, activeThreads: threads.length, clones: instances.length - 1,
+      framesCompleted,
+      monitors: Object.freeze({variables: Object.freeze(monitorVariables), lists: Object.freeze(monitorLists)}),
       effects: Object.freeze({
         say: effects.say.slice(), think: effects.think.slice(), audio: effects.audio.slice(), pen: effects.pen.slice(),
         strokes: pen.strokes.slice(), clones: effects.clones, draws: effects.draws,
@@ -975,6 +1054,7 @@ export function createScratchSandbox(target, {permissions = [], limits = {}, glo
   function state() {
     return {
       stopped, failure, activeThreads: threads.filter(thread => !thread.done).length,
+      framesCompleted,
       clones: instances.filter(inst => inst.isClone && !inst.deleted).length, totalSteps,
       root: {x: root.x, y: root.y, direction: root.direction, size: root.size, visible: root.visible, costume: root.costume, volume: root.volume},
     };
@@ -990,5 +1070,5 @@ export function createScratchSandbox(target, {permissions = [], limits = {}, glo
     return {variables, lists};
   }
 
-  return {start, broadcast, tick, state, snapshot, stop: stopAll, program, limits: cfg, permissions: [...granted]};
+  return {start, broadcast, tick, state, snapshot, stop: stopAll, updateHostState, resetDrawRows, program, limits: cfg, permissions: [...granted]};
 }

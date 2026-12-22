@@ -315,15 +315,141 @@ test('stop options halt this script, other scripts in sprite and all scripts', (
   assert.equal(stopSandbox.tick({timeMs: 32}).activeThreads, 0);
 });
 
-test('pinned original MOD-playtutorial is rejected explicitly instead of half-executed', {skip: !process.env.RELASER_REFERENCE}, () => {
+test('pinned original MOD-playtutorial now compiles; its rows are checked by the frame-equality gate', {skip: !process.env.RELASER_REFERENCE}, () => {
   const bytes = readFileSync(process.env.RELASER_REFERENCE);
   assert.equal(createHash('sha256').update(bytes).digest('hex'), '7eff6921b08fdabab94f8c197926375140614bdaf63ad2d5adf6ef882d8b2b68');
   const project = JSON.parse(bytes);
   const tutorial = project.targets.find(target => target.name === 'MOD-playtutorial');
   assert.ok(tutorial);
-  assert.throws(() => compileScratchTarget(tutorial), error => {
-    assert.ok(error instanceof ModUnsupportedError, error.name + ': ' + error.message);
-    assert.match(error.message, /未対応のプロシージャです|未対応の拡張APIです|未対応のブロックです/);
-    return true;
+  const program = compileScratchTarget(tutorial);
+  assert.ok(program.procedures.has('draw'));
+  assert.ok(program.procedures.get('draw').warp);
+  assert.ok(program.scripts.some(script => script.opcode === 'event_whenflagclicked'));
+  assert.ok(program.scripts.some(script => script.opcode === 'event_whenbroadcastreceived'));
+});
+
+test('a // comment call is a no-op but any other unresolved procedure still rejects', () => {
+  const f = fixture({lists: {log: ['log', []]}});
+  const addLog = text => f.add('data_addtolist', {inputs: {ITEM: S(text)}, fields: {LIST: ['log', 'log']}});
+  f.script('event_whenflagclicked', {}, [
+    f.call('// %s', []),
+    f.call(' // %s', []),
+    addLog('ran'),
+  ]);
+  const sandbox = createScratchSandbox(f.sprite(), {});
+  sandbox.start({timeMs: 0});
+  sandbox.tick({timeMs: 16});
+  assert.deepEqual(sandbox.snapshot().lists.log, ['ran']);
+  const g = fixture({});
+  g.script('event_whenflagclicked', {}, [g.call('missing %s', [])]);
+  assert.throws(() => compileScratchTarget(g.sprite()), error =>
+    error instanceof ModUnsupportedError && /未対応のプロシージャです: missing %s/.test(error.message));
+});
+
+test('a local easyRenderer.text definition wins over the extension rejection', () => {
+  const f = fixture({lists: {log: ['log', []]}});
+  // local easyRenderer.text: log its first argument, nothing else.
+  const arg = f.add('argument_reporter_string_number', {fields: {VALUE: ['p0', null]}});
+  const textBody = [
+    f.add('data_addtolist', {inputs: {ITEM: [3, arg, [4, '']]}, fields: {LIST: ['log', 'log']}}),
+  ];
+  const proto = f.add('procedures_prototype', {
+    shadow: true,
+    mutation: {proccode: 'easyRenderer.text', argumentids: '["arg0"]', argumentnames: '["p0"]', argumentdefaults: '[""]', warp: 'false'},
   });
+  const def = f.add('procedures_definition', {inputs: {custom_block: [1, proto]}});
+  f.blocks[def].next = f.link(textBody);
+  f.script('event_whenflagclicked', {}, [f.call('easyRenderer.text', [S('hello')])]);
+  const sandbox = createScratchSandbox(f.sprite(), {});
+  sandbox.start({timeMs: 0});
+  sandbox.tick({timeMs: 16});
+  assert.deepEqual(sandbox.snapshot().lists.log, ['hello']);
+});
+
+test('warp procedures run whole in one tick and control_forever counts full iterations', () => {
+  const f = fixture({variables: {n: ['n', 0], frames: ['frames', 0]}});
+  // warp procedure spin %s: repeat_until n >= 300, changing n by 1.
+  const cond = f.add('operator_lt', {inputs: {OPERAND1: [3, f.add('data_variable', {fields: {VARIABLE: ['n', 'n']}}), [4, '']], OPERAND2: N(300)}});
+  const spinBody = f.sub([f.add('data_changevariableby', {inputs: {VALUE: N(1)}, fields: {VARIABLE: ['n', 'n']}})]);
+  const spinUntil = f.add('control_repeat_until', {inputs: {CONDITION: [2, cond], SUBSTACK: spinBody}});
+  const proto = f.add('procedures_prototype', {
+    shadow: true,
+    mutation: {proccode: 'spin %s', argumentids: '[]', argumentnames: '[]', argumentdefaults: '[]', warp: 'true'},
+  });
+  const def = f.add('procedures_definition', {inputs: {custom_block: [1, proto]}});
+  f.blocks[def].next = f.link([spinUntil]);
+  f.script('event_whenflagclicked', {}, [
+    f.add('control_forever', {inputs: {SUBSTACK: f.sub([
+      f.call('spin %s', []),
+      f.add('data_setvariableto', {inputs: {VALUE: N(0)}, fields: {VARIABLE: ['n', 'n']}}),
+    ])}}),
+  ]);
+  const sandbox = createScratchSandbox(f.sprite(), {limits: {stepsPerTick: 5000}});
+  sandbox.start({timeMs: 0});
+  const first = sandbox.tick({timeMs: 16});
+  assert.equal(sandbox.snapshot().variables.n, 0);
+  assert.ok(first.framesCompleted >= 1, `framesCompleted=${first.framesCompleted}`);
+  const second = sandbox.tick({timeMs: 32});
+  assert.ok(second.framesCompleted > first.framesCompleted);
+});
+
+test('host state feeds variables and lists by name, and tick accepts it per tick', () => {
+  const f = fixture({lists: {seen: ['seen', []]}});
+  const haku = f.add('data_variable', {fields: {VARIABLE: ['CHART.haku', 'T']}});
+  const key0 = f.add('data_itemoflist', {inputs: {INDEX: N(1)}, fields: {LIST: ['PLAYER.keys.config', 'Qe']}});
+  f.script('event_whenflagclicked', {}, [
+    f.add('control_forever', {inputs: {SUBSTACK: f.sub([
+      f.add('data_addtolist', {inputs: {ITEM: [3, f.add('operator_join', {inputs: {STRING1: [3, haku, [4, '']], STRING2: [3, key0, [4, '']]}}), [4, '']]}, fields: {LIST: ['seen', 'seen']}}),
+    ])}}),
+  ]);
+  const globals = {
+    variables: {T: ['CHART.haku', 0]},
+    lists: {Qe: ['PLAYER.keys.config', ['d', 'f', 'j', 'k']], e: ['easyRenderer', Array(20).fill('')]},
+  };
+  const sandbox = createScratchSandbox(f.sprite(), {globals});
+  sandbox.start({timeMs: 0});
+  sandbox.tick({timeMs: 16, hostState: {variables: {'CHART.haku': 12}, lists: {'PLAYER.keys.config': ['a', 's', 'd', 'f']}}});
+  sandbox.tick({timeMs: 32, hostState: {variables: {'CHART.haku': 13}}});
+  assert.deepEqual(sandbox.snapshot().lists.seen.slice(0, 2), ['12a', '13a']);
+  sandbox.updateHostState({variables: {'CHART.haku': 14}});
+  assert.equal(sandbox.snapshot().variables['CHART.haku'], 14);
+});
+
+test('resetDrawRows clears the easyRenderer list to its header each frame', () => {
+  const f = fixture({});
+  const globals = {lists: {e: ['easyRenderer', Array(20).fill('')]}};
+  f.script('event_whenflagclicked', {}, [
+    f.call('easyRenderer.line', [N(0), N(0), N(10), N(10), N(1), S('#000000')]),
+  ]);
+  const sandbox = createScratchSandbox(f.sprite(), {permissions: ['draw'], globals});
+  sandbox.start({timeMs: 0});
+  const first = sandbox.tick({timeMs: 16});
+  assert.equal(first.drawRows.length, 1);
+  assert.equal(sandbox.snapshot().lists.easyRenderer.length, 40);
+  sandbox.resetDrawRows();
+  assert.equal(sandbox.snapshot().lists.easyRenderer.length, 20);
+  const second = sandbox.tick({timeMs: 32});
+  assert.equal(second.drawRows.length, 0);
+});
+
+test('show/hide variable and list monitors are reported with live values', () => {
+  const f = fixture({variables: {v: ['v', 1]}, lists: {l: ['l', ['a']]}});
+  f.script('event_whenflagclicked', {}, [
+    f.add('data_showvariable', {fields: {VARIABLE: ['v', 'v']}}),
+    f.add('data_showlist', {fields: {LIST: ['l', 'l']}}),
+    f.add('data_setvariableto', {inputs: {VALUE: N(7)}, fields: {VARIABLE: ['v', 'v']}}),
+  ]);
+  const sandbox = createScratchSandbox(f.sprite(), {});
+  sandbox.start({timeMs: 0});
+  const shown = sandbox.tick({timeMs: 16});
+  assert.deepEqual(shown.monitors.variables, [{name: 'v', value: 7}]);
+  assert.deepEqual(shown.monitors.lists, [{name: 'l', items: ['a']}]);
+  const g = fixture({variables: {v: ['v', 1]}});
+  g.script('event_whenflagclicked', {}, [
+    g.add('data_showvariable', {fields: {VARIABLE: ['v', 'v']}}),
+    g.add('data_hidevariable', {fields: {VARIABLE: ['v', 'v']}}),
+  ]);
+  const hidden = createScratchSandbox(g.sprite(), {});
+  hidden.start({timeMs: 0});
+  assert.deepEqual(hidden.tick({timeMs: 16}).monitors.variables, []);
 });
