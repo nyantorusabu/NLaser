@@ -96,7 +96,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' operates title volum
    await open(sfx);await value(sfxSlider,21);
    assert.deepEqual(requests.filter(path=>path.startsWith('/api/original-chart/')),[]);
    if(touch)await page.touchscreen.tap(10,10);else await page.mouse.click(10,10);
-   await page.waitForFunction(()=>document.body.dataset.phase==='packs');
+   await page.waitForFunction(()=>document.body.dataset.phase==='songs');
    await page.close();
   }
  });

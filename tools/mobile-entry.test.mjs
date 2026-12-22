@@ -245,7 +245,7 @@ test('mobile opens on the title, enters the original catalogue and plays four la
   assert.equal(await page.locator('body').getAttribute('data-screen-mode'),'native');
   assert.equal(await page.evaluate(()=>localStorage.getItem('rustlaser-scroll-speed')),'5.5');
   await page.getByRole('button',{name:'PRESS START'}).tap();
-  await wait('packs');
+  await wait('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await wait('packs');
   await page.getByRole('button',{name:'Local fixture.sb3',exact:true}).tap();
   await page.getByRole('button',{name:'Local song',exact:true}).waitFor();
 });

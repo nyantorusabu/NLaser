@@ -9,7 +9,7 @@ import {wav} from './scratch-audio-fixture.mjs';
 const deps=process.env.RELASER_BROWSER_DEPS,wpe=process.env.RELASER_WEBKIT_PATH;
 const halfWave=Buffer.from(wav.subarray(0,44+(wav.length-44)/2));
 halfWave.writeUInt32LE(halfWave.length-8,4);halfWave.writeUInt32LE(halfWave.length-44,40);
-for(const engine of ['Chromium','WPE WebKit'])test(engine+' chooses same-title Maps with source-specific playback from ALL',
+for(const engine of ['Chromium','WPE WebKit'])test(engine+' chooses same-title Maps with source-specific playback from the Map list',
  {skip:!deps||engine==='WPE WebKit'&&!wpe,timeout:155000},async t=>{
   const {default:packed}=await import('../dist/server/index.js');
   const server=createServer(async(req,res)=>{
@@ -27,7 +27,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' chooses same-title M
    const url=r.request().url();
    if(url.startsWith(address+'/'))return r.continue();
    remoteRequests.push(url);
-   if(/^https:\/\/assets\.scratch\.mit\.edu\/internalapi\/asset\/[a-z0-9]{32}\.(?:wav|mp3)\/get$/.test(url))
+   if(/^https:\/\/(?:assets\.scratch\.mit\.edu\/internalapi\/asset\/[a-z0-9]{32}\.(?:wav|mp3)\/get|ne-api\.nyaitter\.jp\/api\/relay\/scratch\/projects\/[1-9]\d*\/assets\/[0-9a-f]{32}\.(?:wav|mp3))$/.test(url))
     return r.fulfill({body:wav,contentType:'audio/wav',headers:{'Access-Control-Allow-Origin':'*'}});
    return r.abort();
   });
@@ -47,7 +47,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' chooses same-title M
   const phase=value=>page.waitForFunction(x=>document.body.dataset.phase===x,value,{polling:70,timeout:21000});
   const load=async()=>{
    await page.locator('#boot-loader').waitFor({state:'hidden',timeout:50000});
-   await tap('PRESS START');await phase('packs');
+   await tap('PRESS START');await phase('songs');
   };
   await page.goto(address);
   await page.locator('#boot-loader').waitFor({state:'hidden',timeout:50000});
@@ -68,15 +68,14 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' chooses same-title M
    }
   },[...wav]);
   await page.reload();await load();
-  assert.equal(await page.locator('#pick-list button').first().getAttribute('aria-label'),'ALL');
-  assert.equal(await button('Standalone sample').count(),0);
-  await tap('ALL');await phase('songs');
+  assert.equal(await page.locator('#pick-title').textContent(),'ALL');
   const a='Same Title NORMAL 3 A Package',z='Same Title NORMAL 3 Z Package',u='Same Title NORMAL 3 Unpackaged · Standalone sample';
   await button(a).waitFor();
   assert.equal(await button(z).count(),1);assert.equal(await button(u).count(),1);
-  const filter=button('Packageで絞り込む');
+  const filter=page.locator('#picker-filter');
+  assert.equal(await filter.getAttribute('aria-label'),'Pack別に絞り込む');
   await filter.tap();
-  const dialog=page.getByRole('dialog',{name:'Packageで絞り込む'});
+  const dialog=page.getByRole('dialog',{name:'Pack別に絞り込む'});
   await dialog.getByRole('checkbox',{name:'A Package',exact:true}).check();
   await dialog.getByRole('checkbox',{name:'Unpackaged',exact:true}).check();
   await tap('適用');
@@ -88,10 +87,12 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' chooses same-title M
   await dialog.waitFor({state:'hidden'});
   assert.equal(await button(z).count(),1);
   const type=page.locator('#picker-sort-type');
-  await type.tap();await type.tap();await type.tap();
-  assert.equal(await type.textContent(),'Package');
-  const selected=await page.locator('#pick-list button').evaluateAll(rows=>rows.map(el=>el.getAttribute('aria-label')).filter(label=>label.startsWith('Same Title')));
-  assert.deepEqual(selected,[a,u,z]); // lexical Package labels
+  assert.equal(await type.textContent(),'Pack');
+  const selected=()=>page.locator('#pick-list button').evaluateAll(rows=>rows.map(el=>el.getAttribute('aria-label')).filter(label=>label.startsWith('Same Title')));
+  assert.deepEqual(await selected(),[z,a,u]); // stable Pack insertion order
+  await type.tap();await type.tap();await type.tap();await type.tap();
+  assert.equal(await type.textContent(),'Pack');
+  assert.deepEqual(await selected(),[z,a,u]);
   await tap(a);await phase('playing');
   assert.ok((await page.evaluate(()=>window.editorAudio)).some(f=>Math.abs(f.duration-.75)<.02&&f.timing>0));
   await tap('プレイを終了して戻る');await phase('songs');assert.equal(await page.locator('#pick-title').textContent(),'ALL');
@@ -102,7 +103,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' chooses same-title M
   await tap('プレイを終了して戻る');await phase('songs');
   assert.equal(await button(z).evaluate(b=>document.activeElement===b),true);
   assert.ok(await page.locator('#pick-list').evaluate(list=>list.scrollTop>0));
-  await tap('Package一覧に戻る');await phase('packs');
-  assert.equal(await button('ALL').evaluate(b=>document.activeElement===b),true);
+  await tap('Pack一覧');await phase('packs');
+  assert.equal(await button('ALL').count(),1);
   assert.deepEqual(problems,[]);
 });

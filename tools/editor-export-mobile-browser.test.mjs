@@ -41,7 +41,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' downloads portable a
  const phase=p=>page.waitForFunction(n=>document.body.dataset.phase===n,p,{polling:40});
  const open=async(title,blob)=>{
   await page.goto(address);await page.locator('#boot-loader').waitFor({state:'hidden',timeout:45000});
-  await btn('PRESS START').tap();await phase('packs');await btn('Manage Package').tap();await phase('nyaddon');
+  await btn('PRESS START').tap();await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');await btn('Manage Package').tap();await phase('nyaddon');
   await page.locator('#project').setInputFiles({name:'portable.rlmap',mimeType:'application/octet-stream',buffer:Buffer.from(await blob.arrayBuffer())});
   await phase('songs');
   await btn('EDIT').tap();await btn(title+' EASY 2 Unpackaged').tap();await phase('editor');

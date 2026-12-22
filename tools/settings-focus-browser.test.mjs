@@ -76,7 +76,9 @@ for(const [engine,webkitMode] of [['Chromium',false],['WPE WebKit',true]])test(e
  const phase=value=>until(p=>document.body.dataset.phase===p,value);
  const click=name=>page.getByRole('button',{name,exact:true}).click({timeout:15000});
  await page.goto('http://127.0.0.1:'+server.address().port,{waitUntil:'domcontentloaded'});
- await click('PRESS START');await phase('packs');await click('Re:LASER');await phase('songs');
+ await click('PRESS START');await phase('songs');await until(()=>!document.querySelector('#song-picker').inert);
+ await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');await until(()=>!document.querySelector('#song-picker').inert);
+ await click('Re:LASER');await phase('songs');await until(()=>!document.querySelector('#song-picker').inert);
  await click('ライアーダンサー');await phase('difficulty');
  await until(()=>!document.querySelector('#song-picker').inert);
  await click('設定');await phase('settings');

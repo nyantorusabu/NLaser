@@ -50,7 +50,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' paints the runtime v
  }
  const tap=name=>page.getByRole('button',{name,exact:true}).tap();
  const phase=value=>page.waitForFunction(x=>document.body.dataset.phase===x,value,{polling:70,timeout:20000});
- await tap('PRESS START');await phase('packs');
+ await tap('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
  await page.locator('#picker-settings').tap();await phase('settings');await tap('Resources');
  const resources=page.getByRole('region',{name:'Resources',exact:true});
  await resources.waitFor();assert.deepEqual(await resources.getByRole('link').allTextContents(),credits);

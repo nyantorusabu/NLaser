@@ -54,25 +54,22 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+': ALL merges only ver
  const list=page.locator('#pick-list');
  const back=page.locator('#pick-back');
  const boot=async()=>{
-  await phase('title',95000);await tap('PRESS START');await phase('packs');
-  assert.equal(await list.locator('button').first().textContent(),'ALL');
+  await phase('title',95000);await tap('PRESS START');await phase('songs');
+  assert.equal(await page.locator('#pick-title').textContent(),'ALL');
  };
  const local=async(title,data)=>{
+  if(await page.locator('body').getAttribute('data-phase')==='songs'){await tap('Pack一覧');await phase('packs');}
   await tap('Manage Package');await phase('nyaddon');
   await page.locator('#project').setInputFiles({name:title+'.rmpack',mimeType:'application/zip',buffer:data});
   try{await phase('songs',20000);}catch(e){t.diagnostic(await page.locator('#nyaddon').innerText().catch(()=>''));throw e;}
   await tap('Package一覧に戻る');await phase('packs');
  };
- const rows=()=>list.locator('button[data-group-key]').evaluateAll(nodes=>nodes.filter(n=>n.textContent.includes('同名録音'))
-  .map(n=>({key:n.dataset.groupKey,label:n.getAttribute('aria-label')})));
- const within=(key)=>list.locator('button[data-map-key]').filter({has:page.locator('.pick-name',{hasText:'HARD'})}).evaluateAll(
-  (items,k)=>items.find(button=>button.dataset.mapKey===k)===document.activeElement,key);
  const history=()=>page.evaluate(async()=>{
   const lib=await import('/play/013/replay-library.mjs');
   return Promise.all((await lib.listReplayHistory()).map(async row=>({locator:row.locator,replay:await lib.readReplay(row.id)})));
  });
  const version=async(packTitle,lane)=>{
-  const choice=button(new RegExp('^HARD '+packTitle+'(?: ·| )'));
+  const choice=button(new RegExp('^同名録音 HARD 8 '+packTitle+'$'));
   await choice.waitFor();
   const key=await choice.getAttribute('data-map-key');
   const before=await history();
@@ -80,9 +77,10 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+': ALL merges only ver
   await choice.tap();await phase('playing');
   await page.waitForFunction(n=>fixtureAudio.music().length>n,oldAudio);
   await page.evaluate(()=>chartAt(1000,false));
-  await page.keyboard.down(lane===1?'d':'j');
+  const noteKey={1:'d',2:'f',3:'j',4:'k'}[lane];
+  await page.keyboard.down(noteKey);
   await page.evaluate(()=>chartAt(1000));
-  await page.keyboard.up(lane===1?'d':'j');
+  await page.keyboard.up(noteKey);
   await page.evaluate(()=>chartAt(6000));
   await phase('ended');
   await page.waitForFunction(async n=>(await (await import('/play/013/replay-library.mjs')).listReplayHistory()).length>n,before.length);
@@ -90,8 +88,8 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+': ALL merges only ver
   assert.equal(result.locator.packId,JSON.parse(key)[0]);
   assert.equal(result.locator.difficulty,'HARD');
   assert.equal(result.replay.result.counts[0],1);
-  await page.locator('#result-back').tap();await phase('difficulty');
-  assert.equal(await within(key),true);
+  await page.locator('#result-back').tap();await phase('songs');
+  assert.equal(await list.locator('button[data-map-key]').evaluateAll((items,k)=>items.find(button=>button.dataset.mapKey===k)===document.activeElement,key),true);
   return {result,key};
  };
  const entry='http://127.0.0.1:'+server.address().port+'/play/013/';
@@ -114,46 +112,39 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+': ALL merges only ver
  await local('Violet Pack',await pack('Violet Pack',{lane:3,author:'Violet Author'}));
  await local('Green Pack',await pack('Green Pack',{music:alternate,lane:4,author:'Blue Author'}));
  await tap('ALL');await phase('songs');
- await page.waitForFunction(()=>[...document.querySelectorAll('#pick-list [data-group-key]')].some(x=>x.textContent.includes('同名録音')&&x.dataset.groupKey.startsWith('audio:')));
- assert.deepEqual((await rows()).map(x=>x.label),[
-  '同名録音 2 Maps · 2 Packages · 2 難易度','同名録音 Green Pack · 1 難易度'
+ const sameTitle=()=>list.locator('button').evaluateAll(nodes=>nodes.filter(n=>n.getAttribute('aria-label')?.startsWith('同名録音 HARD 8 ')).map(n=>n.getAttribute('aria-label')));
+ await page.waitForFunction(()=>[...document.querySelectorAll('#pick-list button')].filter(n=>n.getAttribute('aria-label')?.startsWith('同名録音 HARD 8 ')).length===3);
+ assert.deepEqual((await sameTitle()).sort(),[
+  '同名録音 HARD 8 Blue Pack','同名録音 HARD 8 Green Pack','同名録音 HARD 8 Violet Pack',
  ]);
- const merged=button('同名録音 2 Maps · 2 Packages · 2 難易度');
- await merged.scrollIntoViewIfNeeded();await merged.tap();await phase('difficulty');
- assert.equal(await page.locator('#pick-title').textContent(),name);
- assert.equal(await list.locator('button').count(),2);
- assert.equal(await button(/HARD Blue Pack · 譜面 Blue Author · 曲 Composer/).count(),1);
- assert.equal(await button(/HARD Violet Pack · 譜面 Violet Author · 曲 Composer/).count(),1);
- assert.equal(await button(/HARD Green Pack/).count(),0);
- const choices=await list.locator('[data-group-source]').evaluateAll(rows=>rows.map(row=>{
-  const {x,y,width,height}=row.getBoundingClientRect();return {x,y,width,height};
- }));
- assert.ok(choices.every(r=>r.x>=0&&r.x+r.width<=viewport.width&&r.y>=0&&r.y+r.height<=viewport.height&&r.height>35));
- assert.ok(choices[0].y+choices[0].height<=choices[1].y);
- if(process.env.NE_QA_SCREENSHOTS)await page.screenshot({path:join(process.env.NE_QA_SCREENSHOTS,'all-recording-'+viewport.width+'.png')});
- const blue=await version('Blue Pack',1),violet=await version('Violet Pack',3);
- assert.notEqual(blue.result.replay.chartDigest,violet.result.replay.chartDigest);
+ // One row per Map: same-title Maps from different Packs stay separate and
+ // launch their own verified recording without external requests.
+ const blue=await version('Blue Pack',1),violet=await version('Violet Pack',3),green=await version('Green Pack',4);
  assert.equal(blue.result.locator.audioDigest,violet.result.locator.audioDigest);
+ assert.notEqual(blue.result.replay.chartDigest,violet.result.replay.chartDigest);
  assert.notEqual(blue.result.locator.packId,violet.result.locator.packId);
- await back.tap();await phase('songs');
- assert.equal(await merged.evaluate(n=>document.activeElement===n),true);
- assert.ok(await list.evaluate(n=>n.scrollTop>0));
- await merged.tap();await phase('difficulty');
- assert.equal(await within(violet.key),true,'reopening a merged Map retains the original selected variant');
+ assert.notEqual(green.result.locator.audioDigest,violet.result.locator.audioDigest,'different recording bytes stay distinct');
+ // The Pack's own secondary song/difficulty screen still exposes its audio context.
+ await tap('Pack一覧');await phase('packs');
+ await tap('Violet Pack');await phase('songs');
+ await tap('同名録音');await phase('difficulty');
+ assert.equal(await page.locator('#pick-title').textContent(),name);
  await page.locator('#picker-settings').tap();await phase('settings');
  await page.locator('#settings-files').tap();
- assert.equal(await page.locator('#music-context').textContent(),'同名録音 · Violet Pack');
+ assert.equal(await page.locator('#music-context').textContent(),'同名録音');
  await page.locator('#music').setInputFiles({name:'Override.wav',mimeType:'audio/wav',buffer:replacement});
  await page.waitForFunction(()=>document.querySelector('#music-name')?.textContent==='Override.wav');
  await page.locator('#settings-close').tap();await phase('difficulty');
- assert.equal(await list.locator('button[data-group-source]').count(),1,'new unverified override detaches the prior recording proof at once');
- assert.equal(await button(/HARD Violet Pack/).count(),1);
+ assert.equal(await page.locator('#pick-title').textContent(),name);
  await back.tap();await phase('songs');
- await tap('Packageで絞り込む');
+ await back.tap();await phase('packs');
+ await tap('ALL');await phase('songs');
+ await page.locator('#picker-filter').tap();
+ assert.equal(await page.getByRole('dialog',{name:'Pack別に絞り込む'}).isVisible(),true);
  await page.getByRole('checkbox',{name:'Violet Pack',exact:true}).check();await tap('適用');
  await page.waitForFunction(()=>!document.querySelector('#picker-filter-dialog').open);
- assert.deepEqual((await rows()).map(x=>x.label),['同名録音 Violet Pack · 1 難易度']);
- assert.equal(downloads.length,initialRequests,'grouping, sorting and selection never request external recordings');
+ assert.deepEqual(await sameTitle(),['同名録音 HARD 8 Violet Pack']);
+ assert.equal(downloads.length,initialRequests,'listing, filtering and selection never request external recordings');
  assert.deepEqual(issues,[]);
- console.log(engine,viewport, 'two HARD judges/replay keys independently, identical actual recording, same-title fail closed, filter, focus and scroll PASS');
+ console.log(engine,viewport,'flat Map rows keep same-title Packs separate, judge/replay independently, filter and focus PASS');
 });

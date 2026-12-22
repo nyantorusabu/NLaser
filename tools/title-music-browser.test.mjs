@@ -82,7 +82,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' starts and fades the
   await page.waitForTimeout(140);
   assert.equal(await page.evaluate(()=>window.cues.length),1);
   await page.locator('#start').click({position:{x:310,y:205}});
-  await page.waitForFunction(()=>document.body.dataset.phase==='packs'&&window.cues[0]?.ended,null,{timeout:12000,polling:35});
+  await page.waitForFunction(()=>document.body.dataset.phase==='songs'&&window.cues[0]?.ended,null,{timeout:12000,polling:35});
   const c=await page.evaluate(()=>window.cues[0]);
   assert.ok(c.duration>102&&c.duration<103,c.duration);
   assert.equal(c.state,'running');

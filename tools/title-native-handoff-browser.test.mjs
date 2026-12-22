@@ -85,7 +85,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' presents the actual 
    // Jump over 3400 (the actual end). Exactly the original 800ms pose
    // must still be painted, not handed straight to the next view.
    await page.evaluate(()=>advanceClock(3450));await at(3450);
-   await phase('packs');await at(3450,'in');
+   await phase('songs');await at(3450,'in');
    const trace=await page.evaluate(()=>wipeTrace);
    const final=trace.find(f=>f.effect==='out'&&f.time===3450);
    const incoming=trace.find(f=>f.effect==='in');

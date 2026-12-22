@@ -60,7 +60,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' uses every editor fe
   const tapCell=async(lane,beat,style='ne013')=>{const [x,y]=await point(lane,beat,style);await page.touchscreen.tap(x,y);};
   await page.goto(address);
   await page.locator('#boot-loader').waitFor({state:'hidden',timeout:50000});
-  await tap('PRESS START');await phase('packs');
+  await tap('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
   await tap('Manage Package');await phase('nyaddon');
   await page.locator('#project').setInputFiles({name:'offset-grid.rlmap',mimeType:'application/json',
    buffer:await readFile(new URL('./fixtures/rustlaser-example.rlmap',import.meta.url))});

@@ -183,7 +183,7 @@ for(const [name,exe] of engines)test(name+' keeps browser pixel aspect and modal
    assert.equal(await page.locator('#title-account').count(),0,'Account belongs only in settings');
    if(mode==='native')await assertUniformResize('#title-canvas',['#start','[data-title-volume=music]','[data-title-volume=sfx]'],w,h);
    const packName=`display-${w}x${h}-${mode}.sb3`;
-   await page.getByRole('button',{name:'PRESS START',exact:true}).tap();await wait('packs');
+   await page.getByRole('button',{name:'PRESS START',exact:true}).tap();await wait('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await wait('packs');
    await page.getByRole('button',{name:'Manage Package',exact:true}).tap();await wait('nyaddon');
    await page.locator('#project').setInputFiles(beatmapFixture(packName,chart));
    await wait('songs');

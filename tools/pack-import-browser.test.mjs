@@ -121,7 +121,7 @@ for(const [engine,executablePath] of [['Chromium',process.env.RELASER_CHROMIUM_P
   await page.goto(address);
   await page.waitForFunction(()=>!document.getElementById('start').disabled,null,{polling:25});
   const startBox=await btn('PRESS START').boundingBox();
-  await page.mouse.click(startBox.x+startBox.width*.5,startBox.y+startBox.height*.64);await wait('packs');
+  await page.mouse.click(startBox.x+startBox.width*.5,startBox.y+startBox.height*.64);await wait('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await wait('packs');
   assert.equal(await pick.locator('button').first().getAttribute('aria-label'),'ALL');
   assert.equal(await page.locator('#pick-back').isVisible(),false,'pack catalogue stays headerless');
   await btn('Re:LASER').click();await wait('songs');await songBack();

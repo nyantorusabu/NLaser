@@ -1,4 +1,4 @@
-import {wav} from './scratch-audio-fixture.mjs';
+import {wav,routeScratchFixtureAudio} from './scratch-audio-fixture.mjs';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {createServer} from 'node:http';
@@ -88,10 +88,10 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' keeps picker sort se
    assert.equal(await order.textContent(),orderValue);
    assert.deepEqual(await labels(),rows);
   };
-  await page.route('https://assets.scratch.mit.edu/**',r=>r.fulfill({body:wav,contentType:'audio/wav',headers:{'Access-Control-Allow-Origin':'*'}}));
+  await routeScratchFixtureAudio(page);
   await page.goto('http://127.0.0.1:'+server.address().port);
   await page.waitForFunction(()=>!document.querySelector('#start').disabled,null,{polling:25,timeout:20000});
-  await tap('PRESS START');await phase('packs');
+  await tap('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
   assert.equal(await type.isVisible(),false);
   assert.equal(await order.isVisible(),false);
   await tap('Re:LASER');await phase('songs');

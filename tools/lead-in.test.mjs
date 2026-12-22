@@ -105,7 +105,7 @@ test('packed KILL THE NIGHT / Hard renders the lead-in and uses the original pla
   await page.waitForFunction(()=>!document.querySelector('#start').disabled,null,{timeout:20000,polling:25});
   await page.evaluate(async()=>{const m=await import('/original-glyphs.mjs');window.probeGlyphs=Object.fromEntries([... 'DFJK'].map(x=>[x,m.default[x]]));});
   const readyPhase=p=>page.waitForFunction(x=>document.body.dataset.phase===x&&document.querySelector('#song-picker')?.inert===false,p,{polling:25,timeout:12000});
-  await page.getByRole('button',{name:'PRESS START'}).click();await page.waitForFunction(()=>document.body.dataset.phase==='packs',null,{polling:25});
+  await page.getByRole('button',{name:'PRESS START'}).click();await page.waitForFunction(()=>document.body.dataset.phase==='songs',null,{polling:25});await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await page.waitForFunction(()=>document.body.dataset.phase==='packs',null,{polling:25});
   await readyPhase('packs');
   await page.getByRole('button',{name:'Re:LASER',exact:true}).click();
   await readyPhase('songs');

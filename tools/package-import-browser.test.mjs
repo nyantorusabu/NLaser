@@ -65,7 +65,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' imports standalone a
   });}finally{db.close();}
  });
  await page.goto(url);await page.locator('#boot-loader').waitFor({state:'hidden'});
- await tap('PRESS START');await phase('packs');
+ await tap('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
  const count=requests.length;
  await open();await load('Single.rlmap',await oneMap('Single',1,48000));await phase('songs');
  await btn('Single EASY 1 Unpackaged').waitFor();await leave();
@@ -97,7 +97,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' imports standalone a
  await page.waitForFunction(()=>playbackProbe.some(({duration,signal})=>Math.abs(duration-1.75)<.025&&signal>0));
  assert.deepEqual((await inventory()).find(p=>p.title==='Valid'),{title:'Valid',kind:'package',format:'legacy-zip',rows:1});
  await page.reload();await page.locator('#boot-loader').waitFor({state:'hidden'});
- await tap('PRESS START');await phase('packs');await tap('ALL');await phase('songs');
+ await tap('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');await tap('ALL');await phase('songs');
  await tap('Left Map EASY 2 Two independent Maps');await phase('playing');
  await page.waitForFunction(()=>playbackProbe.some(({duration,signal})=>Math.abs(duration-1.5)<.025&&signal>0));
  assert.equal(requests.length,count);

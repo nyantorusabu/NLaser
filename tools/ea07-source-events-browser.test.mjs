@@ -55,7 +55,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' uses the 2.15.1 came
   },null,{playClock:true});
   await page.goto('http://127.0.0.1:'+host.address().port);
   const phase=phaseWaiter(page),click=name=>page.getByRole('button',{name,exact:typeof name==='string'}).click();
-  await phase('title',50000);await click('PRESS START');await phase('packs');
+  await phase('title',50000);await click('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
   return {page,phase,click};
  };
  const legacy=await open();

@@ -104,7 +104,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' only renders each ti
   await page.setViewportSize({width:844,height:390});
   await advance(2750,()=>window.titleFrames.at(-1)?.starting);
   await page.evaluate(()=>window.advanceTitle(3400));
-  await page.waitForFunction(()=>document.body.dataset.phase==='packs',{}, {timeout:10000});
+  await page.waitForFunction(()=>document.body.dataset.phase==='songs',{}, {timeout:10000});
   const afterExit=await page.evaluate(at=>window.titleFrames.slice(at),atStart);
   assert.ok(afterExit.some(({starting,assets})=>starting&&assets.some(({name})=>name==='icon')));
   assert.ok(!afterExit.slice(afterExit.findIndex(frame=>frame.starting)).some(({assets})=>assets.some(({name})=>name==='wordmark'||name==='creator')));
@@ -112,7 +112,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' only renders each ti
   await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));
   await page.setViewportSize({width:390,height:780});
   assert.equal(await page.evaluate(()=>window.titleFrames.length),settled);
-  assert.equal(await page.locator('body').getAttribute('data-phase'),'packs');
+  assert.equal(await page.locator('body').getAttribute('data-phase'),'songs');
   await page.reload();
   await untilCreator();
   await page.evaluate(()=>window.advanceTitle(2500));

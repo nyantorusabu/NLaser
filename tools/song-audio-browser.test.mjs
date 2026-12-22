@@ -100,7 +100,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' saves each song audi
     };
   }),name,{timeout:5000,polling:30});
   await page.goto('http://127.0.0.1:'+server.address().port);
-  await tap('PRESS START');await wait('packs');
+  await tap('PRESS START');await wait('songs');await tap('Pack一覧');await wait('packs');
   await tap('Re:LASER');await wait('songs');
   await loadPack('Alpha.sb3');await tap('Same title');await wait('difficulty');
   await openSongAudio();await wait('settings');
@@ -123,7 +123,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' saves each song audi
   assert.equal(samples.length,2);
   assert.ok(samples[1].peak>.55&&samples[1].peak<.72&&samples[1].scheduledAt>3.5);
   await page.reload({waitUntil:'domcontentloaded'});await wait('title');
-  await tap('PRESS START');await wait('packs');
+  await tap('PRESS START');await wait('songs');await tap('Pack一覧');await wait('packs');
   await tap('Alpha.sb3');await tap('Same title');await wait('difficulty');
   await openSongAudio();await nameVisible('alpha.wav');
   await tap('閉じる');await play();
@@ -161,7 +161,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' saves each song audi
   assert.ok((await page.evaluate(()=>audioSamples.at(-1).peak))>.70);
   await page.reload({waitUntil:'domcontentloaded'});await wait('title');
   assert.equal(await page.evaluate(()=>archiveReads),0);
-  await tap('PRESS START');await wait('packs');
+  await tap('PRESS START');await wait('songs');await tap('Pack一覧');await wait('packs');
   await tap('Old.sb3');await selectSame(1);
   const before=await page.evaluate(()=>archiveReads);
   await play();assert.ok((await page.evaluate(()=>audioSamples.at(-1).peak))>.70);
