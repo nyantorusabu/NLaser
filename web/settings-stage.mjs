@@ -192,7 +192,15 @@ export function drawSettings(ctx,L,state,chrome){
  for(const [id,label] of TABS){
   const [x,y,w,h]=controls[id];
   control(x,y,w,h,state.tab===id);
-  text(ctx,label,x+w/2,y+h/2,flat?10.5:11,w-8,'center',flat?inkColor:state.tab===id?white:ink);
+  // The flat skin's system font runs wider than the pixel glyphs; shrink the
+  // label a little instead of showing an ellipsis inside a nav pill.
+  let size=flat?10.5:11;
+  if(flat){
+   ctx.save();ctx.font='700 '+size+'px system-ui,sans-serif';
+   while(size>8&&ctx.measureText(label).width>w-8){size=Math.max(8,Math.round((size-.25)*100)/100);ctx.font='700 '+size+'px system-ui,sans-serif';}
+   ctx.restore();
+  }
+  text(ctx,label,x+w/2,y+h/2,size,w-8,'center',flat?inkColor:state.tab===id?white:ink);
  }
  const region=controls[state.focus];
  if(region)focus(ctx,...region);

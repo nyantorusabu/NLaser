@@ -203,18 +203,33 @@ function nodenoteLayout(stage,zoom){
   craftIds.forEach((id,i)=>{const col=i%4,row=Math.floor(i/4);dock[id]=rx(4+col*(cw+craftGap),craftTop+row*(craftRowH+craftGap),cw,craftRowH);});
  }else{
   const cw=(rightCol-16)/3,ch=44,gap=4;
-  slotIds.forEach((id,i)=>{const col=i%3,row=Math.floor(i/3);dock[id]=rx(W-rightCol+4+col*(cw+gap),52+row*(ch+gap),cw,ch);});
+  slotIds.forEach((id,i)=>{
+   const col=i%3,row=Math.floor(i/3);
+   // The seventh slot fills the last row instead of leaving two empty cells.
+   if(i===slotIds.length-1)dock[id]=rx(W-rightCol+4,52+row*(ch+gap),rightCol-8,ch);
+   else dock[id]=rx(W-rightCol+4+col*(cw+gap),52+row*(ch+gap),cw,ch);
+  });
   const craftIds=['craftResizeMinus','craftResizePlus','craftRotate','craftBend','craftSubdivide','craftIntersect','craftRandom','craftFlip'];
   const cw2=(rightCol-12)/2,ch2=31;
   craftIds.forEach((id,i)=>{const col=i%2,row=Math.floor(i/2);dock[id]=rx(W-rightCol+4+col*(cw2+3),52+3*48+8+row*(ch2+4),cw2,ch2);});
  }
  // Bottom tool row
  const toolY=toolsTop;
- const toolSpan=portrait?1:(W-rightCol-8)/386;
- const placeTool=(x,w)=>[4+(x-4)*toolSpan,w*toolSpan];
- const items=[['meta',4,54],['inspect',60,54],['events',116,54],['save',172,40],['mods',252,36],['editStyle',290,58],['recording',350,36]];
- for(const [id,x,w] of items){const [tx,tw]=placeTool(x,w);dock[id]=rx(tx,toolY,tw,44);}
- {const [ex,ew]=placeTool(214,36);dock.exportBox=rx(ex,toolY,ew,44);}
+ if(portrait){
+  // Even touch targets across the full width; the icon export keeps its slot.
+  const order=['meta','inspect','events','save','export','mods','editStyle','recording'];
+  const gapT=2,cell=(W-8-gapT*(order.length-1))/order.length;
+  order.forEach((id,i)=>{
+   const rect=rx(4+i*(cell+gapT),toolY,cell,44);
+   if(id==='export')dock.exportBox=rect;else dock[id]=rect;
+  });
+ }else{
+  const toolSpan=(W-rightCol-8)/386;
+  const placeTool=(x,w)=>[4+(x-4)*toolSpan,w*toolSpan];
+  const items=[['meta',4,54],['inspect',60,54],['events',116,54],['save',172,40],['mods',252,36],['editStyle',290,58],['recording',350,36]];
+  for(const [id,x,w] of items){const [tx,tw]=placeTool(x,w);dock[id]=rx(tx,toolY,tw,44);}
+  {const [ex,ew]=placeTool(214,36);dock.exportBox=rx(ex,toolY,ew,44);}
+ }
  // Icon-only keys that belong to other styles.
  dock.more=dock.meta;
  dock.earlier=rx(W-220,0,0,0);dock.later=rx(W-176,0,0,0);
@@ -329,6 +344,33 @@ const uiText=(ctx,text,x,y,size,max,fill,align='left',weight=700)=>{
  let copy=String(text);
  if(ctx.measureText(copy).width>max){const chars=Array.from(copy);while(chars.length&&ctx.measureText(chars.join('')+'…').width>max)chars.pop();copy=chars.length?chars.join('')+'…':'';}
  if(copy)ctx.fillText(copy,x,y);ctx.restore();
+};
+const uiFitSize=(ctx,text,size,max,weight=700,min=4)=>{
+ if(!ctx||max<=0)return size;
+ let s=size;ctx.save();ctx.font=`${weight} ${s}px system-ui,-apple-system,"Noto Sans JP",sans-serif`;
+ while(s>min&&ctx.measureText(String(text)).width>max){
+  s=Math.max(min,Math.round((s-.2)*100)/100);
+  ctx.font=`${weight} ${s}px system-ui,-apple-system,"Noto Sans JP",sans-serif`;
+ }
+ ctx.restore();return s;
+};
+const splitHintLines=(ctx,text,size,max,weight=600)=>{
+ const value=String(text??'');
+ if(!ctx||!value||max<=0)return value?[value]:[];
+ const sep=' ・ ';
+ const parts=value.split(/\s*・\s*/).filter(Boolean);
+ if(parts.length<2)return [value];
+ ctx.save();ctx.font=`${weight} ${size}px system-ui,-apple-system,"Noto Sans JP",sans-serif`;
+ const width=part=>ctx.measureText(part).width;
+ const total=width(parts.join(sep));
+ if(total<=max){ctx.restore();return [parts.join(sep)];}
+ let best=null;
+ for(let i=1;i<parts.length;i++){
+  const a=parts.slice(0,i).join(sep),b=parts.slice(i).join(sep),wa=width(a),wb=width(b);
+  if(wa<=max&&wb<=max&&(!best||Math.abs(wa-wb)<best.diff))best={a,b,diff:Math.abs(wa-wb)};
+ }
+ ctx.restore();
+ return best?[best.a,best.b]:[value];
 };
 const roundRectPath=(ctx,x,y,w,h,r=4)=>{
  const radius=Math.max(0,Math.min(r,w/2,h/2));
@@ -719,10 +761,18 @@ export function mountChartEditor(root){
    const long=notes.filter(isLong).length;
    line1=`NODE ${notes.length}/${notes.length}   LINK ${working.connections.length}/${working.connections.length}   TAP ${notes.length-long}   LONG ${long}`;
   }
-  const diagramW=104*S;
-  uiText(ctx,line1,ix+8*S,iy+13*S,10*S,iw-diagramW-16*S,'#ffffff','left',700);
+  const diagramW=104*S,hintMax=iw-diagramW-16*S;
   const modeHint={note:'タップ: 置く／消す ・ ドラッグ: 移動 ・ 長押し: 削除 ・ 2本指: ロング切替',move:'ドラッグ/2回タップ: 移動 ・ 長押し: 削除',select:'ドラッグ: 範囲選択 ・ タップ: 選択',link:'リンク: 起点→相手（同じ対象で全解除）',guide:'タップ: ガイドを置く／消す'}[mode]??'';
-  uiText(ctx,live.textContent||modeHint,ix+8*S,iy+30*S,8.5*S,iw-diagramW-16*S,live.textContent?'#ffdd88':'#b9bdbf','left',600);
+  const hintText=live.textContent||modeHint,hintColor=live.textContent?'#ffdd88':'#b9bdbf';
+  const hintLines=splitHintLines(ctx,hintText,8.5*S,hintMax,600);
+  if(hintLines.length<=1){
+   uiText(ctx,line1,ix+8*S,iy+13*S,10*S,iw-diagramW-16*S,'#ffffff','left',700);
+   if(hintLines.length)uiText(ctx,hintLines[0],ix+8*S,iy+30*S,8.5*S,hintMax,hintColor,'left',600);
+  }else{
+   uiText(ctx,line1,ix+8*S,iy+11.5*S,10*S,iw-diagramW-16*S,'#ffffff','left',700);
+   uiText(ctx,hintLines[0],ix+8*S,iy+24.5*S,8.2*S,hintMax,hintColor,'left',600);
+   uiText(ctx,hintLines[1],ix+8*S,iy+36*S,8.2*S,hintMax,hintColor,'left',600);
+  }
   // operation diagram (mouse + dynamic action + touch translation)
   {
    const dx=ix+iw-diagramW+8*S,dy=iy+5*S;
@@ -775,8 +825,8 @@ export function mountChartEditor(root){
   {
    const [x,y,w,h]=dock.editStyle;
    ctx.beginPath();ctx.roundRect(x,y,w,h,2*S);ctx.fillStyle='#ffffff';ctx.fill();ctx.strokeStyle='#262626';ctx.lineWidth=1.2*S;ctx.stroke();
-   uiText(ctx,'Style',x+w/2,y+h*0.32,7.5*S,w-4*S,'#5a6064','center',700);
-   uiText(ctx,'NODENOTE',x+w/2,y+h*0.68,8*S,w-4*S,'#262626','center',800);
+   uiText(ctx,'Style',x+w/2,y+h*0.32,uiFitSize(ctx,'Style',7.5*S,w-4*S,700),w-4*S,'#5a6064','center',700);
+   uiText(ctx,'NODENOTE',x+w/2,y+h*0.68,uiFitSize(ctx,'NODENOTE',8*S,w-4*S,800),w-4*S,'#262626','center',800);
   }
  }
 

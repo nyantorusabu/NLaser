@@ -106,10 +106,10 @@ export function pickerLayout(w,h,mode,phase,isAll=false,uiStyle='nelaser'){
    ...(header?{'pick-back':header,
     'picker-sort-type':[right-35,10,30,20],'picker-sort-order':[right-5,10,20,20]}:{}),
    ...(isAll?(()=>{const fw=92,fh=30;
-    return {'picker-filter':[right-fw,95-fh-6,fw,fh],
+    return {'picker-filter':[right-fw,95-fh-8,fw,fh],
      // Header tag for the secondary Pack list; a separate rounded tag rather
      // than reusing the filter pill or the sort wedge.
-     'picker-packs':[right-42-104-8,12,104,28]};})():{}),
+     'picker-packs':[right-42-104-8,10,104,30]};})():{}),
    'picker-edit':[0,Math.max(0,height-90),110,90],
    ...(isDifficulty?{'picker-song-info':[4,116,80,32]}:{}),
    // 2.17 MENU.draw.leftBar/o|: centre (30,25), size 60×50. The flat skin owns its full rectangular plate.

@@ -52,15 +52,50 @@ function textWidth(ctx,text,size,weight=600){
  ctx.save();ctx.font=`${weight} ${size}px system-ui,-apple-system,"Noto Sans JP",sans-serif`;
  const w=ctx.measureText(String(text)).width;ctx.restore();return w;
 }
+function fitFontSize(ctx,text,size,max,weight=700,min=8){
+ if(!ctx||max<=0)return size;
+ let next=size;
+ ctx.save();ctx.font=`${weight} ${next}px system-ui,-apple-system,"Noto Sans JP",sans-serif`;
+ while(next>min&&ctx.measureText(String(text)).width>max){
+  next=Math.max(min,next-.25);ctx.font=`${weight} ${next}px system-ui,-apple-system,"Noto Sans JP",sans-serif`;
+ }
+ ctx.restore();return next;
+}
 function wrapText(ctx,text,size,max,weight=500){
  const lines=[];let line='';
+ // Keep Latin/number runs whole and never start a line with closing
+ // punctuation or end one with an opening bracket.
+ const wordChar=/[A-Za-z0-9#_./:+\-%=~〜]/;
+ const noStart=new Set(Array.from('、。，．,.!?！？：:；;）)]］}｝」』】〉》…'));
+ const noEnd=new Set(Array.from('（([{「『【〈《'));
+ const tokens=[];
  for(const ch of Array.from(String(text))){
-  if(ctx){
-   if(textWidth(ctx,line+ch,size,weight)>max&&line){lines.push(line);line=ch;continue;}
-  }else if(line.length>=Math.max(4,Math.floor(max/(size*.92)))){lines.push(line);line='';}
-  line+=ch;
+  const prev=tokens[tokens.length-1];
+  if(prev&&(noStart.has(ch)||noEnd.has(prev.text[prev.text.length-1]))){prev.text+=ch;continue;}
+  if(prev&&prev.word&&wordChar.test(ch)&&wordChar.test(prev.text[prev.text.length-1])){prev.text+=ch;continue;}
+  tokens.push({text:ch,word:wordChar.test(ch)});
  }
- if(line||!lines.length)lines.push(line);
+ if(!ctx){
+  for(const token of tokens){
+   if(line.length>=Math.max(4,Math.floor(max/(size*.92)))){lines.push(line);line='';}
+   line+=token.text;
+  }
+  if(line||!lines.length)lines.push(line);
+  return lines;
+ }
+ const pushLine=()=>{lines.push(line.replace(/\s+$/,''));line='';};
+ for(const token of tokens){
+  if(!line&&/^\s+$/.test(token.text))continue;
+  const next=line+token.text;
+  if(line&&textWidth(ctx,next,size,weight)>max){
+   if(!/^\s+$/.test(token.text)&&textWidth(ctx,token.text,size,weight)>max){
+    for(const ch of Array.from(token.text)){
+     if(line&&textWidth(ctx,line+ch,size,weight)>max){pushLine();line=ch;}else line+=ch;
+    }
+   }else{pushLine();if(!/^\s+$/.test(token.text))line=token.text;}
+  }else line=next;
+ }
+ if(line.trim()||!lines.length)pushLine();
  return lines;
 }
 function roundRect(ctx,x,y,w,h,r=4){
@@ -440,7 +475,7 @@ export function mountEditorPanels(root,api){
     const keep=b.y;b.y=startY;
     const count=data[type].length;
     const label=`${EVENT_SHORT[type]} (${count})`;
-    b.button({key:'tab:'+type,label,aria:`${EVENT_SHORT[type]} ${count}件`,x,width:unit,height:34,size:10.5,
+    b.button({key:'tab:'+type,label,aria:`${EVENT_SHORT[type]} ${count}件`,x,width:unit,height:34,size:fitFontSize(ctx,label,10.5,unit-10,700),
      active:s.tab===type,kind:s.tab===type?'primary':'normal',
      onClick:()=>{s.tab=type;s.message='';scroll.scrollTop=0;api.repaint();}});
     x+=unit+gap;b.y=keep;
@@ -538,21 +573,21 @@ export function mountEditorPanels(root,api){
     {key:'beat',label:'拍',aria:'拍',value:D.beat,onInput:v=>{D.beat=v;api.repaint();}},
     {key:'length',label:'長さ（拍）',aria:'長さ',value:D.length,onInput:v=>{D.length=v;api.repaint();}});
    // 3 channel rows: swatch + HEX input + palette copy button
-   const rowH=44;
+   const rowH=44,swatchH=26,chipH=26;
    CHANNELS.forEach((channel,i)=>{
-    const yy=b.y;const active=s.activeChannel===i;const token=s.color[channel.key];
+    const yy=b.y;const cy=yy+rowH/2;const active=s.activeChannel===i;const token=s.color[channel.key];
     b.draws.push(g=>{
      roundRect(g,0,yy,contentW,rowH,theme.fieldRadius);
      g.fillStyle=active?theme.pale:theme.field;g.fill();
      g.strokeStyle=active?theme.accent:theme.line;g.lineWidth=active?2:1.1;g.stroke();
-     drawColorSwatch(g,10,yy+rowH/2,34,26,s.color[channel.key],theme);
-     fitText(g,channel.label,52,yy+rowH/2,12,46,'left',theme.ink,700);
+     drawColorSwatch(g,10,yy+(rowH-swatchH)/2,34,swatchH,s.color[channel.key],theme);
+     fitText(g,channel.label,52,cy,12,46,'left',theme.ink,700);
      const display=token.kind==='int'?intToHexRgb(token.value,{alpha:true}):token.kind;
-     fitText(g,display,102,yy+rowH/2,13,contentW-102-58,'left',theme.ink,600);
+     fitText(g,display,102,cy,13,contentW-102-58,'left',theme.ink,600);
      // copy-to-palette chip
-     roundRect(g,contentW-52,yy+9,44,rowH-18,theme.buttonRadius);g.fillStyle=theme.button;g.fill();
+     roundRect(g,contentW-52,yy+(rowH-chipH)/2,44,chipH,theme.buttonRadius);g.fillStyle=theme.button;g.fill();
      g.strokeStyle=theme.line;g.lineWidth=1;g.stroke();
-     fitText(g,'コピー',contentW-30,yy+rowH/2,9.5,40,'center',theme.buttonInk,700);
+     fitText(g,'コピー',contentW-30,cy,9.5,40,'center',theme.buttonInk,700);
     });
     // Select-channel button on the swatch + label area
     b.nodes.push({key:'channel:'+channel.key,kind:'button',aria:`${channel.label}を選ぶ`,
@@ -569,6 +604,7 @@ export function mountEditorPanels(root,api){
     b.y=yy+rowH+6;
    });
    // 30-colour palette + copy / paste cells (8 columns x 4 rows)
+   b.gap(2);
    b.line('パレット',{size:10.5,color:theme.sub});
    const cols=8,gapC=4,cell=(contentW-gapC*(cols-1))/cols,cellH=30;
    const palY=b.y;
