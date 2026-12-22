@@ -279,7 +279,10 @@ canvas.addEventListener('pointerdown',e=>{
 });
 let pressed=0, effects=[];
 let hud={combo:0,points:0,miss:0,far:0};
-const change=(t)=>{status.textContent=phase==='settings'?'':t;el('settings-status').textContent=phase==='settings'?t:'';};
+// Floating white status toasts are gone: only failures and short progress
+// notes are shown (flat Re:LASER line); other results stay in the DOM for AT.
+const noticeTone=t=>!t?'':/できません|ません|失敗|エラー|ください|見つかり|無効|不正|超え|不足|一致しません|できない|ありません/.test(t)?'error':/読み込み中|試聴を準備中|取り込み中|書き出し中|準備中|検索中/.test(t)?'progress':'quiet';
+const change=(t)=>{const shown=phase==='settings'?'':t;status.textContent=shown;status.dataset.tone=noticeTone(shown);el('settings-status').textContent=phase==='settings'?t:'';};
 const setPhase=(p)=>{phase=p;document.body.dataset.phase=p;if(p==='title')menuPreview.stop();else menuPreview.wake();};
 stop.addEventListener('click',leavePlay);
 stop.addEventListener('pointerenter',()=>{progressPointer=null;});
