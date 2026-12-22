@@ -87,11 +87,15 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' uses every editor fe
   await page.getByRole('button',{name:/Mobile Song HARD EX 9/}).first().tap();await phase('editor');
   assert.match(await page.locator('#chart-editor-title').textContent(),/Mobile Song \/ HARD EX/);
 
-  // The editor's Map panel no longer edits metadata; it points to the picker.
+  // Map info is edited inside the editor: title/BPM/offset/difficulty/level, with undo.
   await tap('Map情報');
   await panel.waitFor({state:'visible'});
-  assert.equal(await panel.getByRole('textbox').count(),0);
-  await button('選曲画面で編集').waitFor({state:'visible'});
+  assert.equal(await textbox('曲名').inputValue(),'Mobile Song');
+  assert.equal(await textbox('BPM').inputValue(),'140');
+  assert.equal(await textbox('初期 offset').inputValue(),'-20');
+  await textbox('レベル').fill('10');
+  await tap('適用');
+  assert.equal(await textbox('レベル').inputValue(),'10');
   await panelClose();
 
   // Re:013 is an on-chart tool, not the Ne:013 bulk event sheet.
@@ -359,7 +363,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' uses every editor fe
   const [download]=await Promise.all([page.waitForEvent('download',{timeout:60000}),tap('Ne:Laser (.rlmap)')]);
   const exportedFile=new File([await readFile(await download.path())],download.suggestedFilename());
   const exported=(await readRustLaserMap(exportedFile)).charts[0];
-  assert.equal(exported.title,'Mobile Song');assert.equal(exported.difficulty,'HARD EX');assert.equal(exported.level,'9');
+  assert.equal(exported.title,'Mobile Song');assert.equal(exported.difficulty,'HARD EX');assert.equal(exported.level,'10');
   assert.equal(exported.bpm,140);assert.equal(exported.offset,-20);
   assert.deepEqual(exported.tempo,[[4,190]]);
   assert.deepEqual(exported.speed,[[2,0],[3,-1],[5,99999]]);

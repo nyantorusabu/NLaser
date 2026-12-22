@@ -167,6 +167,11 @@ export function mountEditorPanels(root,api){
    base.draft.beat=String(obj.beat);base.draft.lane=String(obj.lane);base.draft.height=String(obj.height);
   }
  }
+ if(kind==='meta'){
+  const meta=api.getModel().meta();
+  base.draft={title:String(meta.title??''),difficulty:String(meta.difficulty??''),
+   level:String(meta.level??''),bpm:String(meta.bpm??''),offset:String(meta.offset??'')};
+ }
  if(kind==='note'){
   const note=details.note;
   if(!note)return null;
@@ -371,8 +376,25 @@ export function mountEditorPanels(root,api){
    return;
   }
   if(s.kind==='meta'){
-   b.note('曲名・BPM・初期 offset・難易度名・レベルは選曲画面の EDIT モードで変更できます。');
-   b.button({key:'openSongInfo',label:'選曲画面で編集',kind:'primary',onClick:()=>{closePanel();api.openSongInfo?.();}});
+   // Meta edits happen here, in the editor, with undo — no trip to the picker.
+   const D=s.draft;
+   b.field({key:'title',label:'曲名',aria:'曲名',value:D.title,onInput:v=>{D.title=v;api.repaint();}});
+   b.twoFields(
+    {key:'difficulty',label:'難易度名',aria:'難易度名',value:D.difficulty,onInput:v=>{D.difficulty=v;api.repaint();}},
+    {key:'level',label:'レベル',aria:'レベル',value:D.level,onInput:v=>{D.level=v;api.repaint();}});
+   b.twoFields(
+    {key:'bpm',label:'BPM',aria:'BPM',value:D.bpm,inputmode:'decimal',onInput:v=>{D.bpm=v;api.repaint();}},
+    {key:'offset',label:'初期 offset (ms)',aria:'初期 offset',value:D.offset,inputmode:'decimal',onInput:v=>{D.offset=v;api.repaint();}});
+   b.button({key:'metaApply',label:'適用',kind:'primary',onClick:()=>{
+    const ok=applyPanel(()=>model.updateMeta({title:D.title,difficulty:D.difficulty,level:D.level,bpm:D.bpm,offset:D.offset}));
+    if(ok!==undefined&&ok!==false){
+     s.message='更新しました。';
+     const meta=model.meta();
+     D.title=String(meta.title??'');D.difficulty=String(meta.difficulty??'');
+     D.level=String(meta.level??'');D.bpm=String(meta.bpm??'');D.offset=String(meta.offset??'');
+    }
+    api.repaint();
+   }});
    b.gap(4);
    const count=model.notes.length;
    b.button({key:'removeAll',label:`全ノーツを削除 (${count})`,kind:'danger',
@@ -381,6 +403,7 @@ export function mountEditorPanels(root,api){
      if(applyPanel(()=>model.removeAllNotes())!==undefined)s.message='すべてのノーツを削除しました。';
      api.repaint();
     }});
+   b.button({key:'close',label:'閉じる',onClick:closePanel});
    return;
   }
   if(s.kind==='note'){
