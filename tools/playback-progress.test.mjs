@@ -147,19 +147,26 @@ test('recorded original Kill the Night / Hard MISS spans match on the same rende
   assert.equal(next,r.snapshots.length);
 });
 
-test('Full extends the playback bar without changing its unit',()=>{
+test('Full extends the playback bar without changing its unit (and offsets it below the safe-area top)',()=>{
   const portrait={left:12,top:34,width:360,height:780};
   const wide={left:12,top:34,width:960,height:360};
-  assert.equal(progressHover(12+270,34+4,portrait,'native'),120);
-  assert.equal(progressHover(12+270,34+4,portrait,'scratch'),null);
-  assert.equal(progressHover(12+270,34+19,portrait,'native'),null);
-  assert.equal(progressHover(12+900,34+6,wide,'scratch'),null);
-  assert.equal(progressHover(12+900,34+6,wide,'native'),210);
-  assert.equal(progressHover(12,34,wide,'native'),-240);
-  assert.equal(progressHover(12+480,34,wide,'native'),0);
-  assert.equal(progressHover(12+960,34,wide,'native'),240);
+  // Native top = 3*scale below the viewport/safe-area top (scale .75/.1).
+  assert.equal(progressHover(12+270,34+3*.75+2,portrait,'native'),120);
+  assert.equal(progressHover(12+270,34+3*.75+2,portrait,'scratch'),null);
+  assert.equal(progressHover(12+270,34+20,portrait,'native'),null);
+  assert.equal(progressHover(12+900,34+3+2,wide,'scratch'),null);
+  assert.equal(progressHover(12+900,34+3+2,wide,'native'),210);
+  assert.equal(progressHover(12,34+3,wide,'native'),-240);
+  assert.equal(progressHover(12+480,34+3,wide,'native'),0);
+  assert.equal(progressHover(12+960,34+3,wide,'native'),240);
+  // Safe-area inset shifts the hover strip down with the painted bar.
+  assert.equal(progressHover(12+900,34+24+3+2,wide,'native',{top:24}),210);
+  assert.equal(progressHover(12+900,34+3+2,wide,'native',{top:24}),null);
   const fills=[];
   const ctx={fillRect(...rect){fills.push(rect);},fillText(){}};
   drawPlaybackProgress(ctx,960,360,1500,5000,'#000',null,[],'native');
-  assert.deepEqual(fills,[[0,0,960,6],[0,0,960,4],[0,0,288,4]]);
+  assert.deepEqual(fills,[[0,3,960,6],[0,3,960,4],[0,3,288,4]]);
+  fills.length=0;
+  drawPlaybackProgress(ctx,960,360,1500,5000,'#000',null,[],'native',{top:24});
+  assert.deepEqual(fills,[[0,27,960,6],[0,27,960,4],[0,27,288,4]]);
 });

@@ -282,7 +282,7 @@ export function drawFeedbackGlyph(ctx,p,kind,color) {
     if(!drawOriginalArt(ctx,'miss',p.x,p.y,p.size*12.5,{color,alpha:p.alpha}))drawMissCostumeMask(ctx,p,color);
     return;
   }
-  const word=FEEDBACK_TEXTS[kind];
+  const word=typeof p.label==='string'&&p.label?p.label:FEEDBACK_TEXTS[kind];
   if(!word)return;
   ctx.save();
   ctx.globalAlpha=p.alpha;
@@ -295,14 +295,18 @@ export function showLeadInKeys(chartMs) {
   return chartMs < -1000 || (chartMs < 0 && ((chartMs % 200) + 200) % 200 < 100);
 }
 
-export function drawPlayHud(ctx, projection, w, h, chart, hud, effects, t, color, input, mode, status) {
+export function drawPlayHud(ctx, projection, w, h, chart, hud, effects, t, color, input, mode, status, options={}) {
   const scale=Math.min(w/480,h/360);
   setStageTextMode(ctx,mode);
-  // Reserve the right 46-unit HUD gutter for the in-Canvas Pause button so
-  // the title, difficulty and optional Just% column never sit under it.
-  const right=w/2+184*scale;
+  const safe=options.safe??{};
+  const hudOpts=options.hud??{};
+  // Reserve the right HUD gutter for the in-Canvas Pause button so the title,
+  // difficulty and optional Just% column never sit under it. 4:3 keeps the
+  // authored centered stage; Full anchors the same rows to the real viewport
+  // edges with the safe-area insets instead of the centered 4:3 box.
+  const right=mode==='native'?w-(Number.isFinite(safe.right)?safe.right:0)-70*scale:w/2+184*scale;
   const limit=339*scale;
-  const top=h/2-180*scale;
+  const top=mode==='native'?(Number.isFinite(safe.top)?safe.top:0)+4*scale:h/2-180*scale;
   const text=(value,x,y,size,alpha=.3,limit,authoredStretch=1)=>{
     const stretch=mode==='native'?1:authoredStretch;
     if(typeof ctx.drawImage==='function'&&typeof ctx.translate==='function'){
@@ -320,22 +324,26 @@ export function drawPlayHud(ctx, projection, w, h, chart, hud, effects, t, color
     if(stretch!==1)ctx.restore();
   };
   ctx.fillStyle=color;ctx.textBaseline='middle';ctx.textAlign='right';
-  text(chart.title,right,top+15*scale,15*scale,.3,limit,1.55);
-  text(chart.difficulty,right,top+30*scale,14*scale,.3,limit,1.55);
-  if(status)text('Just% '+formatJustPercent(status.justPercent),right,top+45*scale,11*scale,.3,limit,1.55);
+  if(hudOpts.titleDifficulty!==false){
+    text(chart.title,right,top+15*scale,15*scale,.3,limit,1.55);
+    text(chart.difficulty,right,top+30*scale,14*scale,.3,limit,1.55);
+  }
+  if(status&&hudOpts.justPercent!==false)text('Just% '+formatJustPercent(status.justPercent),right,top+45*scale,11*scale,.3,limit,1.55);
   ctx.textAlign='center';
   const combo=projection.point([0,60,0]), score=projection.point([0,37,0]);
-  if(combo)text(String(hud.combo),combo[0],combo[1],19*combo[2],.3,undefined,1.45);
-  if(score){
-    const [x,y,z]=score, value=formatScore(hud.points), previous=t-chart.offset<-700;
-    const edge=z*(value.length>6 ? 34 : 30);
-    text(value,x,y,6.5*z,.3,undefined,1.95);
-    if(!hud.miss){
-      text(previous?'FC':'·',x-edge,y,(previous?3:5.5)*z);
-      if(!hud.far)text(previous?'AJ':'·',x+edge,y,(previous?3:5.5)*z);
+  if(hudOpts.scoreCombo!==false){
+    if(combo)text(String(hud.combo),combo[0],combo[1],19*combo[2],.3,undefined,1.45);
+    if(score){
+      const [x,y,z]=score, value=formatScore(hud.points), previous=t-chart.offset<-700;
+      const edge=z*(value.length>6 ? 34 : 30);
+      text(value,x,y,6.5*z,.3,undefined,1.95);
+      if(!hud.miss){
+        text(previous?'FC':'·',x-edge,y,(previous?3:5.5)*z);
+        if(!hud.far)text(previous?'AJ':'·',x+edge,y,(previous?3:5.5)*z);
+      }
     }
   }
-  if(input && showLeadInKeys(t-chart.offset)){
+  if(input && hudOpts.keyGuide!==false && showLeadInKeys(t-chart.offset)){
     for(let i=0;i<input.labels.length;i++){
       const p=projection.point([laneX(i+1),15,0]);
       if(p)text(input.labels[i],p[0],p[1],17*p[2],(input.mask>>i&1) ? .5 : .3,undefined,1.32);
@@ -344,7 +352,7 @@ export function drawPlayHud(ctx, projection, w, h, chart, hud, effects, t, color
   for(const e of effects){
     if(!Number.isInteger(e.kind)||e.kind<1||e.kind>4)continue;
     const p=projectJudgmentFeedback(projection,e,t);
-    if(p)drawFeedbackGlyph(ctx,p,e.kind,e.color);
+    if(p)drawFeedbackGlyph(ctx,e.label?{...p,label:e.label}:p,e.kind,e.color);
   }
   ctx.globalAlpha=1;
 }
@@ -414,15 +422,18 @@ export function playbackProgress(chartMs, endMs) {
     elapsed:Math.floor(elapsed/1000),total:Math.floor(duration/1000),ready:chartMs<0};
 }
 
-function progressLayout(w,h,mode) {
+function progressLayout(w,h,mode,safe={}) {
   const scale=Math.min(w/480,h/360),cx=w/2;
   const width=mode==='native'?w:480*scale;
-  return {scale,cx,width,left:cx-width/2,top:mode==='native'?0:h/2-180*scale};
+  // Full keeps the whole real viewport width; offset the bar below the
+  // safe-area top so READY/time labels are never clipped by the screen edge.
+  const top=mode==='native'?(Number.isFinite(safe.top)?safe.top:0)+3*scale:h/2-180*scale;
+  return {scale,cx,width,left:cx-width/2,top};
 }
 
-export function progressHover(clientX, clientY, rect, mode) {
+export function progressHover(clientX, clientY, rect, mode, safe={}) {
   const {width:w,height:h}=rect;
-  const {left,top,width,scale}=progressLayout(w,h,mode);
+  const {left,top,width,scale}=progressLayout(w,h,mode,safe);
   if(!(scale>0))return null;
   const x=clientX-rect.left-left,y=clientY-rect.top-top;
   return x>=0&&x<=width&&y>=0&&y<20*scale ? 480*x/width-240 : null;
@@ -443,10 +454,16 @@ export function formatTimingErrorMs(errorMs) {
   const value = rounded === 0 ? 0 : (errorMs < 0 ? -rounded : rounded);
   return (value > 0 ? '+' : '') + value + 'ms';
 }
-export function timingBarLayout(w, h) {
+export function timingBarLayout(w, h, {mode = 'scratch', safe = {}} = {}) {
   const scale = Math.min(w / 480, h / 360);
-  const width = Math.min(220 * scale, Math.max(0, w - 24 * scale));
-  const cx = w / 2, y = h - 24 * scale;
+  // Full sizes the bar to the real viewport width and lifts it above the
+  // bottom safe-area; 4:3 keeps the authored 220-unit bar and baseline.
+  const authoredWidth = mode === 'native'
+    ? Math.max(220 * scale, w * .46)
+    : 220 * scale;
+  const width = Math.min(authoredWidth, Math.max(0, w - 24 * scale));
+  const bottom = mode === 'native' && Number.isFinite(safe.bottom) ? safe.bottom : 0;
+  const cx = w / 2, y = h - bottom - 24 * scale;
   return { scale, left: cx - width / 2, width, cx, y, height: 5 * scale };
 }
 // Timing bar display (off by default; enabled from Settings -> 表示).
@@ -493,8 +510,8 @@ export function addTimingTick(ticks, {kind, errorMs, at, source}) {
   if (ticks.length > 64) ticks.splice(0, ticks.length - 64);
   return true;
 }
-export function drawTimingErrorBar(ctx, w, h, uiColor, mark, {ticks = [], nowMs = null} = {}) {
-  const { scale, left, width, cx, y, height } = timingBarLayout(w, h);
+export function drawTimingErrorBar(ctx, w, h, uiColor, mark, {ticks = [], nowMs = null, mode = 'scratch', safe = {}} = {}) {
+  const { scale, left, width, cx, y, height } = timingBarLayout(w, h, {mode, safe});
   if (!(width > 0) || !(scale > 0)) return;
   ctx.save();
   // Track and authored judgment-window zones: red MISS edges, yellow
@@ -582,9 +599,9 @@ function drawPlaybackJudgments(ctx,left,top,width,scale,endMs,marks) {
   ctx.restore();
 }
 
-export function drawPlaybackProgress(ctx,w,h,chartMs,endMs,uiColor,hover,marks,mode) {
+export function drawPlaybackProgress(ctx,w,h,chartMs,endMs,uiColor,hover,marks,mode,safe={}) {
   const {fraction,elapsed,total,ready}=playbackProgress(chartMs,endMs);
-  const {scale,cx,left,top,width}=progressLayout(w,h,mode);
+  const {scale,cx,left,top,width}=progressLayout(w,h,mode,safe);
   ctx.fillStyle=uiColor;ctx.globalAlpha=.3;
   ctx.fillRect(left,top,width,6*scale);
   ctx.globalAlpha=1;ctx.fillStyle='#aaaaaa';
@@ -594,9 +611,10 @@ export function drawPlaybackProgress(ctx,w,h,chartMs,endMs,uiColor,hover,marks,m
     ctx.fillRect(left,top,fraction*width,4*scale);
   }
   drawPlaybackJudgments(ctx,left,top,width,scale,endMs,marks);
-  ctx.font=`900 ${5.4*scale}px ui-monospace,monospace`;
+  const labelSize=mode==='native'?6*scale:5.4*scale;
+  ctx.font=`900 ${labelSize}px ui-monospace,monospace`;
   ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillStyle='#000000';ctx.globalAlpha=.5;
-  const y=top+2*scale;
+  const y=top+(mode==='native'?3:2)*scale;
   if(hover!==null&&hover!==undefined){
     const x=left+(hover+240)*width/480;
     ctx.save();ctx.beginPath();ctx.rect(left,top,width,8*scale);ctx.clip();

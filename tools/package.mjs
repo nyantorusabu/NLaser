@@ -6,7 +6,7 @@ for(const [file,type] of [['index.html','text/html; charset=utf-8'],['style.css'
  const binary=/\.(?:wasm|woff2)$/.test(file);
  assets['/'+file]=[type,readFileSync('web-dist/'+file,binary?'base64':'utf8'),binary];
 }
-for(const name of ['cloud-settings','ne-settings-schema','ne-settings-wire','package-migration','profile-migration','profile-migration-stage','replay-webm','replay-webcodecs','replay-audio-render','replay-webm-container'])assets['/'+name+'.mjs']=['text/javascript; charset=utf-8',readFileSync('web-dist/'+name+'.mjs','utf8'),false];
+for(const name of ['cloud-settings','ne-settings-schema','ne-settings-wire','package-migration','profile-migration','profile-migration-stage','replay-webm','replay-webcodecs','replay-audio-render','replay-webm-container','replay-export','judge-display'])assets['/'+name+'.mjs']=['text/javascript; charset=utf-8',readFileSync('web-dist/'+name+'.mjs','utf8'),false];
 for(const name of ['score-submission', 'map-score-submission', 'scoreboard-client', 'scoreboard-result', 'ranked-score-policy', 'ranked-score-settings', 'ne-api-origin', 'scratch-relay', 'map-relay', 'map-release-proof', 'hub-map-release', 'rank-source', 'song-audio-grouping','ndnt-launch','ndnt-game','ndnt-playable','nodenote-data-preview'])
  assets['/'+name+'.mjs']=['text/javascript; charset=utf-8',readFileSync('web-dist/'+name+'.mjs','utf8'),false];
 assets['/']=assets['/index.html'];

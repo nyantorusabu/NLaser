@@ -1,6 +1,7 @@
 import {drawStageText,setStageTextMode} from './glyph-stage.mjs';
 import {drawOriginalArt} from './original-art.mjs';
 import {uiStageViewport} from './picker-stage.mjs';
+import {JUDGE_COLORS} from './judge-display.mjs';
 
 const BLUE='#6666ff', WHITE='#ffffff', GRAY='#aaaaaa';
 // The source-derived coordinates and scene clock are sampled in Rust.
@@ -15,6 +16,25 @@ function roundStroke(ctx,x,y,endX,endY,width,color){
 function dot(ctx,x,y,diameter,color){
  ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,diameter/2,0,2*Math.PI);ctx.fill();
 }
+// Result actions are icon-only pills: play, download (replay export) and
+// history. Canvas paths keep the game's flat pixel/blue tone at every size.
+function drawPlayIcon(ctx,x,y,color){
+ ctx.fillStyle=color;ctx.beginPath();
+ ctx.moveTo(x-4.5,y-7);ctx.lineTo(x+7,y);ctx.lineTo(x-4.5,y+7);ctx.closePath();ctx.fill();
+}
+function drawDownloadIcon(ctx,x,y,color){
+ ctx.fillStyle=color;
+ ctx.fillRect(x-1.7,y-8.5,3.4,9.5);
+ ctx.beginPath();ctx.moveTo(x-6.2,y-1.5);ctx.lineTo(x+6.2,y-1.5);ctx.lineTo(x,y+5.2);ctx.closePath();ctx.fill();
+ ctx.strokeStyle=color;ctx.lineWidth=2.6;ctx.lineCap='butt';ctx.lineJoin='miter';
+ ctx.beginPath();ctx.moveTo(x-8,y+4.2);ctx.lineTo(x-8,y+8.8);ctx.lineTo(x+8,y+8.8);ctx.lineTo(x+8,y+4.2);ctx.stroke();
+}
+function drawHistoryIcon(ctx,x,y,color){
+ ctx.strokeStyle=color;ctx.lineWidth=2.4;ctx.lineCap='round';
+ ctx.beginPath();ctx.arc(x,y-.5,7,0,2*Math.PI);ctx.stroke();
+ ctx.lineWidth=2.2;
+ ctx.beginPath();ctx.moveTo(x,y-.5);ctx.lineTo(x,y-4.5);ctx.moveTo(x,y-.5);ctx.lineTo(x+3.4,y+1.2);ctx.stroke();
+}
 function drawRecommendedOffset(ctx,offset,gameMs,reduced){
  // a;-..LN: strict >20 ms, alternates every .2 seconds of TIME.game.main.
  const color=offset&&Math.abs(offset.delta)>20&&!reduced&&gameMs%400<200?'#ff6666':'#eeaa00';
@@ -22,6 +42,24 @@ function drawRecommendedOffset(ctx,offset,gameMs,reduced){
   Array.from(text).forEach((char,i)=>drawStageText(ctx,char,x,241+i*8,9,10,'center',color));
  drawStageText(ctx,offset?String(offset.value):'-',65,264,18,76,'center',color);
  if(offset)drawStageText(ctx,`(${offset.delta>=0?'+':''}${offset.delta})`,65,279,7.5,76,'center',color);
+}
+// Result count rows in stage units. The default (Just) layout keeps the
+// original three rows; E/LJust inserts an NJUST row and shows pure Just.
+export function resultCountRows(counts=[0,0,0],{judgeMode='just',njust=0}={}){
+ if(judgeMode==='eljust'){
+  const pure=Math.max(0,(counts[0]??0)-njust);
+  return [
+   {id:'just',label:'JUST',value:pure,labelX:20,x:125,y:300,group:'just'},
+   {id:'njust',label:'NJUST',value:njust,labelX:8,x:125,y:316,group:'njust'},
+   {id:'far',label:'FAR',value:counts[1]??0,labelX:15,x:120,y:332,group:'far'},
+   {id:'miss',label:'MISS',value:counts[2]??0,labelX:10,x:115,y:348,group:'miss'},
+  ];
+ }
+ return [
+  {id:'just',label:'JUST',value:counts[0]??0,labelX:20,x:125,y:306,group:'just'},
+  {id:'far',label:'FAR',value:counts[1]??0,labelX:15,x:120,y:326,group:'far'},
+  {id:'miss',label:'MISS',value:counts[2]??0,labelX:10,x:115,y:346,group:'miss'},
+ ];
 }
 export function drawResultStage(ctx,w,h,state,frame,{gameMs=0,reduced=false,mode='scratch',showJustPercent=false,justPercent='',replayActions=[],replayNotice=''}={}){
 
@@ -51,13 +89,18 @@ export function drawResultStage(ctx,w,h,state,frame,{gameMs=0,reduced=false,mode
  ctx.restore();
  ctx.fillStyle=BLUE;ctx.fillRect(0,0,width,57);
  drawOriginalArt(ctx,'back',30,30,400,{color:WHITE});
- const reserved=replayActions.length*91;
+ const actions=replayActions.map(a=>typeof a==='string'?{id:a==='WEBM'?'download':a==='リプレイ'?'replay':'label',label:a}:a);
+ const step=70,pillWidth=64,pillHeight=36;
+ const reserved=actions.length?actions.length*step-6:0;
  drawStageText(ctx,state.title,64,20,24,width-84-reserved,'left',WHITE);
  drawStageText(ctx,state.difficulty,63,45,16,width-83-reserved,'left',WHITE);
- replayActions.forEach((label,i)=>{
-  const x=width-9-reserved+i*91+48;
-  roundStroke(ctx,x-24,28,x+24,28,36,WHITE);
-  drawStageText(ctx,label,x,28,11,80,'center',BLUE);
+ actions.forEach((action,i)=>{
+  const x=width-9-reserved+i*step+pillWidth/2;
+  roundStroke(ctx,x-(pillWidth-pillHeight)/2,28,x+(pillWidth-pillHeight)/2,28,pillHeight,WHITE);
+  if(action.id==='download')drawDownloadIcon(ctx,x,28,BLUE);
+  else if(action.id==='replay')drawPlayIcon(ctx,x,28,BLUE);
+  else if(action.id==='history')drawHistoryIcon(ctx,x,28,BLUE);
+  else drawStageText(ctx,action.label??'?',x,28,11,80,'center',BLUE);
  });
  const sourceHeight=state.sourceLabel?18:0;
  if(sourceHeight){
@@ -69,14 +112,18 @@ export function drawResultStage(ctx,w,h,state,frame,{gameMs=0,reduced=false,mode
   drawStageText(ctx,replayNotice,width/2,68+sourceHeight,10,width-15,'center',BLUE);
  }
  ctx.save();ctx.translate(0,extraBottom);
- ['JUST','FAR','MISS'].forEach((name,i)=>{
-  drawStageText(ctx,name,[20,15,10][i],306+i*20,12,60,'left',BLUE);
-  drawStageText(ctx,String(state.counts[i]),[125,120,115][i],306+i*20,12,61,'right',GRAY);
- });
+ const judgeMode=state.judgeMode??'just',judgeColor=Boolean(state.judgeColor);
+ const rows=resultCountRows(state.counts??[0,0,0],{judgeMode,njust:state.njust??0});
+ for(const row of rows){
+  const tone=judgeColor?JUDGE_COLORS[row.group]:null;
+  drawStageText(ctx,row.label,row.labelX,row.y,12,60,'left',tone??BLUE);
+  drawStageText(ctx,String(row.value),row.x,row.y,12,61,'right',tone??GRAY);
+ }
  drawRecommendedOffset(ctx,state.recommendedOffset,gameMs,reduced);
  if(showJustPercent){
-  drawStageText(ctx,'Just%',10,293,10,52,'left',BLUE);
-  drawStageText(ctx,String(justPercent||'--'),125,293,10,61,'right',GRAY);
+  const justY=judgeMode==='eljust'?283:293;
+  drawStageText(ctx,'Just%',10,justY,10,52,'left',BLUE);
+  drawStageText(ctx,String(justPercent||'--'),125,justY,10,61,'right',GRAY);
  }
  ctx.translate(extraCenter,0);
  dot(ctx,240,360,scoreDiameter,BLUE);

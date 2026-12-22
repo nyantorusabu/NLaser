@@ -38,10 +38,18 @@ const STAGE = {
 // Canvas-space layout of the in-field Pause button (top-right HUD gutter).
 // `pixelRatio` is backing pixels per CSS pixel so the touch target is at
 // least 44 CSS px even on the small 480x360 canvas.
-export function pauseButtonLayout(w, h, mode = 'native', {pixelRatio = 1} = {}) {
+export function pauseButtonLayout(w, h, mode = 'native', {pixelRatio = 1, safe = {}} = {}) {
   const ratio = Number.isFinite(pixelRatio) && pixelRatio > 0 ? pixelRatio : 1;
   const scale = Math.min(w / 480, h / 360);
   const half = Math.max(20 * scale, 22 * ratio);
+  // Full anchors Pause to the real top-right corner (with safe-area insets)
+  // instead of the centered 4:3 stage gutter. 4:3 keeps the authored corner.
+  if (mode === 'native') {
+    const sx = Number.isFinite(safe.right) ? safe.right : 0;
+    const sy = Number.isFinite(safe.top) ? safe.top : 0;
+    const inset = Math.max(30 * scale, half + 4 * ratio);
+    return {cx:Math.max(half,w-sx-inset),cy:Math.max(half,sy+inset),halfX:half,halfY:half,unitX:scale,unitY:scale};
+  }
   return {cx:Math.min(w-half,w/2+210*scale),cy:Math.max(half,h/2-150*scale),halfX:half,halfY:half,unitX:scale,unitY:scale};
 }
 
@@ -49,8 +57,8 @@ export function hitPauseButton(x, y, layout) {
   return Math.abs(x - layout.cx) <= layout.halfX && Math.abs(y - layout.cy) <= layout.halfY;
 }
 
-export function drawPauseButton(ctx, w, h, {mode = 'native', color = '#ffffff', hovered = false, pixelRatio = 1} = {}) {
-  const L = pauseButtonLayout(w, h, mode, {pixelRatio});
+export function drawPauseButton(ctx, w, h, {mode = 'native', color = '#ffffff', hovered = false, pixelRatio = 1, safe = {}} = {}) {
+  const L = pauseButtonLayout(w, h, mode, {pixelRatio, safe});
   if (!(L.unitX > 0) || !(L.unitY > 0)) return;
   ctx.save();
   ctx.fillStyle = color;
