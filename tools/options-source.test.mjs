@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {settingsLayout,drawSettings,settingsFocusFrame} from '../web/settings-stage.mjs';
+import {settingsLayout,drawSettings,settingsFocusFrame,drawOptionButton,roundedStroke} from '../web/settings-stage.mjs';
 
 test('OPTION.draw anchors the back rail and four keys on the authored stage',()=>{
  const stage=settingsLayout(480,360,'scratch');
@@ -33,6 +33,47 @@ test('OPTION.draw anchors the back rail and four keys on the authored stage',()=
  assert.equal(wide.bars['option-sfx-offset'].length,100);
  assert.equal(wide.bars['option-sfx-offset'].x,wide.width-60);
 });
+test('square option pills fill a closed rounded path instead of a zero-length stroke',()=>{
+ const ops=[];
+ const ctx=new Proxy({}, {get(t,k){return k in t?t[k]:(...a)=>ops.push([k,...a]);},set(t,k,v){t[k]=v;return true;}});
+ drawOptionButton(ctx,10,303,35,35,'#6666ff');
+ assert.equal(ctx.fillStyle,'#6666ff');
+ assert.ok(ops.some(o=>o[0]==='arcTo'));
+ assert.ok(ops.some(o=>o[0]==='closePath'));
+ assert.ok(ops.some(o=>o[0]==='fill'));
+ assert.ok(!ops.some(o=>o[0]==='stroke'),'the square tab must not rely on a zero-length line');
+ ops.length=0;
+ roundedStroke(ctx,17.5,17.5,320,35,'#aaa');
+ assert.deepEqual(ops,[]);
+});
+
+test('portrait Full moves only the tab row to the bottom and trims right-edge caps around SFX',()=>{
+ const stage=settingsLayout(480,360,'scratch');
+ const tall=settingsLayout(393,851,'native');
+ assert.ok(tall.height>1000,'portrait Full exposes a tall authored-width plane');
+ assert.equal(tall.width,480);
+ assert.equal(stage.controls['settings-screen'][1],303);
+ assert.equal(tall.controls['settings-screen'][1],tall.height-35-22,'tabs sit at the bottom with the authored bottom gap');
+ const safe=settingsLayout(393,851,'native',{safeBottomPx:34});
+ assert.ok(Math.abs(safe.controls['settings-screen'][1]-(tall.height-35-22-34/tall.sy))<1e-9,'safe-area bottom moves the row up');
+ for(const id of ['settings-touch','settings-display','settings-system','settings-files','settings-ui-style','settings-account','settings-resources']){
+  assert.equal(tall.controls[id][1],tall.controls['settings-screen'][1]);
+ }
+ // OFFSET/SPEED keep the authored left edge (230) and regain a right margin for the round cap.
+ for(const id of ['option-offset','option-speed']){
+  const bar=tall.bars[id],sc=stage.bars[id];
+  assert.ok(Math.abs(bar.x-bar.length/2-sc.x+sc.length/2)<1e-9,'left edge stays authored');
+  assert.ok(bar.x+bar.length/2+12.5<=tall.width-14,id+' round cap keeps a right margin');
+ }
+ // SFX OFFSET keeps its authored left anchor and row relative to SFX (x=305/150 at y=235).
+ const spur=tall.bars['option-sfx-offset'],source=stage.bars['option-sfx-offset'];
+ assert.equal(spur.y,source.y);
+ assert.equal(spur.y-tall.bars['option-sfx'].y,source.y-stage.bars['option-sfx'].y);
+ assert.ok(Math.abs((spur.x-spur.length/2)-(source.x-source.length/2))<1e-9,'the spur keeps its authored left anchor');
+ assert.ok(spur.x-spur.length/2+spur.length+15<=tall.width-14,'the spur white cap keeps a right margin');
+ assert.equal(settingsLayout(1560,480,'native').controls['settings-screen'][1],303,'wide Full keeps the authored row');
+});
+
 test('OPTION.bar emits the original spacing and rail sizes without a DOM',async()=>{
  const wasm=(await WebAssembly.instantiate(await readFile(new URL('../web-dist/rustlaser.wasm',import.meta.url)))).instance.exports;
  assert.equal(settingsFocusFrame(wasm,'settings-close').backSize,360);

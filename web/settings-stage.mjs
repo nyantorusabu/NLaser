@@ -42,14 +42,33 @@ const bars={
  'option-sfx':{label:'SFX',x:305,y:235,length:150},
  'option-sfx-offset':{label:'',x:420,y:255,length:100},
 };
-export function settingsLayout(w,h,mode='scratch'){
- const L=uiStageViewport(w,h,mode),{width,height}=L;
+export function settingsLayout(w,h,mode='scratch',{safeBottomPx=0}={}){
+ const L=uiStageViewport(w,h,mode),{width,height,sy}=L;
  const dx=width-480;
+ // Full on a taller-than-4:3 viewport keeps the authored 480-unit width and
+ // receives extra height rather than width. Leave safe-area room under the
+ // tab row and trim the right ends that otherwise touch the edge; other
+ // authored anchors (including SFX OFFSET relative to SFX) stay put.
+ const tall=mode==='native'&&height>360.5;
+ const safeUnits=tall?Math.max(0,Number(safeBottomPx)||0)/sy:0;
  // Keep the authored stacked GAME/VOICE groups and key targets. Only the
  // horizontal tracks grow; the SFX-offset spur stays a right-edge control.
  const placedBars=Object.fromEntries(Object.entries(bars).map(([id,bar])=>{
   const spur=id==='option-sfx-offset';
-  return [id,{...bar,x:bar.x+dx*(spur?1:.5),length:bar.length+(spur?0:dx)}];
+  const placed={...bar,x:bar.x+dx*(spur?1:.5),length:bar.length+(spur?0:dx)};
+  if(tall&&dx===0){
+   if(spur){
+    // Preserve the authored left anchor (spur left = 370, aligned 10 units
+    // inside SFX's right end) and y, trimming only the overflowing right cap.
+    const left=placed.x-placed.length/2;
+    placed.length=81;placed.x=left+placed.length/2;
+   }else if(placed.x+placed.length/2>430){
+    // OFFSET and SPEED keep their authored left edge while their round cap
+    // regains the same right margin as the rest of the Full content.
+    placed.x-=6;placed.length-=12;
+   }
+  }
+  return [id,placed];
  }));
  const controls={'settings-close':[0,0,50,height]};
  for(const [id,{x,y,length}] of Object.entries(placedBars))controls[id]=[x-length/2-10,y-15,length+20,20];
@@ -61,22 +80,37 @@ export function settingsLayout(w,h,mode='scratch'){
  addRow(MODES,key=>'option-mode-'+key,271,30);
  // Keep the authored labels intact at 4:3; Full distributes only extra width.
  let tabX=80;
+ const tabsY=tall?Math.max(303,height-35-22-safeUnits):303;
  for(const [id,,base] of TABS){
   const tabWidth=base+dx/TABS.length;
-  controls[id]=[tabX,303,tabWidth,35];tabX+=tabWidth+4;
+  controls[id]=[tabX,tabsY,tabWidth,35];tabX+=tabWidth+4;
  }
- return {...L,mode,controls,bars:placedBars,options:[78,35,width-90,250]};
+ return {...L,mode,tall,controls,bars:placedBars,options:[78,35,width-90,250]};
 }
 export function roundedStroke(ctx,x1,x2,y,size,color){
+ // A zero-length round-capped stroke is not painted by Canvas, so a pill
+ // whose two cap centres coincide (a square button such as the 35-unit
+ // tabs) must be drawn as a closed path instead of a stroke.
+ if(!(x2>x1))return;
  ctx.strokeStyle=color;ctx.lineWidth=size;ctx.lineCap='round';
  ctx.beginPath();ctx.moveTo(x1,y);ctx.lineTo(x2,y);ctx.stroke();
 }
 function dot(ctx,x,y,r,color){ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,r,0,2*Math.PI);ctx.fill();}
 export function drawOptionButton(ctx,x,y,w,h,color){
- const radius=Math.min(w/2,h/2);
- roundedStroke(ctx,x+radius,x+w-radius,y+h/2,2*radius,color);
+ // Closed pill/circle path: same silhouette as the authored round-capped
+ // stroke, including the square 35×35 tabs where x1 and x2 coincide.
+ const radius=Math.min(w,h)/2;
+ ctx.fillStyle=color;
+ ctx.beginPath();
+ ctx.moveTo(x+radius,y);
+ ctx.arcTo(x+w,y,x+w,y+h,radius);
+ ctx.arcTo(x+w,y+h,x,y+h,radius);
+ ctx.arcTo(x,y+h,x,y,radius);
+ ctx.arcTo(x,y,x+w,y,radius);
+ ctx.closePath();
+ ctx.fill();
 }
-function drawSlider(ctx,{x,y,length,label},part,width,full,flat){
+function drawSlider(ctx,{x,y,length,label},part,width,full,flat,trimmed=false){
  const paintSpan=(x1,x2,y,size,color)=>{
   if(flat){ctx.fillStyle=color;ctx.fillRect(x1,y-size/2,x2-x1,size);}
   else roundedStroke(ctx,x1,x2,y,size,color);
@@ -90,7 +124,7 @@ function drawSlider(ctx,{x,y,length,label},part,width,full,flat){
   text(ctx,label,left-116+(flat?5:0),y,12,88);
  }else{
   // OPTION.draw jv/jx/jy and its titleless jA bar: a small side spur.
-  const spurLeft=left,spurRight=Math.min(width-(full?16:0),left+110);
+  const spurLeft=left,spurRight=trimmed?Math.min(width-29,left+length):Math.min(width-(full?16:0),left+110);
   paintSpan(spurLeft,spurRight,y,30,white);
   paintSpan(spurLeft,spurRight,y,25,blue);
   // This game-only caption must not cross the SFX rail on the preceding row.
@@ -103,6 +137,7 @@ function drawSlider(ctx,{x,y,length,label},part,width,full,flat){
 export function drawSettings(ctx,L,state,chrome){
  const {width,height,controls}=L;
  const flat=state.uiStyle==='nodenote';
+ const lineEnd=L.tall?width-16:width;
  const {blue,white,side,active}=flat?NODE_CHROME:PICK_COLORS;
  const inkColor=flat?NODE_CHROME.ink:ink;
  const text=flat?nodeLabel:glyph;
@@ -120,9 +155,9 @@ export function drawSettings(ctx,L,state,chrome){
   drawOriginalArt(ctx,'option-game',80,20,300,{color:side});
   const audioX=78,audioHeadingY=180;
   drawOriginalArt(ctx,'option-voice',audioX+5,audioHeadingY,400,{color:side});
-  roundedStroke(ctx,100,width,20,4,side);
-  roundedStroke(ctx,audioX+22,width,audioHeadingY,4,side);
-  for(const [id,bar] of Object.entries(L.bars))drawSlider(ctx,bar,state.timing.find(part=>part.id===id),width,L.mode==='native',flat);
+  roundedStroke(ctx,100,lineEnd,20,4,side);
+  roundedStroke(ctx,audioX+22,lineEnd,audioHeadingY,4,side);
+  for(const [id,bar] of Object.entries(L.bars))drawSlider(ctx,bar,state.timing.find(part=>part.id===id),width,L.mode==='native',flat,Boolean(L.tall));
   const keysY=controls['rebind-1'][1];
   ctx.fillStyle=blue;ctx.fillRect(105,keysY-17.5,220,55);
   text(ctx,'KEYBINDS',120,keysY-9,9,198);
@@ -140,7 +175,7 @@ export function drawSettings(ctx,L,state,chrome){
    text(ctx,label,x+w/2,y+h/2,10,w-15,'center',flat?inkColor:selected?white:ink);
   }
  } else {
-  roundedStroke(ctx,101,width,27,4,side);
+  roundedStroke(ctx,101,lineEnd,27,4,side);
   const heading=({'settings-touch':'TOUCH','settings-display':'DISPLAY','settings-system':'SYSTEM','settings-account':'ACCOUNT','settings-resources':'RESOURCES','settings-ui-style':'UI STYLE'})[state.tab]??'AUDIO';
   text(ctx,heading,78,12,8.5,78,'center',inkColor);
   const [x,y,w,h]=L.options;
@@ -283,7 +318,8 @@ export function mountSettingsStage(root,canvas,getWasm,{getProfileSources}={}){
   if(root.hidden)return;
   const wasm=getWasm?.();if(!wasm?.settings_focus_frame)return;
   const w=root.clientWidth,h=root.clientHeight;if(!w||!h)return;
-  const L=liveLayout=settingsLayout(w,h,document.body.dataset.screenMode);
+  const safeBottom=parseFloat(getComputedStyle(root).getPropertyValue('--settings-safe-bottom'))||0;
+  const L=liveLayout=settingsLayout(w,h,document.body.dataset.screenMode,{safeBottomPx:safeBottom});
   const scale=Math.min(window.devicePixelRatio||1,2);
   const dw=Math.round(w*scale),dh=Math.round(h*scale);
   if(canvas.width!==dw||canvas.height!==dh){canvas.width=dw;canvas.height=dh;}
