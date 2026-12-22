@@ -144,7 +144,7 @@ function fullWorkspace(stage,zoom,graph){
    distance:graph?Math.min(pitch*4*180/350,Math.max(48,(bottom-top)/3.5))*zoom/grid.distance:zoom},
   title:[pad,titleY,width-pad*2],
   difficulty:[pad,difficultyY,width-pad*2],
-  recordingLabel:[pad,titleY,width-pad*2],
+  recordingLabel:[pad,difficultyY,width-pad*2],
   status:[pad,difficultyY,width-pad*2],
   tools:[0,0,width,toolbarBottom],
   slidersPanel:[pad,slidersY,width-pad*2,touch],slidersOnPanel:true,
@@ -1159,7 +1159,7 @@ export function mountChartEditor(root){
   if(!buttons.recording.hidden){
    const [x,y,w,h]=dock.recording;
    drawOriginalArt(ctx,'option-voice',x+w/2,y+h/2,300,{color:selectedRecording||buttons.recording.matches(':focus-visible')?panelInk:panelSoft});
-   if(geometry.showInfo!==false&&!guideInfo&&guideHeightInput.hidden)color(ctx,selectedRecording?.name||activeRecordingName,geometry.recordingLabel[0],geometry.recordingLabel[1],9,geometry.recordingLabel[2],canvasSoft);
+   if(geometry.showInfo!==false&&!guideInfo&&guideHeightInput.hidden&&!live.textContent)color(ctx,selectedRecording?.name||activeRecordingName,geometry.recordingLabel[0]+geometry.recordingLabel[2],geometry.recordingLabel[1],9,geometry.recordingLabel[2],canvasSoft,'right');
   }
   {
    const [x,y,w,h]=dock.mods;
@@ -1258,18 +1258,17 @@ export function mountChartEditor(root){
    color(ctx,'BEAT '+shown+'   LANE '+lane,title[0],96,9,title[2],canvasInk);
    if(!guideMove)color(ctx,'HEIGHT '+guideInfo.guide.height,title[0],117,9,title[2],canvasInk);
   }else if(geometry.showInfo!==false){
-   color(ctx,view.title,title[0],title[1],12,title[2],canvasInk);
+   color(ctx,view.title,title[0],title[1],12,title[2]-(changed||saving?78:0),canvasInk);
    color(ctx,view.difficulty,difficulty[0],difficulty[1],10,difficulty[2],canvasSoft);
   }
   for(const [id,char] of [['earlier','▲'],['later','▼']]){
    const [x,y,w,h]=dock[id];color(ctx,char,x+w/2,y+h/2,11,20,panelInk,'center');
   }
-  const [saveX,saveY,saveW,saveH]=dock.save;
   const saveLabel=saving?'…':dirty()?'not saved':'saved!';
   if(changed||saving){
-   color(ctx,saveLabel,saveX+saveW/2,saveY+saveH+5,8,60,canvasInk,'center');
+   color(ctx,saveLabel,title[0]+title[2],title[1],9,80,canvasInk,'right');
   }
-  if(live.textContent&&geometry.showInfo!==false)color(ctx,live.textContent,status[0],status[1],10,status[2],canvasInk);  }
+  if(live.textContent&&geometry.showInfo!==false)color(ctx,live.textContent,status[0]+status[2],status[1],9,status[2],canvasInk,'right');  }
 
   ctx.restore();
  }
