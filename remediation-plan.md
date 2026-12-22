@@ -43,6 +43,26 @@
   original already exists, so including them is fine. Do not touch this
   again. WS7/D03 updated accordingly.
 
+## To confirm — awaiting the user's reply (do NOT decide unilaterally)
+
+- R1. Mod Runner concept — RESOLVED by the user's explanation,
+  2026-12-22 22:55 JST, CORRECTED 22:57 JST (was "to confirm", now
+  decided). The point is: both run inside a box — that part is similar —
+  but they are totally different in how they execute:
+  - Mod: its target is only inside the Map box. How it executes: the
+    Runner converts Scratch code / TS code into JS and then executes it
+    inside the box.
+  - Plugin: its target is Ne:Laser itself (can interfere with almost
+    everything). How it executes: direct execution inside the box, with
+    no conversion.
+  - So both are "inside a box", but conversion-then-execute (Mod) vs
+    direct execution without conversion (Plugin) is the totally
+    different part. The earlier wording "Plugin runs deep inside the
+    whole app" is corrected to this: the target is the whole app, but
+    the execution is direct execution inside the box.
+  - WS5 Runner design follows the Mod side; WS8 Plugin design follows
+    the Plugin side (see those sections). Do not confuse the two.
+
 ## Workstreams (priority order)
 
 ### WS0 — Tap judgment in note mode: "unpressable" [TOP PRIORITY, user 2026-12-22 22:30 JST]
@@ -87,7 +107,7 @@
   before committing, rebase onto the latest `muse/remediation-1222`
   state and resolve any `app.mjs` overlap with WS1 by keeping both.
 
-### WS1 — Maps header removal + picker layout [in progress]
+### WS1 — Maps header removal + picker layout [done 2026-12-22, branch `muse/remediation-1222`, unpushed]
 - Remove the header band entirely (`picker-stage.mjs` `pickerLayout`
   header `[0,0,width,95]`, gear trapezoid, white back plate `[64,8,86,70]`,
   FILTER chip, sort chips in the header). List starts at the top edge.
@@ -124,25 +144,49 @@
   `'Pack一覧'` / `'#picker-packs'` references in other tests were left
   untouched.
 
-### WS2 — Screen transitions (white circular wipe + entry motions)
-- Title→songs: restore the original white circular wipe (white circle
-  expanding, left→right, <1s, list scrolling up into place during the
-  wipe). Remove/replace the blue-icon 800ms expansion + blue landing ring
-  as the transition; `titleWipeScale` must actually wipe.
-- Keep the slide numbers that already match the original (600ms / 1000ms
-  quadratic, chosen-row 150ms delay, songs→difficulty, difficulty→play
-  exit, result→songs). Do not rebuild those.
-- Remove instant cuts where the original animates: settings in/out,
-  play→result entry, editor in/out — only after confirming the original's
-  motion for each from project.json / frame playtest; do not invent a
-  motion. If the original's motion for a screen is unconfirmed, record it
-  and use the 600ms slide only as an explicitly interim, flagged choice.
-- Play start: replace the 0.375s white-veil flash with the original's
-  4-second preroll entry (notes approaching during preroll); keep the
-  4-beat resume count-in per playback-clock (resolve the 2-beat vs 4-beat
-  discrepancy seen in play vs code).
-- Tests: frame-level browser tests for each transition (mid-transition
-  screenshots), `prefers-reduced-motion` respected.
+### WS2 — Screen transitions [done 2026-12-23, branch `muse/remediation-1222`, unpushed]
+- Title→songs: the task premise was WRONG — there is NO white circular
+  wipe in the original. Pinned project.json 2.17 (SHA 7eff6921...) says
+  the transition is rogo3 (TITLE.draw.sub: the #aaccff icon disc expands
+  50+2000t^2, x -150+200t^2, y 50-100t^2, angle 500t^2, 0.8s) followed by
+  senkyoku_init_fromtitle (MENU.draw.sub: blue ring, pen 300→0 over
+  0.4s, rows sliding (0.6-t)^2 over 0.6s). Both were already implemented
+  exactly; no white wipe was added and the blue expansion/ring were NOT
+  removed. The playtest's "white wipe" was the red icon disc recoloured
+  #aaccff over the white stage. `titleWipeScale` now carries a comment
+  saying exactly this.
+- The one real bug: the landing ring played only once per page load —
+  `enter.resetTitleLanding` was defined but never called. `setPhase`
+  now calls it on every return to the title, so the ring replays on
+  every title entry, as the original does (c08eef0).
+- Slides kept as-is (600ms / 1000ms quadratic, chosen-row 150ms delay,
+  songs→difficulty, difficulty→play exit, result→songs) — already
+  matching the original.
+- Settings / result / editor: NO entry motion was invented. Verified
+  from project.json that none of OPTION.draw, PLAYER.drawUI.result,
+  EDITOR.draw reads TIME.game.sub, so instant is original-correct.
+- Play start: NOT replaced. Both original mechanisms already exist and
+  match: %PLAYER.fadein.ms=375 (white veil over the first 375ms) and
+  %PLAYER.waitMs=4000 (fixed 4s preroll, notes approaching).
+- Resume count-in discrepancy RESOLVED: the code is 4-beat
+  (LEAD_IN_BEATS=4, cueMs 0/500/1000/1500, countInState 4→3→2→1); the
+  play report's "2-beat" was a mid-count frame (RESUME IN 2 at 1000ms
+  remaining). Nothing was changed; the sequence is pinned in tests.
+- `prefers-reduced-motion` already respected everywhere it matters
+  (title exit, picker landing/entrance, result return, play veil);
+  resume count-in is functional timing, not decoration, so it stays.
+- Tests: `tools/transitions.test.mjs` (project.json literals, substate
+  clock readers, veil+preroll pair, 4-beat sequence, WASM title/landing
+  frames), `tools/title-landing.test.mjs` (real picker stage + real
+  WASM + recording Canvas: ring 300→220 at 200ms, gone from 400ms,
+  unlock at 600ms, replay only after reset), `tools/title-landing-browser.test.mjs`
+  (Chromium ring frames + reduced-motion skip; skips without
+  RELASER_BROWSER_DEPS). Full suite 536 tests, 351 pass, 3 fail
+  (pre-existing: pause-stage palette + song-audio-grouping x2), 182
+  skipped — baseline 527/344/3/180, so +9 tests, +7 pass, +2 skipped,
+  no regressions. cargo 35 passed; build + package succeed.
+- Unconfirmed: live-browser feel of the ring replay and the preroll
+  approach on a real device (browser tests skip in this shell).
 
 ### WS3 — Editor rebuild (largest; the user's most-hated screen)
 - Goal (user's instruction): overwhelmingly more usable than the original,
@@ -194,6 +238,11 @@
   plus screenshot comparison against the 1.0.2 reference screens.
 
 ### WS5 — Mod / Sprite3 wiring (tutorial first)
+- Runner model (user 2026-12-22 22:55/22:57 JST): a Mod runs only inside
+  the Map box — Scratch code / TS code that can interfere with the Map.
+  The Runner converts Scratch code and TS code to JS and executes it,
+  inside the box. Plugin (WS8) is direct execution inside the box, with
+  no conversion. Similar, but totally different things.
 - Exactly one Mod first: MOD-playtutorial on the `start!` chart, per
   `understanding-mod-sprite3.md` §7 and `docs/original-mod-contract.md`:
   loader + explicit permissions + `start()` on green flag + `how2play`
@@ -211,6 +260,46 @@
   original across versions.
   Keep Mod enablement off until the tutorial gate passes; the editor
   "再生未対応" label stays honest until then.
+- RUNNER DESIGN (decided R1, user 2026-12-22 22:55 JST, corrected
+  22:57 JST): the Runner converts Scratch code and TS code into JS and
+  executes it inside the box; its target is inside the Map box only — a
+  Mod can interfere with the Map, nothing outside it. The variable API
+  is provided per decided B5 (variables as an API, never score mutation
+  as a general host binding). This is the design WS5 implements; do not
+  confuse it with the Plugin way (WS8: direct execution inside the box,
+  no conversion — similar in that both run in a box, totally different
+  in how they execute).
+- TS → Sprite3 conversion — CORRECTED per the user, 2026-12-22 22:59 JST.
+  The previous Hikkaku talk was WRONG: treat Hikkaku as if it never
+  existed ("Hikkaku はなかったことにする"). Discard the conversion
+  explanation written under the Hikkaku name (`compileTypeScript` /
+  `compiled` / `compiled-blocks` / whitelist wording) — it does not
+  stand. The correct spec: if a TSMod is written using only
+  Scratch-reproducible APIs, it is converted so it runs on the Sprite3
+  Runner. That is the spec WS5 implements: TSMod + Scratch-reproducible
+  APIs only → converted to run on the Sprite3 Runner. (Whether the
+  dedicated API TS `rustlaser-ts` converts is NOT re-decided here — the
+  user corrected only the Hikkaku part; keep the `unsupported-language`
+  behaviour as-is unless the user says otherwise.)
+  - Code-side Hikkaku implementation (`web/mod-hikkaku.mjs` etc.):
+    per the user's "なかったことにしていい", the plan records
+    "Hikkaku はなかったことにする". How the existing Hikkaku code is
+    handled (removal / deprecation / replacement by the TSMod→Sprite3
+    Runner conversion) is dealt with inside WS5 implementation — do not
+    leave Hikkaku-named behaviour in the shipped design.
+- TSMod execution vs export — two faces (user 2026-12-22 23:00 JST).
+  This is the understanding WS5's Runner / export design is solidified
+  on, together with the Hikkaku correction above:
+  - At EXECUTION time: JS. The converted JS runs smoothly (the Runner
+    converts the TSMod — written with only Scratch-reproducible APIs —
+    into JS and executes that JS in the box).
+  - At EXPORT time to Sb3: Sprite3-ification for compatibility. When
+    exported to Sb3 it is made into Sprite3, so compatibility is kept.
+  - So one TSMod has two faces: execution is JS (smooth), export is
+    Sprite3 (compatible). WS5 must keep both: the Runner runs the
+    converted JS; the Sb3 exporter produces the Sprite3 form. Do not
+    collapse the two into one mechanism, and do not confuse either with
+    the Hikkaku wording (discarded).
 - Tests: `mod-block-runtime`, `mod-ts-runtime`, `mod-ts`, `mod-sources`,
   `mod-runtime-browser` plus a new tutorial-gate browser test.
 
@@ -228,6 +317,23 @@
   Draw set and touch-pick set must agree (they currently do not).
 - Tests: `note-touch.test.mjs` (needs `sh build.sh` first — WASM was
   missing in this checkout), plus replay agreement tests.
+
+### WS8 — Plugin system (user spec 2026-12-22 22:50 JST)
+- Event-based JavaScript executed inside a Sandbox.
+- Via the API, a Plugin can interfere with almost anything in Ne:Laser:
+  add a button to any screen, add a custom screen, or conversely
+  overwrite a screen's drawing to modify anything.
+- Nyaitter account and cloud-related access is strictly restricted
+  (default deny; explicit permission only).
+- Plugin model (user 2026-12-22 22:55/22:57 JST): additional JS code that
+  runs on Ne:Laser itself and can interfere with almost everything.
+  Inside the box (Sandbox), it executes directly, with no conversion.
+  Mod (WS5) is converted and then executed inside the Map box. Similar,
+  but totally different things.
+- Align with the Mod sandbox (default-deny permissions, budget guards,
+  no `eval` / `new Function` / dynamic import). Write the design and the
+  permission table in the plan first; implement after WS0–WS7 or in
+  parallel where it does not conflict.
 
 ### WS7 — Remaining UI defects (from the UI dive §6 + code dive §7)
 - Title glitch (logo must glitch/noise like the original; fix N overlapping
@@ -252,6 +358,78 @@
   credit to the original already exists) — do not reopen, do not touch
   again. D10 .ndnt import, M01 origin migration, R01 WebM/ranking are
   NOT in this remediation (separate tracks; do not fold them in silently).
+
+### WS8 — Plugin system [NEW, user 2026-12-22 22:50 JST; design first, implement after WS0–WS7 or in parallel where it does not conflict]
+- What: additional JavaScript code whose target is Ne:Laser itself.
+  Through the API a plugin can interfere with almost anything in
+  Ne:Laser: add a button to any screen, add a custom screen, or override
+  a screen's drawing and change it — anything. How it executes: direct
+  execution inside the box (the Sandbox), with NO conversion, fairly
+  freely. Nyaitter account and cloud relations are strictly
+  access-limited. This is the decided R1 distinction from a Mod: both
+  run inside a box (similar), but a Mod is converted (Scratch/TS → JS)
+  and then executed inside the Map box, while a Plugin executes directly
+  inside the box without conversion — totally different. The earlier
+  wording "Plugin runs deep inside the whole app" is corrected: the
+  TARGET is the whole app, the EXECUTION is direct execution inside the
+  box. Do not confuse the two.
+- Design consistency with the Mod sandbox (do not build a second,
+  incompatible sandbox): reuse the `mod-scratch-runtime` / `mod-api`
+  approach — default-deny permissions, explicit grants, step/list/clone
+  budget guards, no `eval` / `new Function` / dynamic import anywhere
+  (a hand-written parser + bounded interpreter, as `mod-ts.mjs` does).
+  Coordinate with WS5 (which extends the same sandbox for Mods) so the
+  two do not diverge; WS8 builds on the same permission/budget
+  infrastructure, in separate files where possible.
+- Events (plugin entry points): `onPhase` (title/songs/difficulty/playing/
+  paused/ended/editor/settings), `onTick` (frame, chart ms), `onInput`
+  (lane keys / pointer, read-only unless `input.inject` granted),
+  `onJudgment` (JUST/FAR/MISS events, read-only), `onSongStart` /
+  `onSongEnd`, `onDraw` (pre/post draw hooks per screen). A plugin never
+  runs arbitrary host code; it only receives events and calls the API.
+- Permission table (all default DENY; a plugin gets only what it
+  explicitly declares and the user approves at install/enable time):
+
+  | Permission | What it allows | Default |
+  |---|---|---|
+  | `ui.addButton` | Add a button to a named screen / toolbar | deny |
+  | `ui.customScreen` | Register a custom screen (own phase + draw + input) | deny |
+  | `draw.override` | Override / replace a screen's drawing (with layer order rules) | deny |
+  | `draw.read` | Read draw state (palette, camera, layout) | deny |
+  | `play.read` | Read chart / judgment / score / progress state | deny |
+  | `play.control` | Start/pause/retry/exit play, seek (never touch the Rust clock or score directly — only through the play API) | deny |
+  | `input.read` | Read lane keys / pointer state | deny |
+  | `input.inject` | Inject synthetic input (guarded: never during a ranked/submitted run) | deny |
+  | `audio.read` | Read music/SFX levels and timing | deny |
+  | `settings.read` / `settings.write` | Read / change Ne:Laser settings (scoped keys only) | deny |
+  | `editor.read` / `editor.write` | Read / edit the open chart in the editor (through `editor-model`, with undo) | deny |
+  | `storage.local` | Plugin-scoped local storage only (never the app's stores) | deny |
+  | `network` | No network at all from a plugin | DENY, not grantable |
+  | `nyaitter.account` | Any Nyaitter account access (identity, tokens, friends, DMs) | DENY by default; only via an explicit, separate user approval per plugin, and never tokens/credentials — account calls go through a narrow broker, never direct access |
+  | `cloud.*` | Any cloud record / ranking / sync access | DENY by default; same separate-approval + broker rule as account; a plugin must never submit scores or touch cloud records on its own |
+- Rules: a plugin that asks for `nyaitter.account` or `cloud.*` must show
+  exactly what it wants and why at enable time; the user approves each
+  such permission separately. Account/cloud calls are brokered (the host
+  performs them, the plugin only receives the result) so no credential,
+  token, or session ever reaches plugin code. A plugin cannot escalate:
+  permissions are checked on every API call, not just at load; unknown
+  API names are rejected; budgets (steps/tick, total steps, draw rows,
+  storage size) cap a runaway plugin without freezing the page.
+- Implementation order: (1) design + permission table (this section) and
+  a `docs/plugin-system.md` contract; (2) sandbox core + event bus +
+  permission enforcement (reuse WS5's sandbox infra); (3) UI APIs
+  (`ui.addButton`, `ui.customScreen`); (4) draw override hooks;
+  (5) play/input/audio/settings/editor APIs; (6) account/cloud broker
+  LAST, with the separate-approval flow, and only after the rest is
+  verified. Steps (2)–(3) can run in parallel with WS3/WS7 if they touch
+  different files; steps (4)–(6) after WS2/WS5 land, to avoid conflicting
+  with the transition and Mod wiring.
+- Tests: unit tests for the permission gate (every API denied by default,
+  granted only when declared + approved, account/cloud never reachable
+  without approval), budget tests (infinite loop / huge draw list cannot
+  freeze the page), browser tests for a sample plugin (button + custom
+  screen + draw override) and for the approval flow. No plugin ships
+  enabled by default; the sample plugin is a test fixture only.
 
 ## Intelligence resources used
 - Record here what each external resource actually contributed; do not
@@ -312,6 +490,52 @@
   API for Mods; B6 hit-sound provenance permanently settled, never
   reopen. WS1/WS4/WS5/WS7 sections and Tasks.md D03 updated to match;
   WS1 agent notified of B1/B3.
+- 2026-12-22 22:50 JST: user added the Plugin system as WS8 (event-based
+  JS in a sandbox; API access to almost anything in Ne:Laser; Nyaitter
+  account/cloud strictly restricted). Design + permission table written
+  into the plan; implementation after WS0–WS7 or in parallel where it
+  does not conflict, reusing the Mod sandbox infrastructure.
+- 2026-12-22 22:51 JST: user noted the Mod Runner concept may be
+  different ("Modに関してはRunnerの考え方が違うかも"). Recorded as R1
+  under "To confirm" — WS5's Runner design is on hold pending the user's
+  reply; the tutorial `// %s`, type 2/3 rendering, and tick feed may
+  proceed, but nothing Runner-related is to be provisionally decided.
+- 2026-12-22 22:55 JST: user explained the Runner meaning — R1 RESOLVED.
+  Mod: Scratch/TS converted to JS and run, scope inside the Map box only.
+  Plugin: no conversion, JS running deep inside the whole app (in a
+  sandbox). WS5 and WS8 sections updated to this design; the two must
+  not be confused.
+- 2026-12-22 22:57 JST: user corrected the Mod/Plugin distinction — R1
+  wording fixed. Both run inside a box (similar), but the Runner converts
+  Scratch/TS to JS and then executes inside the box (Mod, target: inside
+  the Map box only), while a Plugin executes directly inside the box with
+  no conversion (target: Ne:Laser itself). The earlier "Plugin runs deep
+  inside the whole app" is corrected: TARGET is the whole app, EXECUTION
+  is direct execution inside the box. R1, WS5, and WS8 sections updated.
+- 2026-12-22 22:58 JST: user confirmed (verified in code) that a Mod
+  written in TS can also convert to Sprite3 if it uses only the supported
+  APIs. Recorded in WS5: Hikkaku TS converts via `compileTypeScript`
+  (`compiled` / `compiled-blocks`) when all opcodes are in the Scratch
+  core/pen whitelist, assets needed separately on the host side;
+  dedicated API TS (`rustlaser-ts`) is `unsupported-language`, Scratch
+  export impossible. Do not confuse the three languages.
+- 2026-12-22 22:58 JST (same minute): user said that previous
+  explanation is "a bit different" — where it differs is not yet known.
+  The TS → Sprite3 claim in WS5 is now marked UNDETERMINED, awaiting
+  the user's correction. Do NOT fix it unilaterally; correct it exactly
+  as the user says when the correction arrives, and do not build WS5 on
+  that claim until then.
+- 2026-12-22 22:59 JST: user corrected it — the previous Hikkaku talk
+  was wrong; Hikkaku is treated as if it never existed. Correct spec:
+  a TSMod written with only Scratch-reproducible APIs is converted to
+  run on the Sprite3 Runner. WS5 updated accordingly; the Hikkaku-named
+  conversion explanation is discarded. Code-side Hikkaku handling
+  (`mod-hikkaku.mjs` etc.) is to be dealt with inside WS5 implementation.
+- 2026-12-22 23:00 JST: user confirmed the TSMod execution/export
+  understanding — two faces: execution time is JS (converted JS runs
+  smoothly), export to Sb3 is Sprite3-ification for compatibility.
+  WS5's Runner/export design is solidified on this, together with the
+  Hikkaku correction.
 - 2026-12-22 23:49 JST: WS1 done on branch `muse/remediation-1222`
   (unpushed). Header removed on every picker screen; rail redrawn as the
   original three strokes; sort at original positions; FILTER in the list
@@ -322,3 +546,16 @@
   recovery (audio is preloaded at boot; no play-time fetch exists to
   fail). Tasks.md D01/D06 updated. Full-suite regression count is being
   established before the commits land.
+- 2026-12-23 01:45 JST: WS2 done on branch `muse/remediation-1222`
+  (unpushed, c08eef0 + ef9bdd7). The premise was wrong: the original has
+  no white circular wipe — title→songs is the rogo3 icon disc (0.8s)
+  then the blue landing ring (0.6s), both already exact, so no wipe was
+  added and nothing was removed. The one real fix is the ring replaying
+  on every title entry (resetTitleLanding was never called). Settings /
+  result / editor confirmed instant (no TIME.game.sub reads); play start
+  confirmed as both the 375ms veil and the 4s preroll; resume count-in
+  confirmed 4-beat, the play report's "2-beat" was a mid-count frame.
+  Tests: transitions (6), title-landing (1), title-landing-browser (2,
+  skip here). Full suite 536 tests, 351 pass, 3 pre-existing failures,
+  182 skipped, vs baseline 527/344/3/180 — no regressions. Tasks.md D02
+  updated. Live-browser feel of the ring replay is still unconfirmed.
