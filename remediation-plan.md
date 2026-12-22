@@ -529,9 +529,25 @@
   `monitors`-array positions. Evidence: mod subset 69 tests, 63 pass,
   0 fail, 6 skipped (browser gate skipped without RELASER_BROWSER_DEPS);
   browser gate 1/1 in Chromium (013chan, arrow down,
-  text, empty frame, exact lens shift); full suite below. Remaining WS5:
-  HOW2 wiring (score/colour/key-state channels), STG via the variable API,
-  the enablement decision.
+  text, empty frame, exact lens shift); full node suite 636 tests,
+  449 pass, 2 fail (song-audio-grouping ×2, pre-existing from the
+  session baseline), 185 skipped (baseline 547/362/3/182; the third
+  baseline failure, pause-stage palette, now passes). `cargo test` /
+  `sh build.sh` not runnable in this shell (no cargo). Build-registration
+  fix alongside (build.sh + tools/package.mjs): WS3's panel rework had
+  deleted web/editor-export-ui.mjs and web/editor-mod-stage.mjs without
+  removing them from build.sh, and six modules the packed tree imports
+  (filter-model, nodenote-craft, nodenote-style, ranked-score-settings,
+  replay-overlay, title-glitch) plus the three editor files package.mjs
+  already lists were never copied — the packed app 404'd on them and
+  could not boot; they now serve 200. Boot-dependent browser tests still
+  cannot pass in this VM: Chromium cannot reach ne-api.nyaitter.jp
+  (ERR_TUNNEL_CONNECTION_FAILED, even with the egress proxy configured;
+  curl reaches it), so prepareCatalogue aborts boot at the howto-audio
+  fetch and the app never reaches 'songs'. That is an environment limit,
+  not a WS5 regression; the Mod browser gates, which do not boot the
+  game, pass. Remaining WS5: HOW2 wiring (score/colour/key-state
+  channels), STG via the variable API, the enablement decision.
 - 2026-12-23 (WS5, unpushed): Step 5 renderer landed. `mod-renderer`
   decodes type 2 (text) and type 3 (image) — the type numbers in the plan
   and docs were swapped vs the original (2=text, 3=image, verified from
