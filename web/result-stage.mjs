@@ -15,6 +15,25 @@ function roundStroke(ctx,x,y,endX,endY,width,color){
 function dot(ctx,x,y,diameter,color){
  ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,diameter/2,0,2*Math.PI);ctx.fill();
 }
+// Result actions are icon-only pills: play, download (replay export) and
+// history. Canvas paths keep the game's flat pixel/blue tone at every size.
+function drawPlayIcon(ctx,x,y,color){
+ ctx.fillStyle=color;ctx.beginPath();
+ ctx.moveTo(x-4.5,y-7);ctx.lineTo(x+7,y);ctx.lineTo(x-4.5,y+7);ctx.closePath();ctx.fill();
+}
+function drawDownloadIcon(ctx,x,y,color){
+ ctx.fillStyle=color;
+ ctx.fillRect(x-1.7,y-8.5,3.4,9.5);
+ ctx.beginPath();ctx.moveTo(x-6.2,y-1.5);ctx.lineTo(x+6.2,y-1.5);ctx.lineTo(x,y+5.2);ctx.closePath();ctx.fill();
+ ctx.strokeStyle=color;ctx.lineWidth=2.6;ctx.lineCap='butt';ctx.lineJoin='miter';
+ ctx.beginPath();ctx.moveTo(x-8,y+4.2);ctx.lineTo(x-8,y+8.8);ctx.lineTo(x+8,y+8.8);ctx.lineTo(x+8,y+4.2);ctx.stroke();
+}
+function drawHistoryIcon(ctx,x,y,color){
+ ctx.strokeStyle=color;ctx.lineWidth=2.4;ctx.lineCap='round';
+ ctx.beginPath();ctx.arc(x,y-.5,7,0,2*Math.PI);ctx.stroke();
+ ctx.lineWidth=2.2;
+ ctx.beginPath();ctx.moveTo(x,y-.5);ctx.lineTo(x,y-4.5);ctx.moveTo(x,y-.5);ctx.lineTo(x+3.4,y+1.2);ctx.stroke();
+}
 function drawRecommendedOffset(ctx,offset,gameMs,reduced){
  // a;-..LN: strict >20 ms, alternates every .2 seconds of TIME.game.main.
  const color=offset&&Math.abs(offset.delta)>20&&!reduced&&gameMs%400<200?'#ff6666':'#eeaa00';
@@ -51,13 +70,18 @@ export function drawResultStage(ctx,w,h,state,frame,{gameMs=0,reduced=false,mode
  ctx.restore();
  ctx.fillStyle=BLUE;ctx.fillRect(0,0,width,57);
  drawOriginalArt(ctx,'back',30,30,400,{color:WHITE});
- const reserved=replayActions.length*91;
+ const actions=replayActions.map(a=>typeof a==='string'?{id:a==='WEBM'?'download':a==='リプレイ'?'replay':'label',label:a}:a);
+ const step=70,pillWidth=64,pillHeight=36;
+ const reserved=actions.length?actions.length*step-6:0;
  drawStageText(ctx,state.title,64,20,24,width-84-reserved,'left',WHITE);
  drawStageText(ctx,state.difficulty,63,45,16,width-83-reserved,'left',WHITE);
- replayActions.forEach((label,i)=>{
-  const x=width-9-reserved+i*91+48;
-  roundStroke(ctx,x-24,28,x+24,28,36,WHITE);
-  drawStageText(ctx,label,x,28,11,80,'center',BLUE);
+ actions.forEach((action,i)=>{
+  const x=width-9-reserved+i*step+pillWidth/2;
+  roundStroke(ctx,x-(pillWidth-pillHeight)/2,28,x+(pillWidth-pillHeight)/2,28,pillHeight,WHITE);
+  if(action.id==='download')drawDownloadIcon(ctx,x,28,BLUE);
+  else if(action.id==='replay')drawPlayIcon(ctx,x,28,BLUE);
+  else if(action.id==='history')drawHistoryIcon(ctx,x,28,BLUE);
+  else drawStageText(ctx,action.label??'?',x,28,11,80,'center',BLUE);
  });
  const sourceHeight=state.sourceLabel?18:0;
  if(sourceHeight){

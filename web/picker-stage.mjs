@@ -113,6 +113,12 @@ export function pickerLayout(w,h,mode,phase,isAll=false,uiStyle='nelaser'){
    'picker-edit':[0,Math.max(0,height-90),110,90],
    // 2.17 MENU.draw.leftBar/o|: centre (30,25), size 60×50. The flat skin owns its full rectangular plate.
    'picker-settings':uiStyle==='nodenote'?[0,0,62,58]:[0,0,60,50],
+   // Two compact chips in the left column gap under the header (above the
+   // fixed OFFSET controls): AUTO toggle (AUTOicon-style play mark) and a
+   // direct replay history shortcut. Keeping them below y=95 leaves the whole
+   // authored Back header hit area untouched.
+   'picker-auto':[3,98,41,36],
+   'picker-replay-history':[46,98,41,36],
    // MENU.draw.leftBar pg/ph, pm/Ji and po/Jm: the classic skin places
    // captions above, not inside, its white input rectangles. Other skins
    // keep their own control sizes. These same boxes paint and receive input.
@@ -288,6 +294,41 @@ export function drawPicker(ctx,L,state){
  else poly(ctx,gear,[[0,0],[edge+62,0],[edge+62,34],[0,58]]);
  drawOriginalArt(ctx,'settings',edge+30,22,400,{color:nodeInk});
  if(state.focus==='picker-settings')focus(ctx,...L.controls['picker-settings']);
+ // Fixed top-left toolbar chips (AUTO / replay history), painted above the
+ // blue side-panel corner so they stay legible in every selection view.
+ for(const [id,label] of [['picker-auto','AUTO'],['picker-replay-history','履歴']]){
+  const box=L.controls[id];if(!box)continue;
+  const on=id==='picker-auto'?Boolean(state.autoPlay):false;
+  const hot=state.hover===id,focused=state.focus===id;
+  const [x,y,w,h]=box,radius=8;
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(x+radius,y);ctx.arcTo(x+w,y,x+w,y+h,radius);
+  ctx.arcTo(x+w,y+h,x,y+h,radius);ctx.arcTo(x,y+h,x,y,radius);ctx.arcTo(x,y,x+w,y,radius);ctx.closePath();
+  if(flat){
+   ctx.fillStyle=on?NODE_CHROME.active:hot?NODE_CHROME.blue:NODE_CHROME.white;ctx.fill();
+   ctx.strokeStyle=NODE_CHROME.blue;ctx.lineWidth=1.5;ctx.stroke();
+  }else{
+   ctx.fillStyle=on?active:hot?'#dfeaff':white;ctx.fill();
+   ctx.strokeStyle=on?active:hot?active:'#aaccff';ctx.lineWidth=1.5;ctx.stroke();
+  }
+  const inkColor=flat?nodeInk:on?white:hot?active:'#6666ff';
+  const cx=x+w/2,iy=y+12,ty=y+h-9;
+  if(id==='picker-auto'){
+   // AUTOicon-like play mark in a small screen frame.
+   ctx.strokeStyle=inkColor;ctx.lineWidth=1.8;ctx.lineJoin='round';
+   ctx.strokeRect(cx-7,iy-5,14,10);
+   ctx.fillStyle=inkColor;ctx.beginPath();ctx.moveTo(cx-2,iy-3);ctx.lineTo(cx+3.5,iy);ctx.lineTo(cx-2,iy+3);ctx.closePath();ctx.fill();
+  }else{
+   // Clock/history mark.
+   ctx.strokeStyle=inkColor;ctx.lineWidth=1.8;ctx.lineCap='round';
+   ctx.beginPath();ctx.arc(cx,iy,5,0,Math.PI*2);ctx.stroke();
+   ctx.beginPath();ctx.moveTo(cx,iy-3);ctx.lineTo(cx,iy);ctx.lineTo(cx+2.5,iy+.8);ctx.stroke();
+  }
+  text(ctx,label,cx,ty,id==='picker-auto'?7.5:11,w-4,'center',inkColor);
+  ctx.restore();
+  if(focused)focus(ctx,x,y,w,h);
+ }
  if(typeof state.editMode==='boolean'&&L.controls['picker-edit']){
   const hover=state.hover==='picker-edit',radius=hover?70:67.5;
   // Original layered EDIT disk, separate state text and the labeled costume.
@@ -502,6 +543,7 @@ export function mountPickerStage(root,canvas,getWasm){
    title:root.querySelector('#pick-title').textContent,offset:root.querySelector('#offset-readout').textContent,
    skipIntro:elements['picker-skip-intro']?.value,practice:elements['picker-practice']?.dataset.mode??'off',
    practiceLabel:elements['picker-practice']?.textContent?.replace(/^PRACTICE\s*/,''),
+   autoPlay:elements['picker-auto']?.getAttribute('aria-pressed')==='true',
    sortType:elements['picker-sort-type']?.textContent,sortOrder:elements['picker-sort-order']?.textContent,
    scroll:list.scrollTop/L.sy,selected:locked?-1:buttons.indexOf(selection),hovered:locked?-1:buttons.indexOf(hover),focus:locked?null:selection?.id,hover:locked?null:hover?.id,motion,exiting:adjacentFrame?.phase===0?adjacent?.chosen:exiting?.chosen});
   if(exiting&&(exitElapsed>=1000||reduced.matches))exiting.resolve(true);

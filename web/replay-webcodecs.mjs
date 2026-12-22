@@ -3,12 +3,14 @@ import {encodeSoundtrack,boundedCodecWait,replayAudioPlan,REPLAY_SAMPLE_RATE} fr
 // Frames come from an actual playing replay and the queue is memory-bounded.
 // Quality-mode VP8 encoders may withhold a large group before emitting anything;
 // request bounded latency without changing resolution, rate or target bitrate.
-const vConfig=(w,h)=>({codec:'vp8',width:w,height:h,bitrate:({360:1500000,720:4000000,1080:7000000})[h],framerate:30,latencyMode:'realtime'});
+const REPLAY_BITRATE={360:1500000,720:4000000,1080:7000000};
+const vConfig=(w,h,bitrate=REPLAY_BITRATE[h]??REPLAY_BITRATE[720])=>({codec:'vp8',width:w,height:h,bitrate,framerate:30,latencyMode:'realtime'});
 const aConfig={codec:'opus',sampleRate:REPLAY_SAMPLE_RATE,numberOfChannels:2,bitrate:128000};
 const off=()=>globalThis.OfflineAudioContext||globalThis.webkitOfflineAudioContext;
-export async function canEncode(_ctx,w,h){
+export async function canEncode(_ctx,w,h,quality){
  if(![off(),globalThis.VideoEncoder,globalThis.VideoFrame,globalThis.AudioEncoder,globalThis.AudioData].every(Boolean))return false;
- try{return (await VideoEncoder.isConfigSupported(vConfig(w,h))).supported&&(await AudioEncoder.isConfigSupported(aConfig)).supported;}catch{return false;}
+ const bitrate=REPLAY_BITRATE[quality]??REPLAY_BITRATE[h];
+ try{return (await VideoEncoder.isConfigSupported(vConfig(w,h,bitrate))).supported&&(await AudioEncoder.isConfigSupported(aConfig)).supported;}catch{return false;}
 }
 export function encodeReplay({canvas,audioContext:c,effectsBus,height,width,signal,manualFrames=false,onProgress}){
  const doc=canvas.ownerDocument,win=doc.defaultView,aborted=()=>new DOMException('動画の書き出しをキャンセルしました。','AbortError');
@@ -88,4 +90,65 @@ export function encodeReplay({canvas,audioContext:c,effectsBus,height,width,sign
   draw(0,true);if(!manualFrames)raf=win.requestAnimationFrame(tick);
   return Object.freeze({finish,cancel,done,width,height,frame,music,ready});
  }catch(e){fail(e);throw e;}
+}
+
+// Fast off-screen export: the caller paints each fixed-step frame into its
+// own Canvas (width×height) and hands timestamps here; no real-time replay,
+// playback clock or visible game field is involved. Audio is rendered from
+// the scheduled event list with OfflineAudioContext and muxed as VP8 + Opus.
+export function createFastReplayEncoder({canvas,width,height,quality=360,signal}={}){
+ const doc=canvas?.ownerDocument,win=doc?.defaultView,aborted=()=>new DOMException('動画の書き出しをキャンセルしました。','AbortError');
+ if(!canvas?.getContext||!win||!(width>0&&height>0))throw new Error('動画画面を準備できません。');
+ if(canvas.width!==width||canvas.height!==height)throw new Error('書き出し画面のサイズが一致しません。');
+ const local=new AbortController();
+ const cancel=()=>{if(!local.signal.aborted)local.abort(signal?.reason?.name?signal.reason:aborted());};
+ const onAbort=()=>cancel();
+ if(signal){if(signal.aborted)cancel();else signal.addEventListener('abort',onAbort,{once:true});}
+ let ve,ae,closed=false,bytes=0,v=[],a=[],config=null,last=-Infinity,key=-Infinity,freshGroup=false;
+ const clean=()=>{
+  if(closed)return;closed=true;signal?.removeEventListener('abort',onAbort);
+  for(const enc of [ve,ae])if(enc&&enc.state!=='closed')enc.close();
+  v=[];a=[];
+ };
+ const fail=e=>{if(!local.signal.aborted)local.abort(e);};
+ const packet=(track,chunk,meta)=>{
+  if(closed)return;
+  if(track===2&&meta?.decoderConfig?.description)config=new Uint8Array(meta.decoderConfig.description).slice();
+  const n=chunk.byteLength;bytes+=n;
+  if(bytes>512*1024*1024||v.length+a.length>=400000){fail(new Error('動画が大きすぎます。画質を下げてください。'));return;}
+  const data=new Uint8Array(n);chunk.copyTo(data);(track===1?v:a).push({t:chunk.timestamp,key:chunk.type==='key',track,data:new Blob([data])});
+ };
+ const lim=Math.max(6,Math.min(60,Math.floor(160*1024*1024/(width*height*4))));
+ const check=()=>{if(local.signal.aborted)throw local.signal.reason||aborted();};
+ try{
+  ve=new VideoEncoder({output:(ch,m)=>packet(1,ch,m),error:fail});
+  ve.configure(vConfig(width,height,REPLAY_BITRATE[quality]??REPLAY_BITRATE[720]));
+  ae=new AudioEncoder({output:(ch,m)=>packet(2,ch,m),error:fail});
+  ae.configure(aConfig);
+ }catch(error){clean();throw error;}
+ return Object.freeze({
+  // Feed one already-painted frame on the export Canvas.
+  async encodeFrame(timestampUs,{keyFrame=false}={}){
+   check();
+   if(ve.encodeQueueSize>=lim){await boundedCodecWait(ve.flush(),local.signal,'動画エンコーダー');freshGroup=true;}
+   check();
+   const us=Math.max(1,Math.max(Math.round(timestampUs),last+1));
+   const frame=new VideoFrame(canvas,{timestamp:us,duration:33333});
+   const isKey=keyFrame||freshGroup||us-key>=2000000;freshGroup=false;
+   try{ve.encode(frame,{keyFrame:isKey});if(isKey)key=us;}finally{frame.close();}
+   last=us;
+  },
+  async finish({durationUs,events,onProgress}){
+   check();
+   try{
+    await boundedCodecWait(ve.flush(),local.signal,'動画エンコーダー');check();
+    await encodeSoundtrack({events,duration:Math.max(1,durationUs)/1e6,encoder:ae,signal:local.signal,onProgress,Offline:off()});check();
+    const blob=muxReplayWebM({video:v,audio:a,width,height,sampleRate:REPLAY_SAMPLE_RATE,channels:2,durationUs:Math.max(1,durationUs),decoderConfig:config});
+    clean();
+    return {blob,width,height,mimeType:'video/webm'};
+   }catch(error){clean();throw error;}
+  },
+  abort(){if(!local.signal.aborted)local.abort(aborted());clean();},
+  get closed(){return closed;},
+ });
 }

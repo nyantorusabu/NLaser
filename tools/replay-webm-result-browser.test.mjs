@@ -35,11 +35,23 @@ for(const engine of ['chromium','webkit'])test(engine+' packed game: result → 
  await phase('playing');await phase('ended');const score=()=>page.locator('#result-score').textContent();
  const a=await score();const history=()=>page.evaluate(async()=>(await (await import('/replay-library.mjs')).listReplayHistory()).length);
  await page.waitForFunction(async()=>(await (await import('/replay-library.mjs')).listReplayHistory()).length===1);assert.equal(await history(),1);
- const control=page.locator('#result-download');assert.ok(await control.isVisible());const saved=page.waitForEvent('download',{timeout:90000});void saved.catch(()=>{});await control.click();
- await phase('replay');await phase('ended');
+ const control=page.locator('#result-download');assert.ok(await control.isVisible());
+ assert.equal(await control.getAttribute('aria-label'),'リプレイを書き出す');
+ const saved=page.waitForEvent('download',{timeout:90000});void saved.catch(()=>{});
+ await control.click();
+ // The download icon opens the export settings modal; the default frame is 4:3.
+ await page.waitForFunction(()=>document.querySelector('#replay-export-dialog')?.open);
+ assert.equal(await page.locator('[data-export-aspect][aria-pressed=true]').getAttribute('data-export-aspect'),'4:3');
+ assert.equal(await page.locator('[data-export-hud][aria-pressed=true]').count(),5);
+ assert.equal(await page.locator('[data-export-quality][aria-pressed=true]').getAttribute('data-export-quality'),'360');
+ await page.locator('#replay-export-start').click();
+ await page.waitForFunction(()=>document.querySelector('#replay-export-progress')?.open);
+ // Fast background render: the result screen is never replaced by a full-screen replay.
+ assert.equal(await page.evaluate(()=>document.body.dataset.phase),'ended');
  const outcome=await Promise.race([saved.then(()=>null),
   page.waitForFunction(()=>{const msg=document.querySelector('#result-replay-status').textContent;return msg&&!['動画を書き出しています…','リプレイ動画を書き出しました。'].includes(msg)?msg:null;},null,{timeout:90000}).then(h=>h.jsonValue())]);
  assert.equal(outcome,null);assert.equal(downloads.length,1);assert.equal(await score(),a);assert.equal(await history(),1);
+ assert.equal(await page.evaluate(()=>document.body.dataset.phase),'ended');
  const dir=await mkdtemp(join(tmpdir(),'ne-result-webm-'));t.after(()=>rm(dir,{recursive:true,force:true}));
  const dest=join(dir,'synthetic.webm');await downloads[0].saveAs(dest);
  const p=JSON.parse(execFileSync('ffprobe',['-v','error','-show_streams','-show_format','-of','json',dest]));
@@ -55,9 +67,18 @@ for(const engine of ['chromium','webkit'])test(engine+' packed game: result → 
  await page.locator('#result-back').click();await phase('difficulty');
  await page.locator('#picker-settings').click();await phase('settings');await page.locator('#settings-system').click();
  await page.locator('#option-replay-video').click();await page.locator('#replay-history-toggle').click();
- const historySave=page.getByRole('button',{name:'WebMで保存 '+song+' / EASY',exact:true});
- const again=page.waitForEvent('download',{timeout:90000});void again.catch(()=>{});await historySave.click();
- await phase('replay');await phase('settings');const h=await again;const hd=join(dir,'synthetic-history.webm');await h.saveAs(hd);
+ const historySave=page.getByRole('button',{name:'リプレイを書き出す '+song+' / EASY',exact:true});
+ const again=page.waitForEvent('download',{timeout:90000});void again.catch(()=>{});
+ await historySave.click();
+ await page.waitForFunction(()=>document.querySelector('#replay-export-dialog')?.open);
+ assert.equal(await page.locator('[data-export-quality][aria-pressed=true]').getAttribute('data-export-quality'),'720');
+ await page.locator('#replay-export-start').click();
+ await page.waitForFunction(()=>document.querySelector('#replay-export-progress')?.open);
+ assert.equal(await page.evaluate(()=>document.body.dataset.phase),'settings');
+ const h=await again;const hd=join(dir,'synthetic-history.webm');await h.saveAs(hd);
+ await page.waitForFunction(()=>!document.querySelector('#replay-export-progress')?.open);
+ assert.equal(await page.evaluate(()=>document.body.dataset.phase),'settings');
+ await page.waitForFunction(()=>document.querySelector('#settings-status').textContent==='リプレイ動画を書き出しました。');
  const meta=JSON.parse(execFileSync('ffprobe',['-v','error','-show_streams','-show_format','-of','json',hd]));
  assert.equal(meta.streams.find(t=>t.codec_name==='vp8').height,720);
  assert.equal(meta.streams.find(t=>t.codec_name==='opus').channels,2);

@@ -10,6 +10,11 @@ export function getReplayHeight(){
  try{const v=Number(localStorage.getItem(qualityKey));if(validHeight(v))return v;}catch{}
  return 360;
 }
+export function setReplayHeight(value){
+ const v=Number(value);
+ if(validHeight(v))try{localStorage.setItem(qualityKey,String(v));}catch{}
+ return getReplayHeight();
+}
 export function bindReplayHeight(button){
  if(!button)return;
  let value=getReplayHeight();

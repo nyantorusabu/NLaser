@@ -74,6 +74,8 @@ export function createSfxBus(context,{preferences=audioPreferences,fetcher=globa
  }
  return {
   observeReplaySounds(cb){observers.add(cb);return ()=>observers.delete(cb);},
+  // Decoded effect buffer for offline soundtrack rendering (null before preload).
+  getBuffer(name){return decoded.get(name)??null;},
   get output(){return gain;}, // Post-volume tap: capture only this game bus.
   preload(){
    if(closed)return Promise.resolve(false);

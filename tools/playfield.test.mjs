@@ -411,3 +411,47 @@ test('public Scratch hit-effect rows match the WASM judgments and playfield came
     assert.equal(next,run.samples.length);
   }
 });
+
+test('Full play HUD anchors rows to the real viewport with safe-area insets and honours export HUD toggles',()=>{
+  const calls=[];
+  const ctx={fillStyle:'',font:'',globalAlpha:1,textAlign:'center',textBaseline:'middle',
+    save(){},restore(){},scale(){},translate(){},
+    fillText(value,x,y,...rest){calls.push({value:String(value),x,y,rest,align:this.textAlign,alpha:this.globalAlpha});}};
+  const projection={point:()=>[240,120,1]};
+  const chart={title:'ANCHORED TITLE',difficulty:'EXPERT+',offset:0};
+  const hud={combo:12,points:1234,miss:0,far:0};
+  const mode='native',w=800,h=360,scale=Math.min(w/480,h/360);
+  drawPlayHud(ctx,projection,w,h,chart,hud,[],-500,'#000',{labels:['D','F','J','K'],mask:0},mode,{justPercent:97.5},
+    {safe:{top:20,right:30},hud:{}});
+  const title=calls.find(c=>c.value==='ANCHORED TITLE');
+  assert.ok(title);
+  assert.ok(Math.abs(title.x-(w-30-70*scale))<1e-6,'title sits left of the top-right pause gutter');
+  assert.ok(Math.abs(title.y-(20+4*scale+15*scale))<1e-6,'title row is below the safe-area top');
+  const just=calls.find(c=>c.value.startsWith('Just%'));
+  assert.ok(just&&Math.abs(just.y-(20+4*scale+45*scale))<1e-6);
+  // 4:3 keeps the authored centered stage coordinates.
+  calls.length=0;
+  drawPlayHud(ctx,projection,480,360,chart,hud,[],-500,'#000',undefined,'scratch');
+  const centred=calls.find(c=>c.value==='ANCHORED TITLE');
+  assert.ok(Math.abs(centred.x-(240+184)/1.55)<1e-6&&Math.abs(centred.y-15)<1e-6);
+  // Export HUD toggles each remove only their own overlay group.
+  calls.length=0;
+  drawPlayHud(ctx,projection,w,h,chart,hud,[],-500,'#000',{labels:['D','F','J','K'],mask:0},mode,{justPercent:97.5},
+    {safe:{top:20,right:30},hud:{titleDifficulty:false}});
+  assert.equal(calls.some(c=>c.value==='ANCHORED TITLE'||c.value==='EXPERT+'),false);
+  assert.equal(calls.some(c=>c.value.startsWith('Just%')),true);
+  calls.length=0;
+  drawPlayHud(ctx,projection,w,h,chart,hud,[],-500,'#000',{labels:['D','F','J','K'],mask:0},mode,{justPercent:97.5},
+    {safe:{top:20,right:30},hud:{scoreCombo:false,justPercent:false,keyGuide:false}});
+  assert.equal(calls.some(c=>c.value==='12'||c.value==='001234'||c.value==='FC'||c.value==='AJ'),false);
+  assert.equal(calls.some(c=>c.value.startsWith('Just%')),false);
+  assert.equal(calls.some(c=>['D','F','J','K'].includes(c.value)),false);
+});
+
+test('Full timing bar uses the real viewport width and bottom safe-area; 4:3 stays authored',()=>{
+  const full=timingBarLayout(844,390,{mode:'native',safe:{bottom:18}});
+  assert.ok(Math.abs(full.width-844*.46)<1e-6);
+  assert.ok(Math.abs(full.y-(390-18-24*Math.min(844/480,390/360)))<1e-6);
+  const authored=timingBarLayout(480,360);
+  assert.equal(authored.width,220);assert.equal(authored.y,360-24);
+});
