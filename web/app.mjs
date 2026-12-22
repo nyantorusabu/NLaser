@@ -673,7 +673,10 @@ function draw(t,palette,presentedAt,target=null){
     line([-100,75,0],[100,75,0],laneColor);
   }
   const shownMask=scene==='replay'?(target?.held??replayView?.held??0):(autoPlay&&scene==='playing'?autoMask:(mask&~touchInterrupted));
-  for(let k=0;k<4;k++)line([-100+50*k,0,0],[-50+50*k,0,0],shownMask>>k&1?lanePressed:laneColor);
+  // The judgment line is the y=0 row: it is drawn twice as thick as the
+  // y=75 top rail so the two horizontal lines cannot be mistaken for each
+  // other. The per-lane pressed colour still shows which lanes are held.
+  for(let k=0;k<4;k++)line([-100+50*k,0,0],[-50+50*k,0,0],shownMask>>k&1?lanePressed:laneColor,6);
   if(active && records){
     const lo=depthBound(zValues,base+LANE_START/scroll),hi=depthBound(zValues,base+LANE_END/scroll,true);
     const zOf=n=>(n.z-base)*scroll;

@@ -199,8 +199,9 @@ export function paintNotePen(ctx,projection,unit,from,to) {
   }
 }
 
-// Scratch's static HUD uses stage coordinates, while combo, score and feedback
-// are attached to world space and move with the chart camera.
+// Scratch's static HUD uses stage coordinates; combo and score sit in a
+// fixed top-left HUD column, while judgment feedback is attached to world
+// space and moves with the chart camera.
 export const formatScore = n => String(n).padStart(6,'0');
 export const judgmentLife = kind => kind===1 ? 200 : 500;
 export function playHudColor(background) {
@@ -330,17 +331,20 @@ export function drawPlayHud(ctx, projection, w, h, chart, hud, effects, t, color
   }
   if(status&&hudOpts.justPercent!==false)text('Just% '+formatJustPercent(status.justPercent),right,top+45*scale,11*scale,.3,limit,1.55);
   ctx.textAlign='center';
-  const combo=projection.point([0,60,0]), score=projection.point([0,37,0]);
+  // Combo and score sit in a fixed top-left HUD column, like the original's
+  // fixed "FC 000000 AJ" line. They used to be drawn at the projected world
+  // points [0,60,0] / [0,37,0], so they rode the camera through the note
+  // lanes and changed size with it. Sizes keep the camera-home values.
+  const hudLeft=mode==='native'?(Number.isFinite(safe.left)?safe.left:0)+8*scale:w/2-240*scale+8*scale;
+  const scoreCx=hudLeft+70*scale,homeZ=1.8;
   if(hudOpts.scoreCombo!==false){
-    if(combo)text(String(hud.combo),combo[0],combo[1],19*combo[2],.3,undefined,1.45);
-    if(score){
-      const [x,y,z]=score, value=formatScore(hud.points), previous=t-chart.offset<-700;
-      const edge=z*(value.length>6 ? 34 : 30);
-      text(value,x,y,6.5*z,.3,undefined,1.95);
-      if(!hud.miss){
-        text(previous?'FC':'·',x-edge,y,(previous?3:5.5)*z);
-        if(!hud.far)text(previous?'AJ':'·',x+edge,y,(previous?3:5.5)*z);
-      }
+    text(String(hud.combo),scoreCx,top+24*scale,19*1.9*scale,.3,undefined,1.45);
+    const value=formatScore(hud.points), previous=t-chart.offset<-700;
+    const edge=homeZ*(value.length>6 ? 34 : 30)*scale;
+    text(value,scoreCx,top+48*scale,6.5*homeZ*scale,.3,undefined,1.95);
+    if(!hud.miss){
+      text(previous?'FC':'·',scoreCx-edge,top+48*scale,(previous?3:5.5)*homeZ*scale);
+      if(!hud.far)text(previous?'AJ':'·',scoreCx+edge,top+48*scale,(previous?3:5.5)*homeZ*scale);
     }
   }
   if(input && hudOpts.keyGuide!==false && showLeadInKeys(t-chart.offset)){
@@ -610,13 +614,15 @@ function drawPlaybackJudgments(ctx,left,top,width,scale,endMs,marks) {
 export function drawPlaybackProgress(ctx,w,h,chartMs,endMs,uiColor,hover,marks,mode,safe={}) {
   const {fraction,elapsed,total,ready}=playbackProgress(chartMs,endMs);
   const {scale,cx,left,top,width}=progressLayout(w,h,mode,safe);
-  ctx.fillStyle=uiColor;ctx.globalAlpha=.3;
-  ctx.fillRect(left,top,width,6*scale);
+  // The bar sits on the top edge, so it needs weight to read at a glance:
+  // a stronger track and a taller bar than the old 6/4-unit faint strip.
+  ctx.fillStyle=uiColor;ctx.globalAlpha=.5;
+  ctx.fillRect(left,top,width,8*scale);
   ctx.globalAlpha=1;ctx.fillStyle='#aaaaaa';
-  ctx.fillRect(left,top,width,4*scale);
+  ctx.fillRect(left,top,width,6*scale);
   if(fraction>0){
     ctx.fillStyle='#ffffff';
-    ctx.fillRect(left,top,fraction*width,4*scale);
+    ctx.fillRect(left,top,fraction*width,6*scale);
   }
   drawPlaybackJudgments(ctx,left,top,width,scale,endMs,marks);
   const labelSize=mode==='native'?6*scale:5.4*scale;

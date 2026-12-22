@@ -92,8 +92,10 @@ test('authored HUD remains on the 480x360 stage and flashes individual lane judg
   // The right 46-unit gutter is reserved for the in-Canvas Pause button.
   assert.deepEqual(find('Kill the Night'),{value:'Kill the Night',x:584,y:15,color:'#000000',alpha:.3});
   assert.equal(find('Hard').y,30);
-  close([find('3').x,find('3').y],projection.point([0,60,0]).slice(0,2));
-  close([find('003003').x,find('003003').y],projection.point([0,37,0]).slice(0,2));
+  // Combo and score are fixed in the top-left HUD column, not projected
+  // world points: they must not move with the camera or sit in the lanes.
+  assert.deepEqual([find('3').x,find('3').y],[238,24]);
+  assert.deepEqual([find('003003').x,find('003003').y],[238,48]);
   // Original feedback: JUST is the authored lowercase string "just" in the
   // game's glyph font (pixel atlas in the browser), MISS is the authored
   // 16x16 costume mask, not a browser/3x5 approximation.

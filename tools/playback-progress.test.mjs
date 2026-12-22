@@ -25,7 +25,7 @@ test('stage placement and hover are identical with pillarbox or letterbox',()=>{
     fillText(...args){calls.push(['text',this.fillStyle,this.globalAlpha,...args]);}};
   drawPlaybackProgress(ctx,800,680,-100,118545,'#000000',null);
   assert.deepEqual(calls.map(c=>c.slice(0,4)),[
-    ['rect','#000000',.3,0],['rect','#aaaaaa',1,0],['text','#000000',.5,'READY']]);
+    ['rect','#000000',.5,0],['rect','#aaaaaa',1,0],['text','#000000',.5,'READY']]);
   assert(Math.abs(calls[0][4]-40)<1e-8);
   calls.length=0;drawPlaybackProgress(ctx,800,680,10831,118545,'#000000',120);
   assert(Math.abs(calls[2][5]-800*10831/118545)<1e-8);
@@ -165,8 +165,8 @@ test('Full extends the playback bar without changing its unit (and offsets it be
   const fills=[];
   const ctx={fillRect(...rect){fills.push(rect);},fillText(){}};
   drawPlaybackProgress(ctx,960,360,1500,5000,'#000',null,[],'native');
-  assert.deepEqual(fills,[[0,3,960,6],[0,3,960,4],[0,3,288,4]]);
+  assert.deepEqual(fills,[[0,3,960,8],[0,3,960,6],[0,3,288,6]]);
   fills.length=0;
   drawPlaybackProgress(ctx,960,360,1500,5000,'#000',null,[],'native',{top:24});
-  assert.deepEqual(fills,[[0,27,960,6],[0,27,960,4],[0,27,288,4]]);
+  assert.deepEqual(fills,[[0,27,960,8],[0,27,960,6],[0,27,288,6]]);
 });
