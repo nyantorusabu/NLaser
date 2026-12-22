@@ -1,6 +1,7 @@
 import {drawScratchText,loadGlyphAssets,onGlyphAssets,setStageTextMode} from './glyph-stage.mjs';
 import {drawOriginalArt,loadOriginalArt} from './original-art.mjs';
 import {glyph,uiStageViewport,titleWipeScale} from './picker-stage.mjs';
+import {drawNButton,nodeText,NODE_CHROME} from './nodenote-style.mjs';
 import {titleGlitchFrame} from './title-glitch.mjs';
 import {mountTitleAudio} from './title-audio.mjs';
 
@@ -113,6 +114,14 @@ export function mountTitleStage(root,canvas,wasm,onMusic=()=>{}){
     ctx.fillRect(20+speckle.x,state.logoY+speckle.y,speckle.w,speckle.h);
    }
    ctx.save();ctx.globalAlpha=state.press;glyph(ctx,'PRESS START',0,50,12,260,'center','#777');ctx.restore();
+   // WS4: the NODENOTE title keeps its N button at the stage's top-right
+   // corner (the version text owns the top-left). START still covers the
+   // screen, so the button is the visual entry point to the songs.
+   if(document.body.dataset.uiStyle==='nodenote'){
+    const nx=240+cornerX-80,ny=-180+cornerY+8;
+    drawNButton(ctx,nx,ny,72);
+    nodeText(ctx,'NODENOTE',nx-8,ny+36,15,200,'right',NODE_CHROME.ink);
+   }
    ctx.save();ctx.translate(-cornerX,cornerY);audioPanel.draw(ctx);ctx.restore();
    if(document.activeElement===start && start.matches(':focus-visible')){
     ctx.strokeStyle='#4a48ae';ctx.lineWidth=2;ctx.strokeRect(-114,29,228,42);
@@ -131,7 +140,7 @@ export function mountTitleStage(root,canvas,wasm,onMusic=()=>{}){
   if(!reduce.matches&&initial!==null)queue();
  }
  const observer=new MutationObserver(paint);
- observer.observe(document.body,{attributes:true,attributeFilter:['data-phase','data-screen-mode']});
+ observer.observe(document.body,{attributes:true,attributeFilter:['data-phase','data-screen-mode','data-ui-style']});
  const resize=new ResizeObserver(paint);resize.observe(root);
  for(const e of ['focusin','focusout','pointerover','pointerout'])root.addEventListener(e,queue);
  loadOriginalArt().then(()=>{initial??=performance.now();paint();});

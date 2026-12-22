@@ -2,6 +2,7 @@ import {drawStageText,setStageTextMode} from './glyph-stage.mjs';
 import {drawOriginalArt} from './original-art.mjs';
 import {uiStageViewport} from './picker-stage.mjs';
 import {JUDGE_COLORS} from './judge-display.mjs';
+import {NODE_CHROME,nodeText,drawNodeWindowFrame} from './nodenote-style.mjs';
 
 const BLUE='#6666ff', WHITE='#ffffff', GRAY='#aaaaaa';
 // The source-derived coordinates and scene clock are sampled in Rust.
@@ -61,15 +62,21 @@ export function resultCountRows(counts=[0,0,0],{judgeMode='just',njust=0}={}){
   {id:'miss',label:'MISS',value:counts[2]??0,labelX:10,x:115,y:346,group:'miss'},
  ];
 }
-export function drawResultStage(ctx,w,h,state,frame,{gameMs=0,reduced=false,mode='scratch',showJustPercent=false,justPercent='',replayActions=[],replayNotice=''}={}){
+export function drawResultStage(ctx,w,h,state,frame,{gameMs=0,reduced=false,mode='scratch',showJustPercent=false,justPercent='',replayActions=[],replayNotice='',uiStyle='nelaser'}={}){
 
  const [characterY,angle,wingY,ax,ay,bx,by,cx,cy,dx,dy,scoreDiameter]=frame;
  const {width,height,sx,sy,px,py}=uiStageViewport(w,h,mode);
  const extraCenter=(width-480)/2,extraBottom=height-360;
+ const flat=uiStyle==='nodenote';
+ const text=flat?nodeText:drawStageText;
  setStageTextMode(ctx,mode);
  ctx.save();
  ctx.fillStyle='#00000088';ctx.fillRect(0,0,w,h);
  ctx.translate(px,py);ctx.scale(sx,sy);
+ // WS4: the NODENOTE result is the same character art and counts in flat
+ // chrome: ink header band, ink window frame, #88ddff rank disc, system
+ // font. The frame goes first so the art draws over its edges.
+ if(flat)drawNodeWindowFrame(ctx,0,0,width,height);
  ctx.save();ctx.translate(extraCenter,extraBottom);
  dot(ctx,240,360,230,WHITE);
  roundStroke(ctx,120,370,-120-extraCenter,wingY,200,WHITE);
@@ -87,48 +94,49 @@ export function drawResultStage(ctx,w,h,state,frame,{gameMs=0,reduced=false,mode
  }
  drawOriginalArt(ctx,'resultCharacter',240,characterY,90,{angle});
  ctx.restore();
- ctx.fillStyle=BLUE;ctx.fillRect(0,0,width,57);
+ ctx.fillStyle=flat?NODE_CHROME.ink:BLUE;ctx.fillRect(0,0,width,57);
  drawOriginalArt(ctx,'back',30,30,400,{color:WHITE});
  const actions=replayActions.map(a=>typeof a==='string'?{id:a==='WEBM'?'download':a==='リプレイ'?'replay':'label',label:a}:a);
  const step=70,pillWidth=64,pillHeight=36;
  const reserved=actions.length?actions.length*step-6:0;
- drawStageText(ctx,state.title,64,20,24,width-84-reserved,'left',WHITE);
- drawStageText(ctx,state.difficulty,63,45,16,width-83-reserved,'left',WHITE);
+ text(ctx,state.title,64,20,24,width-84-reserved,'left',WHITE);
+ text(ctx,state.difficulty,63,45,16,width-83-reserved,'left',WHITE);
  actions.forEach((action,i)=>{
   const x=width-9-reserved+i*step+pillWidth/2;
   roundStroke(ctx,x-(pillWidth-pillHeight)/2,28,x+(pillWidth-pillHeight)/2,28,pillHeight,WHITE);
-  if(action.id==='download')drawDownloadIcon(ctx,x,28,BLUE);
-  else if(action.id==='replay')drawPlayIcon(ctx,x,28,BLUE);
-  else if(action.id==='history')drawHistoryIcon(ctx,x,28,BLUE);
-  else drawStageText(ctx,action.label??'?',x,28,11,80,'center',BLUE);
+  const iconColor=flat?NODE_CHROME.ink:BLUE;
+  if(action.id==='download')drawDownloadIcon(ctx,x,28,iconColor);
+  else if(action.id==='replay')drawPlayIcon(ctx,x,28,iconColor);
+  else if(action.id==='history')drawHistoryIcon(ctx,x,28,iconColor);
+  else text(ctx,action.label??'?',x,28,11,80,'center',iconColor);
  });
  const sourceHeight=state.sourceLabel?18:0;
  if(sourceHeight){
-  ctx.fillStyle=BLUE;ctx.fillRect(0,57,width,sourceHeight);
-  drawStageText(ctx,state.sourceLabel,64,64,10,width-84,'left',WHITE);
+  ctx.fillStyle=flat?NODE_CHROME.ink:BLUE;ctx.fillRect(0,57,width,sourceHeight);
+  text(ctx,state.sourceLabel,64,64,10,width-84,'left',WHITE);
  }
  if(replayNotice){
   ctx.fillStyle=WHITE;ctx.fillRect(0,57+sourceHeight,width,22);
-  drawStageText(ctx,replayNotice,width/2,68+sourceHeight,10,width-15,'center',BLUE);
+  text(ctx,replayNotice,width/2,68+sourceHeight,10,width-15,'center',flat?NODE_CHROME.ink:BLUE);
  }
  ctx.save();ctx.translate(0,extraBottom);
  const judgeMode=state.judgeMode??'just',judgeColor=Boolean(state.judgeColor);
  const rows=resultCountRows(state.counts??[0,0,0],{judgeMode,njust:state.njust??0});
  for(const row of rows){
   const tone=judgeColor?JUDGE_COLORS[row.group]:null;
-  drawStageText(ctx,row.label,row.labelX,row.y,12,60,'left',tone??BLUE);
-  drawStageText(ctx,String(row.value),row.x,row.y,12,61,'right',tone??GRAY);
+  text(ctx,row.label,row.labelX,row.y,12,60,'left',tone??(flat?NODE_CHROME.ink:BLUE));
+  text(ctx,String(row.value),row.x,row.y,12,61,'right',tone??(flat?NODE_CHROME.subtle:GRAY));
  }
  drawRecommendedOffset(ctx,state.recommendedOffset,gameMs,reduced);
  if(showJustPercent){
   const justY=judgeMode==='eljust'?283:293;
-  drawStageText(ctx,'Just%',10,justY,10,52,'left',BLUE);
-  drawStageText(ctx,String(justPercent||'--'),125,justY,10,61,'right',GRAY);
+  text(ctx,'Just%',10,justY,10,52,'left',flat?NODE_CHROME.ink:BLUE);
+  text(ctx,String(justPercent||'--'),125,justY,10,61,'right',flat?NODE_CHROME.subtle:GRAY);
  }
  ctx.translate(extraCenter,0);
- dot(ctx,240,360,scoreDiameter,BLUE);
- drawStageText(ctx,state.rank,240,300,60,180,'center',WHITE);
- drawStageText(ctx,state.score,240,342,18,145,'center',WHITE);
+ dot(ctx,240,360,scoreDiameter,flat?NODE_CHROME.active:BLUE);
+ text(ctx,state.rank,240,300,60,180,'center',flat?NODE_CHROME.ink:WHITE);
+ text(ctx,state.score,240,342,18,145,'center',flat?NODE_CHROME.ink:WHITE);
  ctx.restore();
  ctx.restore();
 }

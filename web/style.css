@@ -18,11 +18,15 @@ button:disabled{opacity:.5;cursor:default}
 canvas{display:block;width:100%;height:auto;aspect-ratio:800/475}
 .hud{position:absolute;inset:0;pointer-events:none;container-type:size}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-:is(#stop,#result-back){--stage-unit:min(calc(100cqw / 480),calc(100cqh / 360));--hit:calc(40 * var(--stage-unit));display:none;position:absolute;left:calc(50% - 210 * var(--stage-unit));top:calc(50% - 150 * var(--stage-unit));translate:-50% -50%;width:var(--hit);height:var(--hit);place-items:center;border:0;padding:0;background:transparent;color:#fff;pointer-events:auto;touch-action:manipulation}
+:is(#stop,#result-back,#play-window-reset){--stage-unit:min(calc(100cqw / 480),calc(100cqh / 360));--hit:calc(40 * var(--stage-unit));display:none;position:absolute;left:calc(50% - 210 * var(--stage-unit));top:calc(50% - 150 * var(--stage-unit));translate:-50% -50%;width:var(--hit);height:var(--hit);place-items:center;border:0;padding:0;background:transparent;color:#fff;pointer-events:auto;touch-action:manipulation}
+#play-window-reset{left:calc(50% - 210 * var(--stage-unit) + var(--hit) + 6 * var(--stage-unit));font:700 calc(28 * var(--stage-unit)) system-ui,sans-serif;opacity:.3}
+#play-window-reset:active{opacity:.5}
+@media(hover:hover){#play-window-reset:hover{opacity:.5}}
 #stop svg{width:calc(32 * var(--stage-unit));height:auto;fill:currentColor;opacity:.3;pointer-events:none}
 #stop:active svg{scale:.9;opacity:.5}
 @media(hover:hover){#stop:hover svg{scale:.9;opacity:.5}}
-@media(pointer:coarse){:is(#stop,#result-back){--hit:max(44px,calc(40 * var(--stage-unit)));left:max(calc(var(--hit) / 2),calc(50% - 210 * var(--stage-unit)));top:max(calc(var(--hit) / 2),calc(50% - 150 * var(--stage-unit)))}}
+@media(pointer:coarse){:is(#stop,#result-back){--hit:max(44px,calc(40 * var(--stage-unit)));left:max(calc(var(--hit) / 2),calc(50% - 210 * var(--stage-unit)));top:max(calc(var(--hit) / 2),calc(50% - 150 * var(--stage-unit)))}
+#play-window-reset{left:max(calc(var(--hit) / 2 + var(--hit) + 6 * var(--stage-unit)),calc(50% - 210 * var(--stage-unit) + var(--hit) + 6 * var(--stage-unit)))}}
 
 .keys{display:none;grid-template-columns:repeat(4,1fr);gap:3px;margin:auto;width:66%;touch-action:none;user-select:none}
 .keys button{background:#231e3c;border:0;border-top:2px solid #62578f;color:#e1d5f6;min-height:63px;font:800 1rem ui-monospace,monospace;touch-action:none}
@@ -46,6 +50,10 @@ body[data-screen-mode=native] :is(#result-back,#stop){
  left:max(calc(env(safe-area-inset-left,0px) + var(--hit) / 2),calc(env(safe-area-inset-left,0px) + 30 * var(--stage-unit)));
  top:max(calc(env(safe-area-inset-top,0px) + var(--hit) / 2),calc(env(safe-area-inset-top,0px) + 30 * var(--stage-unit)))
 }
+body[data-screen-mode=native] #play-window-reset{
+ left:max(calc(env(safe-area-inset-left,0px) + var(--hit) / 2 + var(--hit) + 6 * var(--stage-unit)),calc(env(safe-area-inset-left,0px) + 30 * var(--stage-unit) + var(--hit) + 6 * var(--stage-unit)));
+ top:max(calc(env(safe-area-inset-top,0px) + var(--hit) / 2),calc(env(safe-area-inset-top,0px) + 30 * var(--stage-unit)))
+}
 @media(pointer:coarse){
  body[data-screen-mode=native] #result-back{--hit:calc(66 * var(--stage-unit))}
  body[data-screen-mode=native] :is(#result-back,#stop){
@@ -57,6 +65,7 @@ body:is([data-phase=playing],[data-phase=paused],[data-phase=replay],[data-picke
 body[data-phase=starting] #canvas{visibility:hidden}
 body[data-phase=starting] #stop{color:var(--stage-ink)}
 body:is([data-phase=starting],[data-phase=playing],[data-phase=replay]) #stop{display:grid}
+body[data-ui-style=nodenote]:is([data-phase=starting],[data-phase=playing],[data-phase=replay]) #play-window-reset{display:grid}
 body:is([data-phase=starting],[data-phase=playing],[data-phase=paused],[data-phase=ended],[data-phase=replay]) #canvas{height:100dvh;aspect-ratio:auto;touch-action:none}
 body[data-picker-exit] .field,body:is([data-phase=title],[data-phase=songs],[data-phase=difficulty],[data-phase=packs]) .field{display:none}
 body:not([data-phase=title]) .entry{display:none}

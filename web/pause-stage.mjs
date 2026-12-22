@@ -1,6 +1,7 @@
 import {drawOptionButton} from './settings-stage.mjs';
 import {drawStageText, setStageTextMode} from './glyph-stage.mjs';
 import {stageViewport} from './picker-stage.mjs';
+import {NODE_CHROME,nodeText,drawNodeWindowFrame} from './nodenote-style.mjs';
 
 // Re:LASER's own menu palette (MENU.draw / result): vivid blue active rows,
 // light blue idle rows, white panel and pixel glyph lettering.
@@ -101,9 +102,11 @@ export function pauseOptionCenter(layout, id) {
     y: row.y * layout.sy + layout.offsetY * layout.sy};
 }
 
-export function drawPauseStage(ctx, w, h, {mode = 'scratch', chart = null, focus = 0} = {}) {
+export function drawPauseStage(ctx, w, h, {mode = 'scratch', chart = null, focus = 0, uiStyle = 'nelaser'} = {}) {
   const L = pauseStageLayout(w, h, mode);
   setStageTextMode(ctx, mode);
+  const flat = uiStyle === 'nodenote';
+  const text = flat ? nodeText : drawStageText;
   const {blue, light, white, gray, veil} = PAUSE_COLORS;
   ctx.save();
   ctx.fillStyle = veil;
@@ -112,19 +115,29 @@ export function drawPauseStage(ctx, w, h, {mode = 'scratch', chart = null, focus
   ctx.translate(L.offsetX, L.offsetY);
   const {left, top, width, height} = L.panel;
   // Sharp white menu surface and solid blue header bar: the game's own menus.
-  ctx.fillStyle = white;
+  // WS4: the NODENOTE pause window is the same RESUME / RETRY / EXIT menu
+  // (B4) in flat chrome: ink header band, ink window frame, square rows,
+  // #88ddff active row, system font.
+  ctx.fillStyle = flat ? NODE_CHROME.white : white;
   ctx.fillRect(left, top, width, height);
-  ctx.fillStyle = blue;
+  ctx.fillStyle = flat ? NODE_CHROME.ink : blue;
   ctx.fillRect(left, top, width, L.headerHeight);
-  drawStageText(ctx, 'PAUSED', left + width / 2, top + L.headerHeight / 2 + 1, 24, 240, 'center', white);
+  if (flat) drawNodeWindowFrame(ctx, left, top, width, height);
+  text(ctx, 'PAUSED', left + width / 2, top + L.headerHeight / 2 + 1, 24, 240, 'center', white);
   const title = chart?.title ?? '', difficulty = chart?.difficulty ?? '';
-  if (title) drawStageText(ctx, title, left + width / 2, L.titleY, 10.5, 260, 'center', blue);
-  if (difficulty) drawStageText(ctx, difficulty, left + width / 2, L.difficultyY, 8, 260, 'center', gray);
+  if (title) text(ctx, title, left + width / 2, L.titleY, 10.5, 260, 'center', flat ? NODE_CHROME.ink : blue);
+  if (difficulty) text(ctx, difficulty, left + width / 2, L.difficultyY, 8, 260, 'center', flat ? NODE_CHROME.subtle : gray);
   L.rows.forEach((row, index) => {
     const active = index === focus;
     const x=row.centerX-row.radius,width=row.right-x;
-    drawOptionButton(ctx,x,row.y-row.radius,width,row.radius*2,active?blue:light);
-    drawStageText(ctx,row.label,x+width/2,row.y,15,width-24,'center',white);
+    if (flat) {
+      ctx.fillStyle = active ? NODE_CHROME.active : NODE_CHROME.blue;
+      ctx.fillRect(x, row.y - row.radius, width, row.radius * 2);
+      text(ctx, row.label, x + width / 2, row.y, 15, width - 24, 'center', NODE_CHROME.ink);
+    } else {
+      drawOptionButton(ctx,x,row.y-row.radius,width,row.radius*2,active?blue:light);
+      drawStageText(ctx,row.label,x+width/2,row.y,15,width-24,'center',white);
+    }
   });
   ctx.restore();
 }
