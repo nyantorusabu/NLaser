@@ -287,7 +287,9 @@ body[data-screen-mode=scratch] #chart-editor{height:100%;min-height:0}
 .replay-history-row{display:flex;align-items:center;gap:8px;min-width:0}
 .replay-history-row button{min-height:46px;border-radius:999px;padding:6px 14px;font:600 .88rem MenuPixel,MenuJapanese,system-ui,sans-serif;color:#fff;background:#aaccff;transition:background var(--dur-fast) var(--ease-out),color var(--dur-fast) var(--ease-out),transform var(--dur-fast) var(--ease-out)}
 .replay-history-row button:active{transform:scale(.98)}
-.replay-history-play{flex:1;min-width:0;text-align:left;overflow-wrap:anywhere}
+.replay-history-play{flex:1;min-width:0;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:1px;line-height:1.25;text-align:left;overflow-wrap:anywhere;padding:8px 16px}
+.replay-history-stamp{font-size:.68rem;opacity:.92;font-weight:600}
+.replay-history-main{font-size:.86rem;font-weight:700}
 .replay-history-play:hover,.replay-history-play:focus-visible{background:#6666ff}
 .replay-download-icon{flex:none;display:grid;place-items:center;width:46px;height:46px;padding:0!important;background:#e6efff!important;color:#6666ff!important}
 .replay-download-icon:hover,.replay-download-icon:focus-visible{background:#6666ff!important;color:#fff!important}

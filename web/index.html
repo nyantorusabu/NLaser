@@ -163,6 +163,7 @@
     <dt>FAR</dt><dd id="result-far"></dd>
     <dt>MISS</dt><dd id="result-miss"></dd>
     <dt>オススメOFFSET</dt><dd id="result-offset"></dd>
+    <div id="result-njust-row" hidden><dt>NJUST</dt><dd id="result-njust"></dd></div>
     <div id="result-just-row" hidden><dt>Just%</dt><dd id="result-just-percent"></dd></div>
    </dl>
   </div>
@@ -218,6 +219,8 @@
      <button id="option-touch-note" type="button" aria-pressed="false" aria-description="画面に見えているノートを直接タップします。長押しはノートに続く線を指で追います">ノート</button>
     </section>
     <section id="settings-display-panel" class="settings-panel options" aria-labelledby="settings-display" hidden>
+     <button id="option-judge-display" type="button" aria-label="判定表示モード" aria-description="Just：標準／E/LJust：Just幅の外側3分の2をEJust・LJustで表示し、リザルトにNJustを追加／Ms：ミリ秒誤差を表示／Per：Just%を表示">判定表示：Just</button>
+     <button id="option-judge-color" type="button" aria-label="判定カラー表示" aria-pressed="false" aria-description="NJust 紫、Just 緑、Far 黄色、Miss 赤で判定を色分けします">判定カラー：オフ</button>
      <button id="option-just-percent" type="button" aria-label="Just% 表示" aria-pressed="false" aria-description="プレイ中のJust%とリザルトのJust%を表示します">Just% 表示：オフ</button>
      <button id="option-timing-bar" type="button" aria-label="タイミングバー 表示" aria-pressed="false" aria-description="プレイ中にタイミング誤差バーを表示します">タイミングバー：オフ</button>
      <button id="option-initial-count" type="button" aria-label="開始前4カウント" aria-pressed="false" aria-description="最初のノーツの4拍前から、タップ音と中央上部の数字でお知らせします">開始前4カウント：オフ</button>

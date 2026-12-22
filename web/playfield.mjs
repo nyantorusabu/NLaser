@@ -282,7 +282,7 @@ export function drawFeedbackGlyph(ctx,p,kind,color) {
     if(!drawOriginalArt(ctx,'miss',p.x,p.y,p.size*12.5,{color,alpha:p.alpha}))drawMissCostumeMask(ctx,p,color);
     return;
   }
-  const word=FEEDBACK_TEXTS[kind];
+  const word=typeof p.label==='string'&&p.label?p.label:FEEDBACK_TEXTS[kind];
   if(!word)return;
   ctx.save();
   ctx.globalAlpha=p.alpha;
@@ -352,7 +352,7 @@ export function drawPlayHud(ctx, projection, w, h, chart, hud, effects, t, color
   for(const e of effects){
     if(!Number.isInteger(e.kind)||e.kind<1||e.kind>4)continue;
     const p=projectJudgmentFeedback(projection,e,t);
-    if(p)drawFeedbackGlyph(ctx,p,e.kind,e.color);
+    if(p)drawFeedbackGlyph(ctx,e.label?{...p,label:e.label}:p,e.kind,e.color);
   }
   ctx.globalAlpha=1;
 }

@@ -37,6 +37,7 @@ import {createNyaitterAccountClient,consumeNyaitterLinkOutcome} from './nyaitter
 import {readReplayExportPrefs,writeReplayExportPrefs,replayExportFrame,replayExportFrameLabel,replayExportTimeline,replayExportJudgementTime,replayExportAudioPlan} from './replay-export.mjs';
 import {downloadReplayWebM,isWebM,getReplayHeight,setReplayHeight} from './replay-webm.mjs';
 import {createFastReplayEncoder,canEncode} from './replay-webcodecs.mjs';
+import {readJudgeDisplayPrefs,writeJudgeDisplayPrefs,nextJudgeDisplayMode,judgmentFeedback,isNJust,formatJudgeErrorMs,judgementTimingText,JUDGE_DISPLAY_LABELS} from './judge-display.mjs';
 
 const builtInPlan=cataloguePlan(originalIndex,approvedAudio);
 export const bootAssetCount=6+builtInPlan.total;
@@ -129,12 +130,15 @@ let practiceFade=null, skipIntroMs=0, practiceMode='off';
 try{skipIntroMs=readSkipIntroMs(globalThis.localStorage);}catch{}
 try{practiceMode=readPracticeMode(globalThis.localStorage);}catch{}
 let lastTimingError=null, timingTicks=[];
+let judgeNJust=0;
 const justTracker=createJustPercentTracker(JUST_PERCENT_MISS_MS);
 let justDisplayEnabled=false, timingBarEnabled=false,initialCountEnabled=false,initialDisplay=null;
 const countSetting='nelaser-initial-four-count',countOutput=el('play-start-count');
 try{initialCountEnabled=globalThis.localStorage?.getItem(countSetting)==='1';}catch{}
 try{justDisplayEnabled=readJustDisplayPreference(globalThis.localStorage);}catch{}
 try{timingBarEnabled=readTimingBarPreference(globalThis.localStorage);}catch{}
+let judgeDisplay={mode:'just',color:false};
+try{judgeDisplay=readJudgeDisplayPrefs(globalThis.localStorage);}catch{}
 // The finish URL is only a navigation hint; the account screen always reads
 // the private session endpoint for the actual link state.
 let accountOutcome=null;
@@ -317,7 +321,7 @@ function clearPickerLoading(){
  document.body.removeAttribute?.('data-picker-exit');
  pickList.removeAttribute?.('aria-busy');
 }
-function clearHud(){effects=[];playbackJudgments.length=0;progressPointer=null;backColor=null;stop.style.color='';hud={combo:0,points:0,miss:0,far:0};justTracker.reset();lastTimingError=null;timingTicks=[];el('combo').textContent='';el('play-score').textContent='';el('play-just-percent').textContent='';el('play-timing-error').textContent='';}
+function clearHud(){judgeNJust=0;effects=[];playbackJudgments.length=0;progressPointer=null;backColor=null;stop.style.color='';hud={combo:0,points:0,miss:0,far:0};justTracker.reset();lastTimingError=null;timingTicks=[];el('combo').textContent='';el('play-score').textContent='';el('play-just-percent').textContent='';el('play-timing-error').textContent='';}
 function stopPlayCues(){noteCues?.stop();resumeCues.stop();initialDisplay=null;if(countOutput)countOutput.textContent='';}
 function stops(msg){autoMask=0;++startGeneration;cancelAnimationFrame(animation);++pauseGeneration;pausedInfo=null;pauseFocus=0;pauseButtonHover=false;currentPlay?.rankedController?.abort();currentPlay=null;resultScores?.set(null);stopPlayCues();resultSummary=null;recordingPlay=null;recordingFallback=null;recordAttempt=null;completedReplay=null;replayNotice='';playEntryEpoch=null;practiceFade=null;audioStartMs=0;activeSkipMs=0;stop.style.opacity='';canvas.style.cursor='';pauseStatus.textContent='';setPhase('idle');el('results').hidden=true;try{activeSource?.stop()}catch{}activeSource=null;activeBuffer=null;clearInput();camera?.reset();colors?.reset();clearHud();draw(0);if(msg)change(msg);}
 function leavePlay(){
@@ -644,7 +648,7 @@ function draw(t,palette,presentedAt,target=null){
   if(scene==='playing'||scene==='paused'||scene==='replay'){
     const uiColor=playHudColor(palette?.background??fieldDefaults.field);
     if(!target&&backColor!==uiColor){backColor=uiColor;stop.style.color=uiColor;}
-    drawPlayHud(ctx,projection,w,h,chart,hud,effects,t,uiColor,chart===practice ? undefined : {labels,mask:shownMask},mode,(justDisplayEnabled||target)?{justPercent:justTracker.percent()}:undefined,{safe,hud:hudOptions??{}});
+    drawPlayHud(ctx,projection,w,h,chart,hud,effects,t,uiColor,chart===practice ? undefined : {labels,mask:shownMask},mode,(justDisplayEnabled||judgeDisplay.mode==='per'||target)?{justPercent:justTracker.percent()}:undefined,{safe,hud:hudOptions??{}});
     if(chart!==practice)drawPlaybackProgress(ctx,w,h,t-chart.offset,chartEndMs,uiColor,progressPointer,playbackJudgments,mode,safe);
     if(timingBarEnabled&&(!hudOptions||hudOptions.timingBar!==false))drawTimingErrorBar(ctx,w,h,uiColor,lastTimingError,{ticks:timingTicks,nowMs:t,mode,safe});
     modLayer?.draw(t,ctx,w,h,screenProjection);
@@ -659,7 +663,7 @@ function draw(t,palette,presentedAt,target=null){
       ctx.save();ctx.globalAlpha=.55;
       const hudRight=mode==='native'?w-(Number.isFinite(safe.right)?safe.right:0)-70*unit:w/2+184*unit;
       const hudTop=mode==='native'?topInset+4*unit:h/2-180*unit;
-      const autoY=hudTop+(justDisplayEnabled?60:45)*unit;
+      const autoY=hudTop+((justDisplayEnabled||judgeDisplay.mode==='per')?60:45)*unit;
       drawStageText(ctx,'AUTO PLAY',hudRight,autoY,11*unit,120*unit,'right',uiColor);
       ctx.restore();
     }
@@ -713,7 +717,7 @@ function draw(t,palette,presentedAt,target=null){
     const reduced=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     drawResultStage(ctx,w,h,resultSummary,resultMotion(wasm,t-chart.offset,reduced),{
       gameMs:performance.now()-playerEpoch,reduced,mode,
-      showJustPercent:justDisplayEnabled,justPercent:resultSummary.justPercentText,
+      showJustPercent:resultSummary.showJustPercent??(justDisplayEnabled||judgeDisplay.mode==='per'),justPercent:resultSummary.justPercentText,
       replayActions:resultReplayActions(),
       replayNotice,
     });
@@ -1000,32 +1004,48 @@ function judgeAndPresent(t,heldMask,pressedMask,paint,exact){
   const combo=wasm.stat(3);hud={combo,points,miss:wasm.stat(2),far:wasm.stat(1)};
   const count=wasm.judgment_count();
   const feedback=wasm.feedback_count();
-  if(feedback){
-    const color=playHudColor(palette?.background??fieldDefaults.field);
-    for(let i=Math.max(0,feedback-80);i<feedback;i++){
-      const from=records[wasm.feedback_from(i)],to=records[wasm.feedback_to(i)];
-      const kind=wasm.feedback_kind(i);
-      if(kind!==4&&from.longHead)continue; // Keep Long MISS, hide successful Long labels without changing score/timing.
-      const f=wasm.feedback_fraction(i);
-      effects.push({kind,lane:from.lane+(to.lane-from.lane)*f,height:from.height+(to.height-from.height)*f,at:t,color});
-    }
-  }
-  if(effects.length)effects=effects.filter(e=>e.at+judgmentLife(e.kind)>=t).slice(-80);
+  // Judgements first so the Per display / Just% tracker already includes the
+  // current frame's events before the popup labels are built.
+  const entries=[];
   for(let i=0;i<count;i++){
     const kind=wasm.judgment_kind(i), errorMs=wasm.judgment_error_ms(i);
     const source=wasm.judgment_source?.(i)??1;
+    const note=wasm.judgment_note(i);
     justTracker.add(kind,errorMs);
+    if(isNJust(kind,errorMs))judgeNJust++;
     if(source===1&&(kind===1||kind===2||kind===3)&&Number.isFinite(errorMs))lastTimingError={kind,ms:errorMs};
     addTimingTick(timingTicks,{kind,errorMs,at:t,source});
+    entries.push({note,kind,errorMs,source});
   }
+  if(feedback){
+    const baseColor=playHudColor(palette?.background??fieldDefaults.field);
+    const percent=justTracker.percent();
+    for(let i=Math.max(0,feedback-80);i<feedback;i++){
+      const fromIndex=wasm.feedback_from(i),from=records[fromIndex],to=records[wasm.feedback_to(i)];
+      const kind=wasm.feedback_kind(i);
+      if(kind!==4&&from.longHead)continue; // Keep Long MISS, hide successful Long labels without changing score/timing.
+      const f=wasm.feedback_fraction(i);
+      let errorMs=0;
+      if(kind!==4){
+        const match=entries.find(entry=>entry.note===fromIndex&&entry.kind===kind&&entry.source===1);
+        errorMs=match?match.errorMs:0;
+      }
+      const style=judgmentFeedback(kind,errorMs,{mode:judgeDisplay.mode,color:judgeDisplay.color,percent,baseColor});
+      if(!style)continue;
+      effects.push({kind,lane:from.lane+(to.lane-from.lane)*f,height:from.height+(to.height-from.height)*f,at:t,
+        color:style.color,label:style.label??undefined,group:style.group});
+    }
+  }
+  if(effects.length)effects=effects.filter(e=>e.at+judgmentLife(e.kind)>=t).slice(-80);
   if(paint)draw(t,palette);
   // The original draws the bar before loading the current frame's judgment log.
   if(chart!==practice)for(let i=0;i<count;i++){
     const kind=wasm.judgment_kind(i);
     if(kind!==1)addPlaybackJudgment(playbackJudgments,kind,records[wasm.judgment_log_note(i)].time-chart.offset,chartEndMs);
   }
-  const justText=justDisplayEnabled?`Just% ${formatJustPercent(justTracker.percent())}`:'';
-  const timingText=lastTimingError?`${lastTimingError.kind===1?'JUST':lastTimingError.kind===2?'EARLY':'LATE'} ${formatTimingErrorMs(lastTimingError.ms)}`:'';
+  const percentVisible=justDisplayEnabled||judgeDisplay.mode==='per';
+  const justText=percentVisible?`Just% ${formatJustPercent(justTracker.percent())}`:'';
+  const timingText=judgementTimingText(lastTimingError,{mode:judgeDisplay.mode,percent:justTracker.percent()});
   const key=`${combo}:${points}:${justText}:${timingText}`;
   if(key!==lastHUD){
     lastHUD=key;el('combo').textContent=combo?`${combo} COMBO`:'';
@@ -1063,19 +1083,26 @@ function showResult(){
   const justPercentText=formatJustPercent(justPercent);
   if(!auto&&recordingPlay)recordCompletedPlay(recordingPlay,score,rank,undefined,justPercent==null?undefined:roundJustPercent(justPercent,2),recordingFallback);
   recordingPlay=null;recordingFallback=null;
+  const judgeMode=judgeDisplay.mode, judgeColor=Boolean(judgeDisplay.color);
+  const njust=judgeMode==='eljust'?judgeNJust:0;
+  const showJustPercentOption=justDisplayEnabled||judgeMode==='per';
   resultSummary={
     recommendedOffset:Number.isFinite(delta)?{value:inputOffset+delta,delta}:null,
     title:chart.title,difficulty:chart.difficulty,author:typeof chart.author==='string'?chart.author:'',
     rank,score:formatScore(score),
-    counts:published.counts,
+    counts:published.counts,njust,judgeMode,judgeColor,showJustPercent:showJustPercentOption,
     justPercent,justPercentText,auto,
   };
   syncResultSource();
-  el('result-just-row').hidden=!justDisplayEnabled;
-  el('result-just-percent').textContent=justDisplayEnabled?justPercentText:'';
+  el('result-just-row').hidden=!showJustPercentOption;
+  el('result-just-percent').textContent=showJustPercentOption?justPercentText:'';
   resultBackdrop=drawnTime;resultEpoch=performance.now();
   for(const field of ['title','difficulty','rank','score'])el('result-'+field).textContent=resultSummary[field];
-  ['just','far','miss'].forEach((name,i)=>{el('result-'+name).textContent=resultSummary.counts[i];});
+  el('result-just').textContent=String(judgeMode==='eljust'?Math.max(0,published.counts[0]-njust):published.counts[0]);
+  el('result-far').textContent=String(published.counts[1]);
+  el('result-miss').textContent=String(published.counts[2]);
+  el('result-njust-row').hidden=judgeMode!=='eljust';
+  el('result-njust').textContent=judgeMode==='eljust'?String(njust):'';
   const recommendation=resultSummary.recommendedOffset;
   el('result-offset').textContent=recommendation
     ?`${recommendation.value} (${recommendation.delta>=0?'+':''}${recommendation.delta})`
@@ -1392,7 +1419,10 @@ function replayHistoryRow(item,{onPlay,onDownload}){
  const wrap=document.createElement('div');wrap.className='replay-history-row';
  const stamp=replayHistoryStamp(item);
  const row=document.createElement('button');row.type='button';row.className='replay-history-play';
- row.textContent=stamp+' · '+item.locator.title+' / '+item.locator.difficulty+' · '+item.score;
+ const stampLine=document.createElement('span');stampLine.className='replay-history-stamp';stampLine.textContent=stamp+' · '+item.score;
+ const mainLine=document.createElement('span');mainLine.className='replay-history-main';
+ mainLine.textContent=item.locator.title+' / '+item.locator.difficulty;
+ row.append(stampLine,mainLine);
  row.setAttribute('aria-label','リプレイ '+item.locator.title+' / '+item.locator.difficulty+' '+item.score+' '+stamp);
  row.addEventListener('click',()=>void onPlay());
  wrap.append(row);
@@ -2771,6 +2801,13 @@ function renderDisplayOptions(){
   barToggle.textContent='タイミングバー：'+(timingBarEnabled?'オン':'オフ');
   barToggle.setAttribute?.('aria-pressed',String(timingBarEnabled));
  }
+ const judgeToggle=el('option-judge-display');
+ if(judgeToggle)judgeToggle.textContent='判定表示：'+(JUDGE_DISPLAY_LABELS[judgeDisplay.mode]??'Just');
+ const judgeColorToggle=el('option-judge-color');
+ if(judgeColorToggle){
+  judgeColorToggle.textContent='判定カラー：'+(judgeDisplay.color?'オン':'オフ');
+  judgeColorToggle.setAttribute?.('aria-pressed',String(judgeDisplay.color));
+ }
 }
 el('option-initial-count')?.addEventListener('click',()=>{
  initialCountEnabled=!initialCountEnabled;
@@ -2786,6 +2823,16 @@ el('option-just-percent')?.addEventListener('click',()=>{
 el('option-timing-bar')?.addEventListener('click',()=>{
  timingBarEnabled=!timingBarEnabled;
  try{writeTimingBarPreference(globalThis.localStorage,timingBarEnabled);}catch{}
+ renderDisplayOptions();
+});
+el('option-judge-display')?.addEventListener('click',()=>{
+ judgeDisplay={...judgeDisplay,mode:nextJudgeDisplayMode(judgeDisplay.mode)};
+ try{judgeDisplay=writeJudgeDisplayPrefs(globalThis.localStorage,judgeDisplay);}catch{}
+ renderDisplayOptions();
+});
+el('option-judge-color')?.addEventListener('click',()=>{
+ judgeDisplay={...judgeDisplay,color:!judgeDisplay.color};
+ try{judgeDisplay=writeJudgeDisplayPrefs(globalThis.localStorage,judgeDisplay);}catch{}
  renderDisplayOptions();
 });
 renderDisplayOptions();

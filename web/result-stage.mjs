@@ -1,6 +1,7 @@
 import {drawStageText,setStageTextMode} from './glyph-stage.mjs';
 import {drawOriginalArt} from './original-art.mjs';
 import {uiStageViewport} from './picker-stage.mjs';
+import {JUDGE_COLORS} from './judge-display.mjs';
 
 const BLUE='#6666ff', WHITE='#ffffff', GRAY='#aaaaaa';
 // The source-derived coordinates and scene clock are sampled in Rust.
@@ -41,6 +42,24 @@ function drawRecommendedOffset(ctx,offset,gameMs,reduced){
   Array.from(text).forEach((char,i)=>drawStageText(ctx,char,x,241+i*8,9,10,'center',color));
  drawStageText(ctx,offset?String(offset.value):'-',65,264,18,76,'center',color);
  if(offset)drawStageText(ctx,`(${offset.delta>=0?'+':''}${offset.delta})`,65,279,7.5,76,'center',color);
+}
+// Result count rows in stage units. The default (Just) layout keeps the
+// original three rows; E/LJust inserts an NJUST row and shows pure Just.
+export function resultCountRows(counts=[0,0,0],{judgeMode='just',njust=0}={}){
+ if(judgeMode==='eljust'){
+  const pure=Math.max(0,(counts[0]??0)-njust);
+  return [
+   {id:'just',label:'JUST',value:pure,labelX:20,x:125,y:300,group:'just'},
+   {id:'njust',label:'NJUST',value:njust,labelX:8,x:125,y:316,group:'njust'},
+   {id:'far',label:'FAR',value:counts[1]??0,labelX:15,x:120,y:332,group:'far'},
+   {id:'miss',label:'MISS',value:counts[2]??0,labelX:10,x:115,y:348,group:'miss'},
+  ];
+ }
+ return [
+  {id:'just',label:'JUST',value:counts[0]??0,labelX:20,x:125,y:306,group:'just'},
+  {id:'far',label:'FAR',value:counts[1]??0,labelX:15,x:120,y:326,group:'far'},
+  {id:'miss',label:'MISS',value:counts[2]??0,labelX:10,x:115,y:346,group:'miss'},
+ ];
 }
 export function drawResultStage(ctx,w,h,state,frame,{gameMs=0,reduced=false,mode='scratch',showJustPercent=false,justPercent='',replayActions=[],replayNotice=''}={}){
 
@@ -93,14 +112,18 @@ export function drawResultStage(ctx,w,h,state,frame,{gameMs=0,reduced=false,mode
   drawStageText(ctx,replayNotice,width/2,68+sourceHeight,10,width-15,'center',BLUE);
  }
  ctx.save();ctx.translate(0,extraBottom);
- ['JUST','FAR','MISS'].forEach((name,i)=>{
-  drawStageText(ctx,name,[20,15,10][i],306+i*20,12,60,'left',BLUE);
-  drawStageText(ctx,String(state.counts[i]),[125,120,115][i],306+i*20,12,61,'right',GRAY);
- });
+ const judgeMode=state.judgeMode??'just',judgeColor=Boolean(state.judgeColor);
+ const rows=resultCountRows(state.counts??[0,0,0],{judgeMode,njust:state.njust??0});
+ for(const row of rows){
+  const tone=judgeColor?JUDGE_COLORS[row.group]:null;
+  drawStageText(ctx,row.label,row.labelX,row.y,12,60,'left',tone??BLUE);
+  drawStageText(ctx,String(row.value),row.x,row.y,12,61,'right',tone??GRAY);
+ }
  drawRecommendedOffset(ctx,state.recommendedOffset,gameMs,reduced);
  if(showJustPercent){
-  drawStageText(ctx,'Just%',10,293,10,52,'left',BLUE);
-  drawStageText(ctx,String(justPercent||'--'),125,293,10,61,'right',GRAY);
+  const justY=judgeMode==='eljust'?283:293;
+  drawStageText(ctx,'Just%',10,justY,10,52,'left',BLUE);
+  drawStageText(ctx,String(justPercent||'--'),125,justY,10,61,'right',GRAY);
  }
  ctx.translate(extraCenter,0);
  dot(ctx,240,360,scoreDiameter,BLUE);
