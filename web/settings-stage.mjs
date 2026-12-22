@@ -52,11 +52,24 @@ export function settingsLayout(w,h,mode='scratch',{safeBottomPx=0,safeTopPx=0}={
  const tall=mode==='native'&&height>360.5;
  const safeUnits=tall?Math.max(0,Number(safeBottomPx)||0)/sy:0;
  const safeTop=tall?Math.max(0,Number(safeTopPx)||0)/sy:0;
+ const tabsY=tall?Math.max(303,height-35-22-safeUnits):303;
+ // Full portrait keeps the authored 4:3 content box (y 35..285) only when
+ // there is no extra height. Otherwise the scrollable/clipped option area
+ // grows from the heading down to just above the bottom tab row, so the
+ // list uses the whole stage without a blank gulf below the old 250-unit box.
+ const contentTop=35+safeTop;
+ const contentBottom=tall?Math.max(285,Math.max(303,tabsY)-18):285;
+ // Tall Full also spreads the screen tab's authored rows across the same
+ // content area instead of leaving a blank gulf below the modes row. The
+ // mapping keeps the authored order and relative spacing; 4:3 and wide
+ // Full are the identity, so the authored layout is untouched there.
+ const spreadTop=contentTop-15,spreadBottom=contentBottom;
+ const spread=tall?y=>spreadTop+(y-20)/(285-20)*(spreadBottom-spreadTop):y=>y;
  // Keep the authored stacked GAME/VOICE groups and key targets. Only the
  // horizontal tracks grow; the SFX-offset spur stays a right-edge control.
  const placedBars=Object.fromEntries(Object.entries(bars).map(([id,bar])=>{
   const spur=id==='option-sfx-offset';
-  const placed={...bar,x:bar.x+dx*(spur?1:.5),length:bar.length+(spur?0:dx)};
+  const placed={...bar,x:bar.x+dx*(spur?1:.5),length:bar.length+(spur?0:dx),y:spread(bar.y)};
   if(tall&&dx===0){
    if(spur){
     // Preserve the authored left anchor (spur left = 370, aligned 10 units
@@ -73,26 +86,20 @@ export function settingsLayout(w,h,mode='scratch',{safeBottomPx=0,safeTopPx=0}={
  }));
  const controls={'settings-close':[0,0,50,height]};
  for(const [id,{x,y,length}] of Object.entries(placedBars))controls[id]=[x-length/2-10,y-15,length+20,20];
- for(let i=0;i<4;i++)controls['rebind-'+(i+1)]=[120+50*i,120,40,40];
+ for(let i=0;i<4;i++)controls['rebind-'+(i+1)]=[120+50*i,spread(120),40,40];
  const addRow=(items,id,y,h)=>{
   const col=(width-81)/items.length;
-  for(const [i,[key]] of items.entries())controls[id(key)]=[80+col*i,y,col-10,h];
+  for(const [i,[key]] of items.entries())controls[id(key)]=[80+col*i,spread(y),col-10,h];
  };
  addRow(MODES,key=>'option-mode-'+key,271,30);
  // Keep the authored labels intact at 4:3; Full distributes only extra width.
  let tabX=80;
- const tabsY=tall?Math.max(303,height-35-22-safeUnits):303;
  for(const [id,,base] of TABS){
   const tabWidth=base+dx/TABS.length;
   controls[id]=[tabX,tabsY,tabWidth,35];tabX+=tabWidth+4;
  }
- // Full portrait keeps the authored 4:3 content box (y 35..285) only when
- // there is no extra height. Otherwise the scrollable/clipped option area
- // grows from the heading down to just above the bottom tab row, so the
- // list uses the whole stage without a blank gulf below the old 250-unit box.
- const contentTop=35+safeTop;
- const contentBottom=tall?Math.max(285,Math.max(303,tabsY)-18):285;
- return {...L,mode,tall,safeTop,controls,bars:placedBars,options:[78,contentTop,width-90,contentBottom-contentTop]};
+ return {...L,mode,tall,safeTop,controls,bars:placedBars,options:[78,contentTop,width-90,contentBottom-contentTop],
+  headings:{game:spread(20),voice:spread(180)},captionY:tall?tabsY-12:345};
 }
 export function roundedStroke(ctx,x1,x2,y,size,color){
  // A zero-length round-capped stroke is not painted by Canvas, so a pill
@@ -131,7 +138,7 @@ function drawSlider(ctx,{x,y,length,label},part,width,full,flat,trimmed=false){
   text(ctx,label,left-116+(flat?5:0),y,12,88);
  }else{
   // OPTION.draw jv/jx/jy and its titleless jA bar: a small side spur.
-  const spurLeft=left,spurRight=trimmed?Math.min(width-29,left+length):Math.min(width-(full?16:0),left+110);
+  const spurLeft=left,spurRight=trimmed?Math.min(width-29,left+length):Math.min(width-16,left+110);
   paintSpan(spurLeft,spurRight,y,30,white);
   paintSpan(spurLeft,spurRight,y,25,blue);
   // This game-only caption must not cross the SFX rail on the preceding row.
@@ -216,8 +223,11 @@ export function drawSettings(ctx,L,state,chrome){
  }
  const region=controls[state.focus];
  if(region)focus(ctx,...region);
- if(state.status)text(ctx,state.status,276,345,10,396,'center',inkColor);
- else if(chrome.caption)text(ctx,chrome.caption,chrome.captionX,chrome.captionY,chrome.captionSize,425,'center',flat?inkColor:active);
+ // The hint line sits below the content in 4:3; in tall Full it rides just
+ // above the bottom tab row instead of floating mid-stage.
+ const captionY=L.captionY??345;
+ if(state.status)text(ctx,state.status,276,captionY,10,396,'center',inkColor);
+ else if(chrome.caption)text(ctx,chrome.caption,chrome.captionX,captionY,captionSize,425,'center',flat?inkColor:active);
 }
 // UI.slider (am/an): drag speed or SFX offset along its authored inner
 // stroke; the 10-unit padding on either side clamps to that edge.
@@ -342,6 +352,9 @@ export function mountSettingsStage(root,canvas,getWasm,{getProfileSources}={}){
   const safeBottom=parseFloat(style.getPropertyValue('--settings-safe-bottom'))||0;
   const safeTop=parseFloat(style.getPropertyValue('--settings-safe-top'))||0;
   const L=liveLayout=settingsLayout(w,h,document.body.dataset.screenMode,{safeBottomPx:safeBottom,safeTopPx:safeTop});
+  // Tall Full distributes the option rows across the whole content area
+  // instead of leaving a blank gulf below the last row.
+  root.classList.toggle('settings-tall',Boolean(L.tall));
   const scale=Math.min(window.devicePixelRatio||1,2);
   const dw=Math.round(w*scale),dh=Math.round(h*scale);
   if(canvas.width!==dw||canvas.height!==dh){canvas.width=dw;canvas.height=dh;}

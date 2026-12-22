@@ -16,11 +16,17 @@ test('OPTION.draw anchors the back rail and four keys on the authored stage',()=
  assert.equal(portrait.sx,portrait.sy,'portrait settings do not distort art or text');
  assert.equal(portrait.py,0,'portrait exposes the full settings stage');
  assert.equal(portrait.controls['settings-close'][3],portrait.height);
- assert.equal(portrait.controls['option-mode-native'][1],271);
- assert.equal(portrait.bars['option-music'].y,stage.bars['option-music'].y);
+ // Tall Full spreads the screen rows down the content area (spread maps the
+ // authored 20..285 span onto 20..885 here), so the mode row and the audio
+ // bars move down from their authored rows while keeping their order.
+ const spread=y=>20+(y-20)*865/265;
+ assert.ok(Math.abs(portrait.controls['option-mode-native'][1]-spread(271))<1e-9);
+ assert.ok(Math.abs(portrait.bars['option-music'].y-spread(205))<1e-9);
  const wide=settingsLayout(1560,480,'native');
- for(const l of [portrait,wide])for(let i=1;i<=4;i++)
+ for(const l of [wide])for(let i=1;i<=4;i++)
   assert.deepEqual(l.controls['rebind-'+i],stage.controls['rebind-'+i]);
+ for(let i=1;i<=4;i++)
+  assert.deepEqual(portrait.controls['rebind-'+i],[stage.controls['rebind-'+i][0],spread(120),40,40]);
  // Both rows must use Full's extra width; button height and margins stay authored.
  for(const ids of [['option-mode-scratch','option-mode-native'],['settings-screen','settings-touch','settings-display','settings-system','settings-files','settings-ui-style','settings-account','settings-resources']]){
   const dx=(wide.width-480)/ids.length;
@@ -47,7 +53,7 @@ test('square option pills fill a closed rounded path instead of a zero-length st
  assert.deepEqual(ops,[]);
 });
 
-test('portrait Full moves only the tab row to the bottom and trims right-edge caps around SFX',()=>{
+test('portrait Full spreads the rows down the content area and trims right-edge caps around SFX',()=>{
  const stage=settingsLayout(480,360,'scratch');
  const tall=settingsLayout(393,851,'native');
  assert.ok(tall.height>1000,'portrait Full exposes a tall authored-width plane');
@@ -65,10 +71,12 @@ test('portrait Full moves only the tab row to the bottom and trims right-edge ca
   assert.ok(Math.abs(bar.x-bar.length/2-sc.x+sc.length/2)<1e-9,'left edge stays authored');
   assert.ok(bar.x+bar.length/2+12.5<=tall.width-14,id+' round cap keeps a right margin');
  }
- // SFX OFFSET keeps its authored left anchor and row relative to SFX (x=305/150 at y=235).
+ // SFX OFFSET keeps its authored left anchor and its row gap to SFX, scaled
+ // by the same tall spread as every other screen row.
  const spur=tall.bars['option-sfx-offset'],source=stage.bars['option-sfx-offset'];
- assert.equal(spur.y,source.y);
- assert.equal(spur.y-tall.bars['option-sfx'].y,source.y-stage.bars['option-sfx'].y);
+ const tallSpread=y=>20+(y-20)*(tall.options[1]+tall.options[3]-20)/265;
+ assert.ok(Math.abs(spur.y-tallSpread(255))<1e-9,'the spur row spreads with the screen');
+ assert.ok(Math.abs((spur.y-tall.bars['option-sfx'].y)-(source.y-stage.bars['option-sfx'].y)*(tall.options[1]+tall.options[3]-20)/265)<1e-9,'the spur keeps its scaled gap to SFX');
  assert.ok(Math.abs((spur.x-spur.length/2)-(source.x-source.length/2))<1e-9,'the spur keeps its authored left anchor');
  assert.ok(spur.x-spur.length/2+spur.length+15<=tall.width-14,'the spur white cap keeps a right margin');
  assert.equal(settingsLayout(1560,480,'native').controls['settings-screen'][1],303,'wide Full keeps the authored row');
