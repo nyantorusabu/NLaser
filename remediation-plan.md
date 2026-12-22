@@ -1080,3 +1080,32 @@
   revocation UI, and the browser fixture for the sample plugin and
   the approval flow (all browser tests skip here). No push, no merge,
   no deploy file touched; 013.nyaitter.jp is legacy and untouched.
+- 2026-12-23 (phase 2 published): all user decisions from 02:54 JST applied and
+  published to game.nyaitter.jp/play/013/. WS8 parser (b) implemented
+  (b43bbfc–23cccc0); WS5 tutorial Mod flipped on + HOW2 channels + STG
+  compatibility recorded (43ffffa, c17fec8); WS4 palette kept #88ddff only.
+  Publish route self-resolved: NHub repo nyantorusabu/NHub, workflow
+  .github/workflows/deploy-game-pages.yml, pin nelaser-source.json. Branch
+  muse/remediation-1222 pushed to origin as c17fec8 (NOT merged to NLaser
+  main — main stays 3ffadb9, legacy 013.nyaitter.jp untouched). Verification
+  on the Oracle server via ssh-2.nyaitter.jp (cargo 1.93.0, wasm target,
+  node 22): cargo test 35/35 pass; fetch-original SHA matches pinned
+  7eff6921…b2b68; sh build.sh release build finished; node tools/package.mjs
+  passes; full node suite 692 tests, 455 pass, 2 fail (pre-existing
+  song-audio-grouping x2, identical to baseline), 235 skipped.
+  title-landing is a genuine flake (fails ~1/3 isolated runs on Oracle,
+  passes in the full suite) — timing-sensitive, not a regression.
+  NHub pin updated to c17fec8 (a7e34a4, pushed to NHub main); repo vars
+  NE_PAGES_TARGET=game.nyaitter.jp and NE_PAGES_RELEASE_READY=true set;
+  workflow_dispatch deploy=true run 51136526305 succeeded (build +
+  deploy jobs, including the workflow's own verify-published-commit step).
+  Live: https://game.nyaitter.jp/ne-build.json returns commit a7e34a4,
+  gameCommit c17fec8; https://game.nyaitter.jp/play/013/ HTTP 200 and
+  serves the Ne:Laser index. NE_PAGES_AUTOPUBLISH deliberately NOT set
+  (first-publish-then-confirm per NHub README). REMAINING: live-browser
+  play check of the deployed site (title/song select/play, tutorial Mod
+  in real play, HOW2 gate before enabling it); WS8 real app host adapter
+  + event delivery in app.mjs, approval screen + revocation UI, browser
+  fixture for the sample plugin; HEI/DIS exact meaning; D01 Full
+  coordinates beyond settings rows; D04 hidden-note work; WPE WebKit /
+  iOS / low-end Android.
