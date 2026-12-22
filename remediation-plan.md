@@ -1,8 +1,14 @@
 # NLaser remediation plan — 2026-12-22
 
 - Branch: `muse/remediation-1222`, from main `3ffadb9`. No push, no publish/deploy.
-  Publishable quality is the goal; speed is not. Workstream by workstream,
-  each verified before the next lands. Small meaningful commits on this branch.
+  Publishable quality is the goal; speed is not. "急がない" means
+  "proceed CAREFULLY", not "proceed slowly" (user 2026-12-23 00:42 JST):
+  workstreams run IN PARALLEL wherever their files do not collide —
+  independent flows get their own subagent at the same time, instead of
+  one-by-one. Carefulness is not dropped: every flow verifies (tests,
+  build, original cross-check) every time. Files that may collide
+  (`app.mjs` and the like) are resolved by rebasing onto the latest
+  branch state before landing. Small meaningful commits on this branch.
 - Sources: `understanding-code-dive.md`, `understanding-ui-animation.md`,
   `understanding-mod-sprite3.md` (all uncommitted, read-only), `Tasks.md`,
   `HANDOFF.md`, `AGENTS.md`, `~/workspace/user/files/HANDOFF_2026-12-22_0_inm9.md`,
@@ -536,6 +542,21 @@
   smoothly), export to Sb3 is Sprite3-ification for compatibility.
   WS5's Runner/export design is solidified on this, together with the
   Hikkaku correction.
+- 2026-12-23 00:42 JST: user corrected "急がない" — it means "proceed
+  CAREFULLY", not "proceed slowly". Approach changed to parallel:
+  WS3 (already running), WS4, WS5, WS7, WS8-design now run
+  simultaneously wherever their files do not collide, with verification
+  every time and rebase-before-landing for shared files (app.mjs etc.).
+  Plan header updated accordingly.
+- 2026-12-23 00:44 JST: WS8 design done — contract written to
+  `docs/plugin-system.md` (uncommitted, no application code changed).
+  Flagged open point (§11): the Mod sandbox parses a TS subset that
+  rejects class/try/async/?. /spread, while R1 says a Plugin executes JS
+  directly, "fairly freely" — step (2) must explicitly choose (a) plugins
+  in the TS subset (needs the user's word) or (b) a new JS parser +
+  bounded interpreter reusing mod-interpreter.mjs budget machinery.
+  The contract does not decide this. WS3 has also landed its first
+  commit (6f013c6, one-tap link test).
 - 2026-12-22 23:49 JST: WS1 done on branch `muse/remediation-1222`
   (unpushed). Header removed on every picker screen; rail redrawn as the
   original three strokes; sort at original positions; FILTER in the list
@@ -559,3 +580,41 @@
   skip here). Full suite 536 tests, 351 pass, 3 pre-existing failures,
   182 skipped, vs baseline 527/344/3/180 — no regressions. Tasks.md D02
   updated. Live-browser feel of the ring replay is still unconfirmed.
+- 2026-12-23 (WS3 partial, 5 sub-steps landed on branch
+  `muse/remediation-1222`, unpushed): S1 one-tap link pinned by test
+  (6f013c6 — `toggleSelectionLinks` already connected 2+ selected notes
+  in one call; new tests pin the 2-note connect/disconnect and the
+  1-selected no-op). S3 meta edited inline in the editor dock (219b4eb —
+  title/BPM/offset/difficulty/level fields in the Map panel via
+  `updateMeta` with undo; the picker redirect is gone; browser test now
+  edits the level in-editor and the export asserts it). S2 guide tool
+  and guide height visible in every style (80e91aa — guide button
+  unhidden in Ne:013 with authored/Full/NODENOTE rects, height slider
+  while placing guides, guides drawn in Ne:013 too, pressed-state icon
+  in all styles; browser test now exercises guide + height in Ne:013).
+  S4 touch-drag separation extracted as pure `classifyEditorDrag` and
+  pinned (bf37b3e — pinch-pan / range-select / timeline-pan /
+  pointer-drag / tap, 7 tests; handler behaviour unchanged). S5 craft
+  buttons honestly disabled without a selection (acc8bcb — Intersect
+  needs two, the rest one; greyed on Canvas; `selectionNeeded` pinned).
+  Evidence: full node suite 547 tests, 319 pass, 3 pre-existing
+  failures (pause-stage palette, song-audio-grouping x2, identical to
+  the 536/308/3/225 baseline measured at WS3 start), 225 skipped;
+  `node tools/package.mjs` succeeds. `cargo test --locked` and
+  `sh build.sh` could NOT run in this shell (no cargo/rustup installed
+  on this VM); `web-dist/rustlaser.wasm` was already present. The
+  title-landing test failed once under full-suite parallel load and
+  passed alone and on re-run — flaky timing, unrelated. Browser tests
+  all skip here (RELASER_BROWSER_DEPS unset), so the new browser
+  assertions (in-editor meta edit, Ne:013 guide + height) are
+  unexecuted, not verified. REMAINING for WS3 (not landed): the
+  Canvas-only hit layer (removing the `opacity:0` HTML-button double
+  structure), the Mod screen as an in-screen Canvas panel (no
+  `.editor-mods` dialog), the export `<details>` + Hub form as a
+  separate screen, parameterised craft (or removal), waveform,
+  metronome, jump-to-beat, autosave indicator beyond the existing
+  not-saved/saved label, and live-browser verification of the landed
+  sub-steps. HEI/DIS: the dive could not confirm their exact original
+  meaning; zoom is the DIS (distance) slider and the guide-height
+  slider is the HEI-adjacent control, both now visible in all styles —
+  recorded as unconfirmed, not decided. Tasks.md D05 updated.
