@@ -1,0 +1,65 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
+import {dirname,join} from 'node:path';
+
+const root=join(dirname(fileURLToPath(import.meta.url)),'..');
+const read=name=>readFileSync(join(root,name),'utf8');
+
+// Replay history/export/progress, the picker info panel and the result
+// scoreboard must not use <dialog>/showModal: replay goes through the Canvas
+// overlay (replay-overlay.mjs), the other two are non-modal panels toggled
+// with hidden. The editor's own <details>-based menus are out of scope.
+test('no <dialog> element remains in the served markup',()=>{
+ const html=read('web/index.html');
+ assert.equal((html.match(/<dialog\b/g)??[]).length,0,'index.html must not contain <dialog>');
+ assert.doesNotMatch(html,/replay-history-dialog" class="replay-history-dialog"/);
+ assert.doesNotMatch(html,/replay-export-dialog" class="replay-export-dialog"/);
+ assert.doesNotMatch(html,/replay-export-progress" class="replay-export-progress"/);
+ // Picker info is a plain panel now, hidden until opened.
+ assert.match(html,/<div id="picker-info-dialog" role="dialog"[^>]*hidden>/);
+});
+
+test('app wires the replay Canvas overlay instead of dialogs',()=>{
+ const app=read('web/app.mjs');
+ assert.match(app,/import \{mountReplayOverlay\} from '\.\/replay-overlay\.mjs'/);
+ assert.match(app,/const replayOverlay=mountReplayOverlay\(\)/);
+ assert.doesNotMatch(app,/showModal\(\)/);
+ assert.doesNotMatch(app,/el\('replay-history-dialog'\)/);
+ assert.doesNotMatch(app,/el\('replay-export-dialog'\)/);
+ assert.doesNotMatch(app,/el\('replay-export-progress'\)/);
+ assert.doesNotMatch(app,/el\('replay-export-progress-bar'\)/);
+ assert.doesNotMatch(app,/renderExportChoices/);
+ assert.doesNotMatch(app,/historyDialogMessage/);
+ assert.match(app,/replayOverlay\.show\(\{kind:'history'/);
+ assert.match(app,/replayOverlay\.show\(\{kind:'progress'/);
+ assert.match(app,/exportOverlayModel\(\)/);
+ // Picker info panel uses the hidden toggle, never showModal/close().
+ assert.match(app,/pickerInfoDialog\.hidden=false/);
+ assert.match(app,/function closePickerInfo\(\)/);
+ assert.doesNotMatch(app,/pickerInfoDialog\.(showModal|close)\(/);
+});
+
+test('result scoreboard is a non-modal panel',()=>{
+ const board=read('web/scoreboard-result.mjs');
+ assert.doesNotMatch(board,/mk\('dialog'/);
+ assert.doesNotMatch(board,/showModal\(\)/);
+ assert.doesNotMatch(board,/\.open\b/);
+ assert.match(board,/mk\('div','result-scoreboard'\)/);
+ assert.match(board,/get open\(\)\{return !dialog\.hidden;\}/);
+ assert.match(board,/aria-expanded/);
+});
+
+test('replay overlay keeps the historic ids the browser tests use',()=>{
+ const overlay=read('web/replay-overlay.mjs');
+ assert.match(overlay,/replay-history-dialog-close/);
+ assert.match(overlay,/replay-history-dialog-list/);
+ assert.match(overlay,/replay-export-start/);
+ assert.match(overlay,/replay-export-cancel/);
+ assert.match(overlay,/replay-export-abort/);
+ assert.match(overlay,/replay-export-detail/);
+ // The overlay never creates a <dialog> element itself.
+ assert.doesNotMatch(overlay,/createElement\('dialog'\)/);
+ assert.doesNotMatch(overlay,/showModal\(\)/);
+});

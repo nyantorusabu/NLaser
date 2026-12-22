@@ -15,6 +15,7 @@ import {nodeSearchMatch,drawNodeWindowFrame} from './nodenote-style.mjs';
 import {createTitleMusic} from './title-music.mjs';
 import {createMenuPreview} from './menu-preview.mjs';
 import {collectFilterDifficulties} from './filter-model.mjs';
+import {mountReplayOverlay} from './replay-overlay.mjs';
 import {audioPreferences,sfxTiming} from './audio-preferences.mjs';
 import {bindSfxControls,createSfxBus,createNoteCues,createResumeCues,preloadSfxBank,defaultSfxOffsetMs} from './sfx.mjs';
 import {approvedAudio,isScratchSoundAsset} from './original-audio.mjs';
@@ -248,6 +249,9 @@ const menuPreview=createMenuPreview({
  settings:()=>phase==='settings',decode:decodeTrack,discard:discardTrackDecode,
  blocked:()=>phase==='title',
 });
+// Replay history, export and export progress are drawn on one Canvas overlay
+// (replay-overlay.mjs); no <dialog> is used for them.
+const replayOverlay=mountReplayOverlay();
 try {
  const saved=globalThis.localStorage?.getItem('rustlaser-screen-mode');
  if(saved==='scratch')screenMode='scratch';
@@ -1584,137 +1588,158 @@ el('replay-history-toggle').addEventListener('click',()=>{
 el('replay-history-more').addEventListener('click',e=>void renderReplayHistory(e.currentTarget.dataset.cursor));
 
 // ---------------------------------------------------------------------------
-// Direct replay history dialog (picker and result shortcuts share this list).
+// Direct replay history on the Canvas overlay (picker and result shortcuts
+// share this list). The settings-panel inline list above stays as it is.
 // ---------------------------------------------------------------------------
-let historyDialogLoad=0;
-function historyDialogMessage(text){
- const status=el('replay-history-dialog-status');if(!status)return;
- status.textContent=text||'';status.hidden=!text;
+let historyDialogLoad=0,historyDialogItems=[],historyDialogCursor='',historyDialogStatus='',historyDialogLoaded=false;
+function historyOverlayOpen(){
+ return replayOverlay.open&&replayOverlay.kind==='history';
 }
 function closeReplayHistoryDialog(){
- const dialog=el('replay-history-dialog');if(dialog?.open)dialog.close();
+ ++historyDialogLoad;historyDialogStatus='';
+ if(historyOverlayOpen())replayOverlay.close();
+}
+function showHistoryOverlay(){
+ const rows=historyDialogItems.map(item=>{
+  const stamp=replayHistoryStamp(item);
+  return {id:item.id,sub:stamp+' · '+item.score,main:item.locator.title+' / '+item.locator.difficulty,
+   ariaPlay:'リプレイ '+item.locator.title+' / '+item.locator.difficulty+' '+item.score+' '+stamp,
+   ariaDownload:'リプレイを書き出す '+item.locator.title+' / '+item.locator.difficulty,
+   download:Boolean(replayExporter)};
+ });
+ replayOverlay.show({kind:'history',title:'リプレイ履歴',rows,
+  more:historyDialogCursor!=='',moreLabel:'さらに表示',
+  status:historyDialogStatus,emptyText:'保存されたリプレイはありません。',loaded:historyDialogLoaded,
+  onClose:closeReplayHistoryDialog,
+  onAction:(action,id)=>{
+   if(action==='more'){void renderDialogHistory(historyDialogCursor);return;}
+   const item=historyDialogItems.find(entry=>entry.id===id);if(!item)return;
+   if(action==='play')void playDialogHistory(item);
+   else if(action==='download')void downloadDialogHistory(item);
+  }});
 }
 function openReplayHistoryDialog(){
- const dialog=el('replay-history-dialog');if(!dialog)return;
- if(!dialog.open)dialog.showModal();
- historyDialogMessage('');
+ historyDialogStatus='';historyDialogItems=[];historyDialogCursor='';historyDialogLoaded=false;
+ showHistoryOverlay();
  void renderDialogHistory();
 }
-async function renderDialogHistory(cursor=null){
- const dialog=el('replay-history-dialog'),list=el('replay-history-dialog-list'),more=el('replay-history-dialog-more');
- if(!dialog?.open)return;
- const generation=++historyDialogLoad;
- if(cursor===null)list.replaceChildren();
- more.hidden=true;
+async function playDialogHistory(item){
+ if(replayJob||replayExportJob)return;
  try{
-  const items=await listReplayHistory(13,cursor);if(generation!==historyDialogLoad||!dialog.open)return;
-  if(!items.length&&!list.childElementCount){
-   const text=document.createElement('p');text.className='replay-history-empty';text.textContent='保存されたリプレイはありません。';list.append(text);
-  }
-  for(const item of items.slice(0,12)){
-   const play=async()=>{
-    if(replayJob||replayExportJob)return;
-    try{const record=await readHistoryRecord(item);if(!dialog.open)return;closeReplayHistoryDialog();await requestReplay(record);}
-    catch(error){historyDialogMessage(error.message);}
-   };
-   const download=async()=>{
-    if(replayJob||replayExportJob)return;
-    try{const record=await readHistoryRecord(item);if(!dialog.open)return;openReplayExportDialog(record);}
-    catch(error){historyDialogMessage(error.message);}
-   };
-   list.append(replayHistoryRow(item,{onPlay:play,onDownload:download}));
-  }
-  if(items.length>12){more.dataset.cursor=items[11].id;more.hidden=false;}
+  const record=await readHistoryRecord(item);
+  if(!historyOverlayOpen())return;
+  closeReplayHistoryDialog();await requestReplay(record);
+ }catch(error){historyDialogStatus=error.message;showHistoryOverlay();}
+}
+async function downloadDialogHistory(item){
+ if(replayJob||replayExportJob)return;
+ try{
+  const record=await readHistoryRecord(item);
+  if(!historyOverlayOpen())return;
+  openReplayExportDialog(record);
+ }catch(error){historyDialogStatus=error.message;showHistoryOverlay();}
+}
+async function renderDialogHistory(cursor=null){
+ if(!historyOverlayOpen())return;
+ const generation=++historyDialogLoad;
+ if(cursor===null){historyDialogItems=[];historyDialogCursor='';}
+ try{
+  const items=await listReplayHistory(13,cursor);
+  if(generation!==historyDialogLoad||!historyOverlayOpen())return;
+  historyDialogItems.push(...items.slice(0,12));
+  historyDialogCursor=items.length>12?items[11].id:'';
+  historyDialogLoaded=true;
+  showHistoryOverlay();
  }catch{
-  if(generation===historyDialogLoad&&dialog.open)historyDialogMessage('リプレイの履歴を読み込めませんでした。');
+  if(generation===historyDialogLoad&&historyOverlayOpen()){
+   historyDialogLoaded=true;
+   historyDialogStatus='リプレイの履歴を読み込めませんでした。';
+   showHistoryOverlay();
+  }
  }
 }
-el('replay-history-dialog-close')?.addEventListener('click',closeReplayHistoryDialog);
-el('replay-history-dialog')?.addEventListener('click',e=>{if(e.target===el('replay-history-dialog'))closeReplayHistoryDialog();});
-el('replay-history-dialog')?.addEventListener('close',()=>{
- ++historyDialogLoad;el('replay-history-dialog-list')?.replaceChildren();
- const more=el('replay-history-dialog-more');if(more){more.hidden=true;more.dataset.cursor='';}
- historyDialogMessage('');
-});
-el('replay-history-dialog-more')?.addEventListener('click',e=>void renderDialogHistory(e.currentTarget.dataset.cursor));
 
 // ---------------------------------------------------------------------------
-// Replay export settings modal + background fast export.
+// Replay export settings on the Canvas overlay + background fast export.
 // ---------------------------------------------------------------------------
 let exportChoice={aspect:'4:3',hud:{titleDifficulty:true,scoreCombo:true,justPercent:true,keyGuide:true,timingBar:true},quality:360};
 let pendingExport=null;
-function renderExportChoices(){
- const dialog=el('replay-export-dialog');if(!dialog)return;
- for(const button of dialog.querySelectorAll('[data-export-aspect]'))
-  button.setAttribute('aria-pressed',String(button.dataset.exportAspect===exportChoice.aspect));
- for(const button of dialog.querySelectorAll('[data-export-hud]'))
-  button.setAttribute('aria-pressed',String(exportChoice.hud[button.dataset.exportHud]!==false));
- for(const button of dialog.querySelectorAll('[data-export-quality]'))
-  button.setAttribute('aria-pressed',String(Number(button.dataset.exportQuality)===exportChoice.quality));
+function exportOverlayModel(){
  const frame=replayExportFrame({aspect:exportChoice.aspect,quality:exportChoice.quality,
   currentWidth:canvas.clientWidth||canvas.width,currentHeight:canvas.clientHeight||canvas.height,screenMode});
- el('replay-export-detail').textContent='出力サイズ：'+replayExportFrameLabel(frame)+'・WebM（VP8 + Opus）';
+ const hudLabels=[['titleDifficulty','曲名・難易度'],['scoreCombo','スコア・コンボ'],['justPercent','Just%'],['keyGuide','キーガイド'],['timingBar','タイミングバー']];
+ return {kind:'export',title:'リプレイを書き出す',
+  sections:[
+   {id:'aspect',title:'画面の比率',options:[
+    {id:'4:3',label:'4:3',selected:exportChoice.aspect==='4:3'},
+    {id:'16:9',label:'16:9',selected:exportChoice.aspect==='16:9'},
+    {id:'9:16',label:'9:16',selected:exportChoice.aspect==='9:16'},
+    {id:'screen',label:'現在画面',selected:exportChoice.aspect==='screen'}]},
+   {id:'hud',title:'HUD 表示',options:hudLabels.map(([id,label])=>({id,label,selected:exportChoice.hud[id]!==false}))},
+   {id:'quality',title:'画質',options:[
+    {id:'360',label:'軽量 360p',selected:exportChoice.quality===360},
+    {id:'720',label:'標準 720p',selected:exportChoice.quality===720},
+    {id:'1080',label:'高画質 1080p',selected:exportChoice.quality===1080}]},
+  ],
+  detail:'出力サイズ：'+replayExportFrameLabel(frame)+'・WebM（VP8 + Opus）',
+  buttons:[{id:'cancel',label:'キャンセル'},{id:'start',label:'書き出す',primary:true}],
+  onClose:()=>{pendingExport=null;replayOverlay.close();},
+  onAction:(action,key)=>{
+   if(action==='toggle'){
+    const [group,value]=String(key).split('|');
+    if(group==='aspect')exportChoice.aspect=value;
+    else if(group==='hud')exportChoice.hud[value]=!(exportChoice.hud[value]!==false);
+    else if(group==='quality')exportChoice.quality=Number(value);
+    replayOverlay.show(exportOverlayModel());
+    return;
+   }
+   if(action==='cancel'){pendingExport=null;replayOverlay.close();return;}
+   if(action==='start'){
+    const record=pendingExport;if(!record)return;
+    const choice={aspect:exportChoice.aspect,hud:{...exportChoice.hud},quality:exportChoice.quality};
+    pendingExport=null;replayOverlay.close();
+    void startExportFromDialog(record,choice);
+   }
+  }};
 }
 function openReplayExportDialog(record){
  if(!record?.replay||!record.locator||typeof replayExporter!=='function')return;
  if(replayJob||replayExportJob)return;
- const dialog=el('replay-export-dialog');if(!dialog)return;
  pendingExport=record;
  const prefs=readReplayExportPrefs();
  exportChoice={aspect:prefs.aspect,hud:{...prefs.hud},quality:getReplayHeight()};
- renderExportChoices();
- if(!dialog.open)dialog.showModal();
+ replayOverlay.show(exportOverlayModel());
 }
-el('replay-export-dialog')?.addEventListener('click',e=>{
- const dialog=el('replay-export-dialog');
- if(e.target===dialog){dialog.close();return;}
- const aspect=e.target.closest?.('[data-export-aspect]');
- if(aspect){exportChoice.aspect=aspect.dataset.exportAspect;renderExportChoices();return;}
- const hud=e.target.closest?.('[data-export-hud]');
- if(hud){const id=hud.dataset.exportHud;exportChoice.hud[id]=!(exportChoice.hud[id]!==false);renderExportChoices();return;}
- const quality=e.target.closest?.('[data-export-quality]');
- if(quality){exportChoice.quality=Number(quality.dataset.exportQuality);renderExportChoices();}
-});
-el('replay-export-close')?.addEventListener('click',()=>el('replay-export-dialog').close());
-el('replay-export-cancel')?.addEventListener('click',()=>el('replay-export-dialog').close());
-el('replay-export-dialog')?.addEventListener('close',()=>{pendingExport=null;});
-el('replay-export-start')?.addEventListener('click',()=>{
- const record=pendingExport;if(!record)return;
- const choice={aspect:exportChoice.aspect,hud:{...exportChoice.hud},quality:exportChoice.quality};
- el('replay-export-dialog').close();
- void startExportFromDialog(record,choice);
-});
-el('replay-export-abort')?.addEventListener('click',()=>{
- if(replayExportJob)replayExportJob.abort(new DOMException('動画の書き出しをキャンセルしました。','AbortError'));
-});
-el('replay-export-progress')?.addEventListener('cancel',e=>{
- e.preventDefault();
- if(replayExportJob)replayExportJob.abort(new DOMException('動画の書き出しをキャンセルしました。','AbortError'));
-});
 async function startExportFromDialog(record,choice){
  if(replayJob||replayExportJob)return;
  const job=new AbortController();replayExportJob=job;refreshReplayButtons();
  writeReplayExportPrefs({aspect:choice.aspect,hud:choice.hud});
  setReplayHeight(choice.quality);
- const dialog=el('replay-export-progress'),bar=el('replay-export-progress-bar'),text=el('replay-export-progress-text');
- if(bar){bar.value=0;}if(text){text.textContent='準備中…';}
- if(dialog&&!dialog.open)dialog.showModal();
- const onProgress=value=>{
-  const percent=Math.max(0,Math.min(100,Math.round((Number.isFinite(value)?value:0)*100)));
-  if(bar)bar.value=percent;if(text)text.textContent=percent+'%';
+ const abort=()=>{if(replayExportJob)replayExportJob.abort(new DOMException('動画の書き出しをキャンセルしました。','AbortError'));};
+ let lastPercent=-1;
+ const showProgress=percent=>{
+  percent=Math.max(0,Math.min(100,Math.round(percent)));
+  if(percent===lastPercent)return;lastPercent=percent;
+  replayOverlay.show({kind:'progress',title:'リプレイを書き出しています…',
+   percent,progressText:percent+'%',
+   buttons:[{id:'abort',label:'キャンセル'}],
+   onClose:abort,
+   onAction:action=>{if(action==='abort')abort();}});
  };
+ showProgress(0);
+ const onProgress=value=>showProgress((Number.isFinite(value)?value:0)*100);
  try{
   const result=await exportReplayOffscreen(record,choice,{signal:job.signal,onProgress});
   if(!await isWebM(result.blob))throw new Error('このブラウザーでは音声付きWebMを書き出せません。');
   const name=[record.locator?.title,record.locator?.difficulty,'Replay'].filter(Boolean).join('-');
   downloadReplayWebM(result.blob,name);
-  if(bar)bar.value=100;if(text)text.textContent='100%';
+  showProgress(100);
   replayMessage('リプレイ動画を書き出しました。');
  }catch(error){
   if(error?.name==='AbortError')replayMessage('動画の書き出しを取り消しました。');
   else replayMessage(error?.message||'リプレイを書き出せませんでした。');
  }finally{
-  if(dialog?.open)dialog.close();
+  if(replayOverlay.open&&replayOverlay.kind==='progress')replayOverlay.close();
   if(replayExportJob===job)replayExportJob=null;
   refreshReplayButtons();
  }
@@ -2120,8 +2145,14 @@ function openPickerInfo(song,chart,kind='song',packId=activePack){
    infoField('レベル','picker-info-level-input',chart.level??'',{type:'text',maxlength:'64',autocomplete:'off'}));
   pickerInfoDuplicate.textContent='難易度を複製';
  }
- if(!pickerInfoDialog.open)pickerInfoDialog.showModal();
+ pickerInfoDialog.hidden=false;
  queueMicrotask(()=>pickerInfoFields.querySelector('input')?.focus({preventScroll:true}));
+}
+// Non-modal panel: hide the panel and clear the edit state (replaces the
+// old <dialog> close() and its 'close' event).
+function closePickerInfo(){
+ pickerInfo=null;pickerInfoMessage.textContent='';
+ if(pickerInfoDialog)pickerInfoDialog.hidden=true;
 }
 function readPickerInfoValues(){
  const get=id=>pickerInfoFields.querySelector('#'+id)?.value??'';
@@ -2191,7 +2222,7 @@ async function savePickerInfo(){
    const next=await forkSongPack(cloned,kind==='song'||kind==='map'?values.title:song.title);
    song=next.songs[0];chart=song.charts[Math.max(0,index)];
   }
-  pickerInfoDialog.close('save');
+  closePickerInfo();
   if(phase==='songs'&&allOpen)showAll(null);
   else if(phase==='difficulty'&&browsing)showDifficulties(song,null,false,null);
   else if(phase==='songs')showSongs(song,song.charts[0],null);
@@ -2210,7 +2241,7 @@ async function duplicatePickerInfo(){
   if(kind==='song'){
    const title=uniqueLabel(`${song.title} コピー`,new Set([...packs.values()].map(p=>p.title)));
    const next=await forkSongPack(song,title);
-   pickerInfoDialog.close('duplicate');
+   closePickerInfo();
    activePack=next.id;songs=next.songs;
    showSongs(next.songs[0],next.songs[0].charts[0],null);
    change('曲を複製しました。');
@@ -2222,7 +2253,7 @@ async function duplicatePickerInfo(){
     const clone={...structuredClone(chart),difficulty:name};delete clone.sortDifficulty;
     song.charts.push(clone);
     await putPack(pack);
-    pickerInfoDialog.close('duplicate');
+    closePickerInfo();
     if(phase==='difficulty'&&browsing)showDifficulties(song,null,false,null);
     else if(phase==='songs'){if(allOpen)showAll(null);else showSongs(song,song.charts[0],null);}
     change('難易度を複製しました。');
@@ -2231,7 +2262,7 @@ async function duplicatePickerInfo(){
     const clone={...structuredClone(chart),difficulty:name};delete clone.sortDifficulty;
     cloned.charts.push(clone);
     const next=await forkSongPack(cloned,song.title);
-    pickerInfoDialog.close('duplicate');
+    closePickerInfo();
     activePack=next.id;songs=next.songs;
     showDifficulties(next.songs[0],null,false,null);
     change('難易度を複製しました。');
@@ -2241,9 +2272,9 @@ async function duplicatePickerInfo(){
 }
 pickerInfoForm?.addEventListener('submit',e=>e.preventDefault());
 el('picker-info-save')?.addEventListener('click',()=>void savePickerInfo());
-el('picker-info-cancel')?.addEventListener('click',()=>pickerInfoDialog.close('cancel'));
+el('picker-info-cancel')?.addEventListener('click',()=>closePickerInfo());
 pickerInfoDuplicate?.addEventListener('click',()=>void duplicatePickerInfo());
-pickerInfoDialog?.addEventListener('close',()=>{pickerInfo=null;pickerInfoMessage.textContent='';});
+pickerInfoDialog?.addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();closePickerInfo();}});
 pickerSongInfoBtn?.addEventListener('click',()=>{
  if(!editMode||phase!=='difficulty'||!browsing)return;
  openPickerInfo(browsing,browsing.charts[0],'song');

@@ -107,7 +107,7 @@ test('Chromium Auto Play, Full HUD, replay history shortcuts and fast export mod
  await page.setViewportSize({width:480,height:360});
  await page.locator('#result-replay-history').click();
  await page.waitForFunction(()=>document.querySelector('#replay-history-dialog')?.open);
- await page.waitForFunction(()=>document.querySelectorAll('#replay-history-dialog-list .replay-history-row').length===1);
+ await page.waitForFunction(()=>document.querySelectorAll('#replay-history-dialog-list .replay-history-play').length===1);
  await page.locator('#replay-history-dialog-list .replay-download-icon').click();
  await page.waitForFunction(()=>document.querySelector('#replay-export-dialog')?.open);
  assert.equal(await page.locator('[data-export-aspect][aria-pressed=true]').getAttribute('data-export-aspect'),'4:3');
@@ -141,7 +141,7 @@ test('Chromium Auto Play, Full HUD, replay history shortcuts and fast export mod
  //    the 4:3 default and all HUD groups on. This time from the history row.
  await page.locator('#result-replay-history').click();
  await page.waitForFunction(()=>document.querySelector('#replay-history-dialog')?.open);
- await page.waitForFunction(()=>document.querySelectorAll('#replay-history-dialog-list .replay-history-row').length===1);
+ await page.waitForFunction(()=>document.querySelectorAll('#replay-history-dialog-list .replay-history-play').length===1);
  await page.locator('#replay-history-dialog-list .replay-download-icon').click();
  await page.waitForFunction(()=>document.querySelector('#replay-export-dialog')?.open);
  assert.equal(await page.locator('[data-export-aspect][aria-pressed=true]').getAttribute('data-export-aspect'),'16:9','previous export settings persist');

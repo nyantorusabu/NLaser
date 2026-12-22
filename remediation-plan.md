@@ -446,6 +446,42 @@
   credentials, personal information, or internal information).
 
 ## Status log
+- 2026-12-23 (WS7 done, items 1–6; unpushed): title glitch
+  (`web/title-glitch.mjs`, deterministic 50 ms frames: offset/colour/ghost/
+  speckles echoing the original logo costume's broken bottom rows; off
+  under reduced motion) and title/preview double-play fixed empirically
+  (preview source never stopped after exit fade; `menu-preview.mjs` now
+  stops it at fade end and `app.mjs` blocks `wake()` while phase is
+  title). Title N/disc overlap is authored in the original (`project.json`
+  rogo2, verified SHA `7eff6921…b2b68`); a geometric clear needs ~87 units
+  and would push the logo off the 480 stage, so the glitch is the fix.
+  Settings: tall Full rows now spread across the content area
+  (`settingsLayout` linear map; DOM rows `space-evenly` via
+  `settings-tall`); SFX OFFSET spur capped 16 units from the edge.
+  Tab/heading cut-off and Touch/Display tofu NOT reproduced by a
+  recording-canvas probe over 4 viewports in either skin and by a
+  fontTools glyph check (Misaki Gothic covers every used character) —
+  unconfirmed, needs live-browser reproduction. FILTER difficulty column
+  now excludes chart names (`web/filter-model.mjs`); SKIP INTRO label
+  updates live on input. Pause 4-beat verified in code (WS2's conclusion
+  stands; the report was a mid-count frame); modal kept per B4; one
+  pre-existing pause test fixed (fake ctx now records `fill()`). HUD:
+  combo/score pinned to a fixed top-left column, judgment line (y=0)
+  thickened to 6, top progress bar stronger. All replay/picker-info/
+  scoreboard `<dialog>`s removed: replay history/export/progress run on
+  the Canvas overlay (`web/replay-overlay.mjs`, historic ids kept for the
+  browser tests), picker-info and scoreboard are non-modal panels
+  (`hidden` toggle, Escape closes). Tests: `tools/no-dialog.test.mjs`
+  (4, new), title-glitch (4), title-music-double-play (3),
+  filter-model (3), settings-layout (4); full suite 597 tests, 365 pass,
+  5 fail, 227 skipped (baseline 538/310/3/225; the 2 new failures are
+  WS3's `invH` ReferenceError in `editor-stage.mjs` and the packed-player
+  dist-staleness from the playfield HUD change — `dist` needs
+  `sh build.sh`, which needs cargo, absent on this VM; the 2
+  song-audio-grouping failures are pre-existing). Browser tests skip
+  here (no `RELASER_BROWSER_DEPS`). D01/D04 NOT done: D01's wider
+  Full-coordinate work remains (only the settings-rows sub-part landed);
+  D04's all-generations hidden-note work remains.
 - 2026-12-22: plan written; branch `muse/remediation-1222` created from
   `3ffadb9`. WS1 spawned first.
 - 2026-12-22 22:30 JST: user added tap judgment as the top-priority defect

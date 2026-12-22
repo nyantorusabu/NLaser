@@ -234,12 +234,16 @@ export function mountReplayOverlay(){
   layer.dataset.dialog=model.kind;layer.hidden=false;
   for(const [kind,node] of Object.entries(containers))if(kind!==model.kind)node.style.display='none';
   el.style.display='block';el.setAttribute('aria-label',model.title??'');
-  // Close button.
+  // Close button. Keep the historic ids so existing hooks and tests can
+  // find the overlay's close button the same way they found the dialog's.
   let close=el.querySelector('.replay-overlay-close');
   if(scene.close){
    if(!close){
     close=makeButton({hover:'close'},'閉じる',()=>model.onClose?.());
-    close.className='replay-overlay-close';el.append(close);
+    close.className='replay-overlay-close';
+    if(model.kind==='history')close.id='replay-history-dialog-close';
+    else if(model.kind==='export')close.id='replay-export-close';
+    el.append(close);
    }
    place(close,scene.close);close.style.display='';
   }else if(close)close.style.display='none';
@@ -247,6 +251,7 @@ export function mountReplayOverlay(){
   let sc=el.querySelector('.replay-overlay-scroll'),lane=sc?.querySelector('.replay-overlay-lane');
   if(!sc){
    sc=document.createElement('div');sc.className='replay-overlay-scroll';
+   if(model.kind==='history')sc.id='replay-history-dialog-list';
    sc.style.cssText='position:absolute;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none;pointer-events:auto;z-index:1';
    lane=document.createElement('div');lane.className='replay-overlay-lane';lane.style.cssText='position:relative;width:100%';
    sc.append(lane);el.append(sc);

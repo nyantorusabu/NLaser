@@ -23,12 +23,14 @@ export function mountResultBoard(container,config,{watch,returnFocus,onVisualCha
  if(typeof config?.transport!=='function')return null;
  const client=createScoreboardClient(config.transport);
  const launcher=control(label,'result-scoreboard-launch');
- launcher.setAttribute('aria-haspopup','dialog');launcher.hidden=true;
+ launcher.setAttribute('aria-expanded','false');launcher.hidden=true;
  container.append(launcher);
  const center=control('スコアとリプレイをゲームとNe:Hubに公開','result-scoreboard-launch result-score-submit');
  const submitStatus=mk('p','sr-only');submitStatus.setAttribute('role','status');
  center.hidden=true;container.append(center,submitStatus);
- const dialog=mk('dialog','result-scoreboard');
+ // Non-modal panel: a plain div toggled with hidden, not a <dialog>.
+ const dialog=mk('div','result-scoreboard');
+ dialog.hidden=true;dialog.setAttribute('role','dialog');
  dialog.setAttribute('aria-labelledby','online-scores-heading');
  const header=mk('header'),heading=txt(mk('h2'),label),close=control('戻る');
  heading.id='online-scores-heading';heading.tabIndex=-1;
@@ -42,7 +44,7 @@ export function mountResultBoard(container,config,{watch,returnFocus,onVisualCha
  let submitting=null,requestState='';
  center.addEventListener('click',async()=>{
   const current=target;
-  if(!canInteract()||!current?.record?.replay||submitting||requestState==='公開済み'||center.hidden||center.disabled||dialog.open)return;
+  if(!canInteract()||!current?.record?.replay||submitting||requestState==='公開済み'||center.hidden||center.disabled||dialog.hidden)return;
   const ctrl=new AbortController();submitting=ctrl;requestState='公開中…';center.disabled=true;
   txt(submitStatus,requestState);onVisualChange?.();
   const outcome=await uploadMapScore(current.record.replay,{...current.board,configured:true,publishReplay:true,
@@ -59,17 +61,19 @@ export function mountResultBoard(container,config,{watch,returnFocus,onVisualCha
  function cancel(){request?.abort();request=null;}
  function closeBoard({focus=true}={}){
   cancel();
-  if(dialog.open)dialog.close();
+  if(!dialog.hidden){dialog.hidden=true;launcher.setAttribute('aria-expanded','false');}
   if(focus&&!launcher.hidden)launcher.focus({preventScroll:true});
  }
  close.addEventListener('click',()=>closeBoard());
- dialog.addEventListener('cancel',e=>{e.preventDefault();closeBoard();});
+ dialog.addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();closeBoard();}});
  launcher.addEventListener('click',()=>{
-  if(!canInteract()||!target||dialog.open)return;
-  txt(chart,target.overview.title+' / '+target.overview.difficulty);dialog.showModal();heading.focus();void page(0);
+  if(!canInteract()||!target||!dialog.hidden)return;
+  txt(chart,target.overview.title+' / '+target.overview.difficulty);
+  dialog.hidden=false;launcher.setAttribute('aria-expanded','true');
+  heading.focus();void page(0);
  });
  async function page(desired){
-  if(!dialog.open||!target)return;
+  if(dialog.hidden||!target)return;
   cancel();
   const current=target,ctrl=new AbortController();request=ctrl;
   offset=desired;list.replaceChildren();
@@ -77,7 +81,7 @@ export function mountResultBoard(container,config,{watch,returnFocus,onVisualCha
   prev.hidden=next.hidden=retry.hidden=true;txt(status,'オンライン記録を読み込んでいます…');
   try{
    const result=await client.entries(current.board.mapHash,desired,ctrl.signal,{note:current.board.replayJudgeVersion===NOTE_REPLAY_JUDGE_VERSION});
-   if(request!==ctrl||target!==current||!dialog.open)return;
+   if(request!==ctrl||target!==current||dialog.hidden)return;
    prev.hidden=desired===0;next.hidden=result.nextOffset===null;
    const overview=result.overview;
    txt(chart,[overview.title,overview.difficulty,overview.author].filter(Boolean).join(' / '));
@@ -109,22 +113,22 @@ export function mountResultBoard(container,config,{watch,returnFocus,onVisualCha
     }
    }
   }catch(e){
-   if(request!==ctrl||target!==current||!dialog.open)return;
+   if(request!==ctrl||target!==current||dialog.hidden)return;
    txt(status,boardError(e));prev.hidden=desired===0;retry.hidden=e?.status===401||e?.status===403||e?.status===404;
   }finally{if(request===ctrl){request=null;list.removeAttribute('aria-busy');}}
  }
  async function playEntry(current,row,button){
-  if(request||target!==current||!dialog.open)return;
+  if(request||target!==current||dialog.hidden)return;
   const ctrl=new AbortController();request=ctrl;button.disabled=true;
   txt(status,'リプレイを読み込んでいます…');
   try{
    const shared=await client.replayRecord(current.board.mapHash,row.submissionId,ctrl.signal);
-   if(request!==ctrl||target!==current||!dialog.open)return;
+   if(request!==ctrl||target!==current||dialog.hidden)return;
    if(!exactScoreRevision(shared.revision,current.board.revision)){txt(status,'この譜面では記録された版のリプレイを再生できません。');return;}
    closeBoard();
    try{await watch(shared,current.board);}catch(e){returnFocus?.(e);}
   }catch(e){
-   if(request===ctrl&&dialog.open)txt(status,boardError(e));
+   if(request===ctrl&&!dialog.hidden)txt(status,boardError(e));
   }finally{button.disabled=false;if(request===ctrl)request=null;}
  }
  prev.addEventListener('click',()=>{heading.focus();void page(Math.max(0,offset-boardPageSize));});
@@ -135,7 +139,7 @@ export function mountResultBoard(container,config,{watch,returnFocus,onVisualCha
   launcher.addEventListener(event,focusStyle);center.addEventListener(event,focusStyle);
  }
  return {
-  get open(){return dialog.open;},
+  get open(){return !dialog.hidden;},
   set(board,summary,record){
    closeBoard({focus:false});submitting?.abort();submitting=null;requestState='';txt(submitStatus,'');
    target=board&&summary&&record?.replay&&validMapHash(board.mapHash)?{board,overview:{

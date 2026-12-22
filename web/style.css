@@ -236,8 +236,7 @@ body[data-screen-mode=scratch] #chart-editor{inset:auto;top:50%;left:50%;transla
 #chart-editor .editor-export-menu input{accent-color:var(--editor-export-ink,#6666ff)}
 #pick-list>button{position:relative}
 .pick-info{position:absolute;right:4px;top:8px;width:56px;height:44px;border-radius:10px;cursor:pointer;touch-action:manipulation}
-#picker-info-dialog{border:0;border-radius:16px;padding:0;width:min(440px,calc(100vw - 28px));max-height:min(92dvh,650px);color:var(--relaser-ink);background:#fff;box-shadow:0 20px 50px #15113266;overflow:hidden}
-#picker-info-dialog::backdrop{background:#17153b3d}
+#picker-info-dialog{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:80;border:0;border-radius:16px;padding:0;width:min(440px,calc(100vw - 28px));max-height:min(92dvh,650px);color:var(--relaser-ink);background:#fff;box-shadow:0 20px 50px #15113266;overflow:hidden}
 #picker-info-dialog form{display:flex;flex-direction:column;max-height:min(92dvh,650px);margin:0}
 #picker-info-title{display:block;padding:14px 18px;background:var(--relaser-light);color:#fff;font:16px MenuPixel,MenuJapanese,system-ui,sans-serif;letter-spacing:.04em}
 #picker-info-fields{overflow:auto;overscroll-behavior:contain;padding:10px 14px;display:grid;gap:10px}
@@ -309,17 +308,9 @@ body[data-ui-style=nodenote] #picker-info-fields input{border-radius:0;border-co
 .editor-export-menu [data-hub-draft] .editor-upload-rights{display:flex;gap:6px;align-items:start}
 .editor-export-menu :is([data-hub-status],[data-hub-receipt]){position:relative;margin:5px 7px;font-size:.82em;color:var(--editor-export-ink)}
 
-/* Game-tone replay history dialog and replay export modal (white/blue menu
-   surfaces and pixel lettering, matching the result and picker menus). */
-.replay-history-dialog,.replay-export-dialog,.replay-export-progress{color-scheme:light;border:0;border-radius:14px;padding:0;width:min(440px,calc(100vw - 24px));max-height:min(88dvh,660px);color:#25324d;background:#fff;box-shadow:0 20px 50px #15113266;overflow:hidden}
-.replay-history-dialog::backdrop,.replay-export-dialog::backdrop,.replay-export-progress::backdrop{background:#17153b80}
-.replay-history-dialog[open],.replay-export-dialog[open],.replay-export-progress[open]{display:flex;flex-direction:column}
-.replay-history-head,.replay-export-head{display:flex;align-items:center;justify-content:space-between;gap:10px;flex:none;padding:8px 10px 8px 16px;background:#6666ff;color:#fff}
-.replay-history-head h2,.replay-export-head h2{margin:0;font:16px MenuPixel,MenuJapanese,system-ui,sans-serif;letter-spacing:.04em}
-.replay-history-head button,.replay-export-head button{min-width:44px;min-height:44px;border-radius:10px;color:#fff;font:700 1rem system-ui,sans-serif;background:transparent}
-.replay-history-head button:hover,.replay-export-head button:hover{background:#ffffff22}
-.replay-history-status{margin:0;padding:8px 16px 0;color:#6666ff;font:600 .9rem MenuPixel,MenuJapanese,system-ui,sans-serif}
-.replay-history-body{display:flex;flex-direction:column;gap:8px;padding:12px;overflow:auto;overscroll-behavior:contain;flex:1 1 auto;min-height:0}
+/* Game-tone replay history rows (settings-panel inline list; the Canvas
+   overlay draws its own history rows and keeps these class names for the
+   transparent hit buttons). */
 .replay-history-empty{margin:6px 4px;color:#25324d;font:600 .9rem MenuPixel,MenuJapanese,system-ui,sans-serif}
 .replay-history-row{display:flex;align-items:center;gap:8px;min-width:0}
 .replay-history-row button{min-height:46px;border-radius:999px;padding:6px 14px;font:600 .88rem MenuPixel,MenuJapanese,system-ui,sans-serif;color:#fff;background:#aaccff;transition:background var(--dur-fast) var(--ease-out),color var(--dur-fast) var(--ease-out),transform var(--dur-fast) var(--ease-out)}
@@ -337,26 +328,3 @@ body[data-ui-style=nodenote] #picker-info-fields input{border-radius:0;border-co
 #replay-history-list .replay-history-row{display:flex;gap:6px;align-items:stretch}
 #replay-history-list .replay-history-play{flex:1;min-width:0}
 #replay-history-list .replay-download-icon{flex:none;width:46px;padding:4px!important;justify-content:center;align-items:center}
-.replay-export-card{display:flex;flex-direction:column;min-height:0;max-height:min(88dvh,660px);overflow:hidden}
-.replay-export-body{display:flex;flex-direction:column;gap:14px;padding:14px 16px 6px;overflow:auto;overscroll-behavior:contain;flex:1 1 auto;min-height:0}
-.replay-export-body section{display:grid;gap:7px}
-.replay-export-body h3{margin:0;color:#6666ff;font:14px MenuPixel,MenuJapanese,system-ui,sans-serif;letter-spacing:.04em}
-.replay-export-options{display:flex;flex-wrap:wrap;gap:6px}
-.replay-export-options button{min-height:44px;padding:6px 13px;border-radius:999px;background:#e6efff;color:#25324d;font:600 .88rem MenuPixel,MenuJapanese,system-ui,sans-serif;transition:background var(--dur-fast) var(--ease-out),color var(--dur-fast) var(--ease-out),transform var(--dur-fast) var(--ease-out)}
-.replay-export-options button[aria-pressed=true]{background:#6666ff;color:#fff}
-.replay-export-options button:hover{filter:brightness(1.08)}
-.replay-export-options button:active{transform:scale(.97)}
-.replay-export-detail{margin:0;color:#6666ff;font:600 .85rem MenuPixel,MenuJapanese,system-ui,sans-serif}
-.replay-export-foot{display:flex;justify-content:flex-end;gap:8px;flex:none;padding:10px 14px 12px;border-top:1px solid #e6efff}
-.replay-export-foot button{min-height:44px;padding:8px 18px;border-radius:999px;background:#e6efff;color:#25324d;font:700 .92rem MenuPixel,MenuJapanese,system-ui,sans-serif}
-.replay-export-foot button:hover{filter:brightness(1.06)}
-.replay-export-foot button.primary{background:#6666ff;color:#fff}
-.replay-export-progress{padding:18px 18px 16px;gap:12px;text-align:center;width:min(360px,calc(100vw - 24px))}
-.replay-export-progress h2{margin:0;color:#6666ff;font:16px MenuPixel,MenuJapanese,system-ui,sans-serif}
-.replay-export-progress progress{appearance:none;width:100%;height:12px;border:0;border-radius:999px;overflow:hidden;background:#e6efff;color:#6666ff}
-.replay-export-progress progress::-webkit-progress-bar{background:#e6efff;border-radius:999px}
-.replay-export-progress progress::-webkit-progress-value{background:#6666ff;border-radius:999px}
-.replay-export-progress progress::-moz-progress-bar{background:#6666ff;border-radius:999px}
-.replay-export-progress p{margin:0;color:#25324d;font:600 .9rem MenuPixel,MenuJapanese,system-ui,sans-serif}
-#replay-export-abort{align-self:center;min-height:44px;padding:8px 22px;border-radius:999px;background:#e6efff;color:#6666ff;font:700 .92rem MenuPixel,MenuJapanese,system-ui,sans-serif}
-#replay-export-abort:hover{background:#6666ff;color:#fff}
