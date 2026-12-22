@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {readFileSync} from 'node:fs';
-import {captureHow2PlayState,HOW2PLAY_HOST,readHow2PlayChannel} from '../web/mod-host-state.mjs';
+import {captureHow2PlayState,HOW2PLAY_HOST,readHow2PlayChannel,captureHow2State,HOW2_HOST,captureStgReadState,STG_STAGE_CONSTANTS} from '../web/mod-host-state.mjs';
 import {inspectMods} from './mod-inspect.mjs';
 import {releaseSource} from './original-pack.mjs';
 
@@ -61,6 +61,120 @@ test('samples real Rust beat, independent of reversed scroll, and never advances
  assert.equal(w.stat(0)+w.stat(1)+w.stat(2)+w.stat(3),0);
 });
 
+test('HOW2 capture feeds score, colours and key state from the host, read-only',()=>{
+ const host={
+  chart_beat:ms=>ms/100,
+  camera_event_axis:i=>[0,250,80,0,-90,0][i],
+  stat:k=>[453,7,2,120][k],
+  chart_combo:()=>455,
+  score_points:()=>453453.4,
+ };
+ const palette={background:'#fef9ec',lane:'#dfdfdf',lanePressed:'#b2aea5',notes:'#6666ff'};
+ const frame={chartMs:5000,keyCodes:['KeyD','KeyF','KeyJ','KeyK'],palette,
+  heldLanes:[0,3],prevHeldLanes:[1],prevBeat:49,remainingNoteIds:[3,7,9]};
+ const state=captureHow2State(host,frame);
+ assert.equal(Object.getPrototypeOf(state),null);
+ // Beat and delta: haku 50, previous 49.
+ assert.equal(state['CHART.haku'],50);
+ assert.equal(state['CHART.hakuΔ'],1);
+ assert.deepEqual(state['3D.camera'],[0,250,80,0,-90,0,0,0,1]);
+ assert.deepEqual(state['PLAYER.keys.config'],['d','f','j','k']);
+ assert.deepEqual(state['PLAYER.keys.now'],['true','false','false','true']);
+ assert.deepEqual(state['PLAYER.keys.before'],['false','true','false','false']);
+ // Score: the host points value, plain integer string like the original.
+ assert.equal(state['PLAYER.score'],'453453');
+ assert.equal(state['PLAYER.score.chartCombo'],455);
+ assert.equal(state['PLAYER.score.combo'],120);
+ assert.equal(state['PLAYER.score.just'],453);
+ assert.equal(state['PLAYER.score.far'],7);
+ assert.equal(state['PLAYER.score.miss'],2);
+ assert.equal(state['PLAYER.color.backGround'],'#fef9ec');
+ assert.equal(state['PLAYER.color.lane'],'#dfdfdf');
+ assert.equal(state['PLAYER.color.lanePressed'],'#b2aea5');
+ assert.equal(state['PLAYER.color.notes'],'#6666ff');
+ assert.deepEqual(state['notes.ID'],[3,7,9]);
+ assert.throws(()=>{state['PLAYER.score.combo']=0;},TypeError);
+ // First tick: no previous beat, so the delta is 0, not Infinity.
+ const first=captureHow2State(host,{...frame,prevBeat:undefined,prevHeldLanes:undefined});
+ assert.equal(first['CHART.hakuΔ'],0);
+ assert.deepEqual(first['PLAYER.keys.before'],['false','false','false','false']);
+ // A transparent colour track samples null and is fed as ''.
+ const clear=captureHow2State(host,{...frame,palette:{...palette,lane:null}});
+ assert.equal(clear['PLAYER.color.lane'],'');
+ assert.equal(clear['PLAYER.color.backGround'],'#fef9ec');
+});
+
+test('HOW2 capture rejects bad score, key and note inputs before a Mod reads them',()=>{
+ const host={chart_beat:ms=>ms/100,camera_event_axis:()=>0,
+  stat:()=>0,chart_combo:()=>0,score_points:()=>0};
+ const frame={chartMs:0,keyCodes:['KeyD','KeyF','KeyJ','KeyK'],palette:null,
+  heldLanes:[],prevHeldLanes:[],prevBeat:0,remainingNoteIds:[]};
+ assert.throws(()=>captureHow2State({...host,score_points:()=>NaN},frame),/score/);
+ assert.throws(()=>captureHow2State({...host,stat:()=>Infinity},frame),/combo|just|far|miss/);
+ assert.throws(()=>captureHow2State(host,{...frame,heldLanes:[4]}),/held lane/);
+ assert.throws(()=>captureHow2State(host,{...frame,remainingNoteIds:[1,'x']}),/note ids/);
+ assert.throws(()=>captureHow2State(host,{...frame,palette:{lane:5}}),/palette colour/);
+});
+
+test('STG capture feeds only the read-only channels the variable API supports',()=>{
+ const host={chart_beat:ms=>ms/100,camera_event_axis:()=>0};
+ const frame={chartMs:5000,deltaMs:16,options:{autoPlay:true,offset:30,speed:5},
+  fixedSfxOffset:-90,skipMs:40000,palette:{lane:'#dfdfdf',lanePressed:'#b2aea5',notes:'#6666ff'},
+  prevBeat:49};
+ const state=captureStgReadState(host,frame);
+ assert.equal(state['CHART.ms'],5000);
+ assert.equal(state['CHART.haku'],50);
+ assert.equal(state['CHART.hakuΔ'],1);
+ assert.equal(state['TIME.deltaMs'],16);
+ assert.equal(state['TIME.delta'],0.016);
+ assert.equal(state['PLAYER.option.autoPlay'],true);
+ assert.equal(state['PLAYER.option.offset'],30);
+ assert.equal(state['PLAYER.option.speed'],5);
+ assert.equal(state['PLAYER.fixedSfxOffset'],-90);
+ assert.equal(state['PLAYER.skipMs'],40000);
+ assert.equal(state['PLAYER.color.lane'],'#dfdfdf');
+ assert.equal(state['PLAYER.color.lanePressed'],'#b2aea5');
+ assert.equal(state['PLAYER.color.notes'],'#6666ff');
+ assert.equal(state['%3D.bigger'],STG_STAGE_CONSTANTS['%3D.bigger']);
+ assert.equal(state['%3D.screenDist'],STG_STAGE_CONSTANTS['%3D.screenDist']);
+ // Nothing score-shaped is in the STG read feed: STG's score writes are
+ // blocked by B5, never fed as a writable channel.
+ assert.equal('PLAYER.score.combo' in state,false);
+ assert.equal('PLAYER.score.just' in state,false);
+ assert.throws(()=>captureStgReadState(host,{...frame,deltaMs:-1}),/frame ms/);
+ assert.throws(()=>captureStgReadState(host,{...frame,options:{autoPlay:'yes',offset:0,speed:5}}),/autoPlay/);
+});
+
+test('pins HOW2 state names against the original sprite', {skip:!process.env.RELASER_REFERENCE},()=>{
+ const bytes=readFileSync(process.env.RELASER_REFERENCE);
+ assert.equal(createHash('sha256').update(bytes).digest('hex'),releaseSource);
+ const project=JSON.parse(bytes);
+ const audit=inspectMods(project);
+ const how2=project.targets[HOW2_HOST.targetIndex];
+ assert.equal(how2.name,HOW2_HOST.target);
+ const mod=audit.mods.find(x=>x.name===how2.name);
+ assert.equal(mod.blockCount,490);
+ // Every host-owned name HOW2 reads is fed by captureHow2State, except
+ // easyRenderer, which is Mod output, never a host input.
+ const host={chart_beat:()=>0,camera_event_axis:()=>0,
+  stat:()=>0,chart_combo:()=>0,score_points:()=>0};
+ const fed=captureHow2State(host,{chartMs:0,keyCodes:['KeyD','KeyF','KeyJ','KeyK'],
+  palette:null,heldLanes:[],prevHeldLanes:[],prevBeat:0,remainingNoteIds:[]});
+ const refs=mod.globalRefs.filter(r=>r!=='lists:easyRenderer');
+ for(const ref of refs){
+  const name=ref.replace(/^(variables|lists):/,'');
+  assert.ok(name in fed,`HOW2 reads ${name} but no channel feeds it`);
+ }
+ assert.deepEqual(mod.globalRefs.sort(),[
+  'lists:PLAYER.keys.before','lists:PLAYER.keys.config',
+  'lists:PLAYER.keys.now','lists:easyRenderer','lists:notes.ID',
+  'variables:CHART.haku','variables:CHART.hakuΔ','variables:PLAYER.color.backGround',
+  'variables:PLAYER.color.lane','variables:PLAYER.color.lanePressed',
+  'variables:PLAYER.color.notes','variables:PLAYER.score','variables:PLAYER.score.chartCombo',
+  'variables:PLAYER.score.combo','variables:PLAYER.score.far','variables:PLAYER.score.just',
+  'variables:PLAYER.score.miss',
+ ].sort());
+});
 test('pins tutorial state names, exact camera writes and currently uncovered sprite/text rows', {skip:!process.env.RELASER_REFERENCE},()=>{
  const bytes=readFileSync(process.env.RELASER_REFERENCE);
  assert.equal(createHash('sha256').update(bytes).digest('hex'),releaseSource);

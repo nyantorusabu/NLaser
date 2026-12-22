@@ -10,9 +10,14 @@ test('variable API names the tutorial channels pinned to the original',()=>{
   assert.deepEqual(MOD_VARIABLE_CHANNELS.camera,{name:'3D.camera',kind:'list',direction:'shared',
     hostItems:[0,1,2,3,4,5],modItems:[6,7,8]});
   assert.deepEqual(MOD_VARIABLE_CHANNELS.keysConfig,{name:'PLAYER.keys.config',kind:'list',direction:'host-to-mod'});
-  // Score is never a fed channel, for any Mod.
-  assert.equal(JSON.stringify(MOD_VARIABLE_CHANNELS).includes('PLAYER.score'),false);
-  assert.ok(MOD_KNOWN_DISABLED_CHANNELS.how2.includes('PLAYER.score.combo'));
+  // Score is fed read-only (direction host-to-mod) for HOW2's monitors;
+  // there is no channel that lets a Mod write the host score back (B5).
+  for (const channel of Object.values(MOD_VARIABLE_CHANNELS)) {
+    if (channel.name.startsWith('PLAYER.score')) assert.equal(channel.direction, 'host-to-mod');
+  }
+  assert.ok(!Object.values(MOD_VARIABLE_CHANNELS).some(c => c.direction !== 'host-to-mod' && c.name !== '3D.camera'));
+  assert.deepEqual(MOD_KNOWN_DISABLED_CHANNELS.how2, []);
+  assert.ok(MOD_KNOWN_DISABLED_CHANNELS.stg.includes('PLAYER.score.combo'));
   assert.ok(MOD_KNOWN_DISABLED_CHANNELS.stg.includes('TIME.deltaMs'));
 });
 

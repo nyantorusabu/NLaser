@@ -136,6 +136,19 @@ test('monitors draw at their original positions with live values', () => {
   assert.equal(translates.filter(([x]) => x === 754).length, 9);
 });
 
+test('play loop enables the tutorial Mod and keeps HOW2 off', async () => {
+  // The user flipped the tutorial on 2026-12-23 after the frame-equality
+  // gate passed; HOW2 stays off until its own gate passes. The flags live
+  // in app.mjs (not importable in Node), so this pins their source text,
+  // and the session tests above prove what each flag selects.
+  const app = readFileSync(new URL('../web/app.mjs', import.meta.url), 'utf8');
+  assert.match(app, /const MOD_PLAY_ENABLED=true;/);
+  assert.match(app, /const MOD_HOW2_ENABLED=false;/);
+  assert.match(app, /await startTutorialMod\(\);\n\s*await startHow2Mod\(\);/);
+  assert.match(app, /stopTutorialMod\(\);stopHow2Mod\(\);/);
+  assert.match(app, /how2Session\?\.draw\(ctx,w,h,screenProjection\);/);
+});
+
 test('stop broadcasts stopPlayer and ends the session', async () => {
   const session = await startSession();
   session.tick({chartMs: 0});

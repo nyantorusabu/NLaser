@@ -3,8 +3,10 @@
 // 7eff6921b08fdabab94f8c197926375140614bdaf63ad2d5adf6ef882d8b2b68);
 // a name not listed here is not fed, and a Mod reading a name the host
 // never pushes fails explicitly in the sandbox (`未定義の変数です`), never
-// silently with a zero. Score is never a general host binding: the loader
-// feeds no score channel at all, and a Mod that reads one fails the same way.
+// silently with a zero. Score is never a general host binding for
+// mutation: the loaders feed score read-only (see MOD_VARIABLE_CHANNELS),
+// and a Mod that writes it only changes its own sandbox copy. A Mod that
+// reads a score name no loader feeds fails the same way.
 //
 // Channels the tutorial loader feeds, every tick:
 //   CHART.haku (variable) — the chart beat from Rust chart_beat. Host to Mod,
@@ -18,30 +20,80 @@
 //     key names. Host to Mod, read-only.
 //   easyRenderer (list) — Mod output only, never a host input.
 //
-// HOW2 additionally reads CHART.hakuΔ, PLAYER.color.* and PLAYER.score.*,
-// PLAYER.keys.before/now and notes.ID; STG reads a wider set including
-// PLAYER.option.*, TIME.delta* and PLAYER.score.*. None of those are fed by
-// the tutorial loader; they stay known-but-disabled until their own step
-// wires them through this same API, one channel at a time.
+// HOW2 additionally reads the score, colour and key-state channels below,
+// plus CHART.hakuΔ and notes.ID. All are fed read-only by the HOW2 loader
+// (web/mod-host-state.mjs captureHow2State): a Mod that writes one only
+// changes its own sandbox copy — the host score lives in WASM, the host
+// palette in the colour sampler, and the host key state in the input masks,
+// none of which the variable API ever writes back to. That is the B5 rule:
+// score is never exposed through a general host binding for mutation; the
+// variable API feeds it read-only, and only read-only.
+//
+// STG reads a wider set including PLAYER.option.*, TIME.delta* and
+// PLAYER.score.*. The read-only part it can use is listed in
+// MOD_STG_COMPATIBILITY.feedable and fed by captureStgReadState; what it
+// still cannot do, and why, is in MOD_STG_COMPATIBILITY.blocked. STG does
+// not run: it fails to compile on sensing_of (see docs/mod-runtime.md).
 export const MOD_VARIABLE_CHANNELS = Object.freeze({
   beat: Object.freeze({name: 'CHART.haku', kind: 'variable', direction: 'host-to-mod'}),
+  beatDelta: Object.freeze({name: 'CHART.hakuΔ', kind: 'variable', direction: 'host-to-mod'}),
   camera: Object.freeze({name: '3D.camera', kind: 'list', direction: 'shared',
     hostItems: Object.freeze([0, 1, 2, 3, 4, 5]), modItems: Object.freeze([6, 7, 8])}),
   keysConfig: Object.freeze({name: 'PLAYER.keys.config', kind: 'list', direction: 'host-to-mod'}),
+  keysNow: Object.freeze({name: 'PLAYER.keys.now', kind: 'list', direction: 'host-to-mod'}),
+  keysBefore: Object.freeze({name: 'PLAYER.keys.before', kind: 'list', direction: 'host-to-mod'}),
+  score: Object.freeze({name: 'PLAYER.score', kind: 'variable', direction: 'host-to-mod'}),
+  scoreChartCombo: Object.freeze({name: 'PLAYER.score.chartCombo', kind: 'variable', direction: 'host-to-mod'}),
+  scoreCombo: Object.freeze({name: 'PLAYER.score.combo', kind: 'variable', direction: 'host-to-mod'}),
+  scoreJust: Object.freeze({name: 'PLAYER.score.just', kind: 'variable', direction: 'host-to-mod'}),
+  scoreFar: Object.freeze({name: 'PLAYER.score.far', kind: 'variable', direction: 'host-to-mod'}),
+  scoreMiss: Object.freeze({name: 'PLAYER.score.miss', kind: 'variable', direction: 'host-to-mod'}),
+  colorBackGround: Object.freeze({name: 'PLAYER.color.backGround', kind: 'variable', direction: 'host-to-mod'}),
+  colorLane: Object.freeze({name: 'PLAYER.color.lane', kind: 'variable', direction: 'host-to-mod'}),
+  colorLanePressed: Object.freeze({name: 'PLAYER.color.lanePressed', kind: 'variable', direction: 'host-to-mod'}),
+  colorNotes: Object.freeze({name: 'PLAYER.color.notes', kind: 'variable', direction: 'host-to-mod'}),
+  notesId: Object.freeze({name: 'notes.ID', kind: 'list', direction: 'host-to-mod'}),
 });
 
 // Names the original's later Mods read that the tutorial loader does not
 // feed. Listed so a missing channel is a deliberate gap, not an oversight.
+// HOW2's channels are all fed now (see MOD_VARIABLE_CHANNELS); nothing
+// remains in its disabled list.
 export const MOD_KNOWN_DISABLED_CHANNELS = Object.freeze({
-  how2: Object.freeze(['CHART.hakuΔ', 'PLAYER.color.backGround', 'PLAYER.color.lane',
-    'PLAYER.color.lanePressed', 'PLAYER.color.notes', 'PLAYER.score', 'PLAYER.score.chartCombo',
-    'PLAYER.score.combo', 'PLAYER.score.far', 'PLAYER.score.just', 'PLAYER.score.miss',
-    'PLAYER.keys.before', 'PLAYER.keys.now', 'notes.ID']),
+  how2: Object.freeze([]),
   stg: Object.freeze(['PLAYER.score.chartCombo', 'PLAYER.score.combo', 'PLAYER.score.just',
     'PLAYER.score.miss', 'PLAYER.option.autoPlay', 'PLAYER.option.offset', 'PLAYER.option.speed',
     'PLAYER.fixedSfxOffset', 'PLAYER.skipMs', 'TIME.delta', 'TIME.deltaMs', 'CHART.ms',
     'CHART.hakuΔ', 'CHART.Z', '%3D.bigger', '%3D.screenDist', 'PLAYER.color.lane',
     'PLAYER.color.lanePressed', 'PLAYER.color.notes', 'PLAYER.log.notesHit']),
+});
+
+// STG compatibility, per Mod (decided B5: variable API only, never a general
+// host binding for score mutation). `feedable` is what the variable API can
+// supply read-only — implemented in captureStgReadState — and `blocked` is
+// what STG still cannot do, with the reason. Nothing here is forced: STG
+// does not compile (sensing_of) and has no loader session.
+export const MOD_STG_COMPATIBILITY = Object.freeze({
+  feedable: Object.freeze(['CHART.ms', 'CHART.haku', 'CHART.hakuΔ', 'TIME.delta',
+    'TIME.deltaMs', 'PLAYER.option.autoPlay', 'PLAYER.option.offset', 'PLAYER.option.speed',
+    'PLAYER.fixedSfxOffset', 'PLAYER.skipMs', 'PLAYER.color.lane', 'PLAYER.color.lanePressed',
+    'PLAYER.color.notes', '%3D.bigger', '%3D.screenDist']),
+  blocked: Object.freeze([
+    Object.freeze({name: 'sensing_of', reason: 'STG queries the volume with sensing_of; the sandbox rejects that block at compile time, so STG cannot compile at all, and the variable API has no equivalent for the volume query.'}),
+    Object.freeze({name: 'PLAYER.score.chartCombo', reason: 'STG writes this count as its damage/heal mechanic (change by 1, 2, 86); score mutation through any host binding is forbidden by B5, and the variable API feeds score read-only — a Mod write would land only in its sandbox copy and never reach the host score.'}),
+    Object.freeze({name: 'PLAYER.score.combo', reason: 'STG resets and increments the combo itself; same B5 reason as chartCombo.'}),
+    Object.freeze({name: 'PLAYER.score.just', reason: 'STG increments just by 1, 20, 25 and 41 on its own hits; same B5 reason as chartCombo.'}),
+    Object.freeze({name: 'PLAYER.score.miss', reason: 'STG increments miss by 1 and 2 on its own misses; same B5 reason as chartCombo.'}),
+    Object.freeze({name: 'PLAYER.log.notesHit', reason: 'STG appends damage/slash/miss entries to the hit log; the host log is append-only from the judge, and a Mod append through the variable API cannot reach it.'}),
+    Object.freeze({name: 'stack', reason: 'STG pushes and pops the shared stack, which main also writes; a Mod write stays sandbox-local and is invisible to the host.'}),
+    Object.freeze({name: '_console', reason: 'STG inserts into the shared console list; same sandbox-local reason as stack.'}),
+    Object.freeze({name: '3D.camMatrix', reason: 'STG reads items of the host camera matrix; the matrix is not exposed through the variable API and no channel is defined for it.'}),
+    Object.freeze({name: 'CHART.Z', reason: 'STG reads the chart Z position; no verified host equivalent is wired.'}),
+    Object.freeze({name: 'PLAYER.event.BPM', reason: 'STG reads the BPM event tables (ms/haku/value); the tempo tables are not fed through the variable API.'}),
+    Object.freeze({name: 'PLAYER.event.speed', reason: 'STG reads the speed event tables (ms/haku/value); same reason as the BPM tables.'}),
+    Object.freeze({name: '013chan-damage2 / slash', reason: 'STG plays these two sounds; the loader grants draw only and passes no allowed-sounds list, so the sandbox would reject the play call even if STG compiled.'}),
+    Object.freeze({name: 'notes.ID items', reason: 'STG reads items of notes.ID, not only its length; feeding the remaining-note ids is possible in principle, but moot until sensing_of is resolved.'}),
+  ]),
 });
 
 // Monitor layout (HOW2) pinned to the original project's top-level

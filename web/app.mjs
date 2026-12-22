@@ -50,11 +50,17 @@ export const bootAssetCount=6+builtInPlan.total;
 
 export async function mountGame({modFrames,onBootStep,replayExporter,scoreboards,hubPublication}={}) {
 const modLayer=modFrames===undefined?null:(await import('./play-mod-layer.mjs')).createPlayModLayer(modFrames);
-// Tutorial Mod (WS5): off until the browser frame-equality gate passes.
-// The coordinator flips this after the gate; the editor "再生未対応" label
-// stays honest until then. The session lives only while a chart plays.
-const MOD_PLAY_ENABLED=false;
-let modSession=null, modPointer=null;
+// Tutorial Mod (WS5): on — the browser frame-equality gate passed (Node
+// and Chromium), and the user flipped it on 2026-12-23. The session lives
+// only while a chart plays, only on the `start!` chart, and a Mod error
+// disables only itself, never play. HOW2 has its own flag below, still off:
+// its channels are wired and tested, but its own gate has not passed yet.
+// The editor "再生未対応" label is about editor Mod preview, which is
+// unchanged by this flip.
+const MOD_PLAY_ENABLED=true;
+// HOW2 Mod (WS5 continuation): wired but off until its own gate passes.
+const MOD_HOW2_ENABLED=false;
+let modSession=null, how2Session=null, modPointer=null;
 const el=id=>document.getElementById(id);
 const canvas=el('canvas'), fieldElement=el('game-field'), screenCtx=canvas.getContext('2d',{alpha:false});
 let autoPlay=false, autoMask=0, autoNotes=null;
@@ -390,7 +396,7 @@ function clearPickerLoading(){
 }
 function clearHud(){judgeNJust=0;effects=[];playbackJudgments.length=0;progressPointer=null;backColor=null;stop.style.color='';hud={combo:0,points:0,miss:0,far:0};justTracker.reset();lastTimingError=null;timingTicks=[];el('combo').textContent='';el('play-score').textContent='';el('play-just-percent').textContent='';el('play-timing-error').textContent='';}
 function stopPlayCues(){noteCues?.stop();resumeCues.stop();initialDisplay=null;if(countOutput)countOutput.textContent='';}
-function stops(msg){autoMask=0;++startGeneration;cancelAnimationFrame(animation);++pauseGeneration;pausedInfo=null;pauseFocus=0;pauseButtonHover=false;currentPlay?.rankedController?.abort();currentPlay=null;resultScores?.set(null);stopPlayCues();stopTutorialMod();resultSummary=null;recordingPlay=null;recordingFallback=null;recordAttempt=null;completedReplay=null;replayNotice='';playEntryEpoch=null;practiceFade=null;audioStartMs=0;activeSkipMs=0;stop.style.opacity='';canvas.style.cursor='';pauseStatus.textContent='';setPhase('idle');el('results').hidden=true;try{activeSource?.stop()}catch{}activeSource=null;activeBuffer=null;clearInput();camera?.reset();colors?.reset();clearHud();draw(0);if(msg)change(msg);}
+function stops(msg){autoMask=0;++startGeneration;cancelAnimationFrame(animation);++pauseGeneration;pausedInfo=null;pauseFocus=0;pauseButtonHover=false;currentPlay?.rankedController?.abort();currentPlay=null;resultScores?.set(null);stopPlayCues();stopTutorialMod();stopHow2Mod();resultSummary=null;recordingPlay=null;recordingFallback=null;recordAttempt=null;completedReplay=null;replayNotice='';playEntryEpoch=null;practiceFade=null;audioStartMs=0;activeSkipMs=0;stop.style.opacity='';canvas.style.cursor='';pauseStatus.textContent='';setPhase('idle');el('results').hidden=true;try{activeSource?.stop()}catch{}activeSource=null;activeBuffer=null;clearInput();camera?.reset();colors?.reset();clearHud();draw(0);if(msg)change(msg);}
 function leavePlay(){
   if(phase==='replay'){cancelReplay();return;}
   if(phase!=='playing'&&phase!=='starting'&&phase!=='paused')return;
@@ -639,7 +645,7 @@ function draw(t,palette,presentedAt,target=null){
   }
   if(!camera)return;
   const base=active?wasm.position(t):0;
-  const screenProjection=cameraProjection(active?camera.sample(t):camera.home,w,h,modSession?.lens);
+  const screenProjection=cameraProjection(active?camera.sample(t):camera.home,w,h,modSession?.lens??how2Session?.lens);
   const projection=screenProjection;
   if(active&&!target)touchDividers=touchLayoutBoundaries(tapLayout,w,h,mode);
   if(scene==='playing'&&!target&&tapEnabled&&tapLayout!=='note'&&globalThis.matchMedia?.('(pointer:coarse)').matches){
@@ -759,6 +765,7 @@ function draw(t,palette,presentedAt,target=null){
     if(timingBarEnabled&&(!hudOptions||hudOptions.timingBar!==false))drawTimingErrorBar(ctx,w,h,uiColor,lastTimingError,{ticks:timingTicks,nowMs:t,mode,safe,njust:Boolean(judgeDisplay.njust)});
     modLayer?.draw(t,ctx,w,h,screenProjection);
     modSession?.draw(ctx,w,h,screenProjection);
+    how2Session?.draw(ctx,w,h,screenProjection);
     const unit=Math.min(w/480,h/360);
     const topInset=mode==='native'?(Number.isFinite(safe.top)?safe.top:0):0;
     if(scene==='replay'){
@@ -1094,6 +1101,18 @@ function frame(stamp,firstPlaybackTime){
       mouseX:modPointer?(modPointer.x-canvas.width/2)/scale:0,
       mouseY:modPointer?(canvas.height/2-modPointer.y)/scale:0,mouseDown:false});
   }
+  if(how2Session){
+    // HOW2 additionally reads the sampled palette and the ids of the notes
+    // not yet judged (note_state 0). Both are computed only while a HOW2
+    // session exists, so non-Mod play pays nothing for them.
+    const scale=Math.min(canvas.width/480,canvas.height/360);
+    const heldLanes=[0,1,2,3].filter(lane=>heldMask>>lane&1);
+    const remainingNoteIds=[];
+    for(const n of records)if(!wasm.note_state(n.index))remainingNoteIds.push(n.index);
+    how2Session.tick({chartMs:t,heldLanes,palette:colors?.sample(t)??null,remainingNoteIds,
+      mouseX:modPointer?(modPointer.x-canvas.width/2)/scale:0,
+      mouseY:modPointer?(canvas.height/2-modPointer.y)/scale:0,mouseDown:false});
+  }
   const {count,palette}=judgeAndPresent(t,heldMask,pressedMask,true,exact);
   // Re:LASER PRACTICE: FC restarts on MISS, AJ on any non-JUST judgement.
   let practiceFail=null;
@@ -1192,6 +1211,7 @@ function resultFrame(){
 function showResult(){
   // PLAYER.result keeps the current recording alive. Back still runs stops().
   stopTutorialMod();
+  stopHow2Mod();
   clearInput();
   const delta=wasm.recommended_offset_delta();
   const published=replayJudgementSummary(wasm,justTracker.percent());
@@ -1972,6 +1992,23 @@ function stopTutorialMod(){
   try{modSession.stop();}catch{}
   modSession=null;
 }
+// HOW2 Mod session for this play, same shape as the tutorial one: off
+// (MOD_HOW2_ENABLED) until its own gate passes. A failed import or a chart
+// without 'how2mod' simply leaves no session.
+async function startHow2Mod(){
+  how2Session=null;
+  if(!MOD_HOW2_ENABLED)return;
+  try{
+    const {createHow2ModSession}=await import('./mod-play.mjs');
+    how2Session=await createHow2ModSession({chart,wasm,keyCodes:keys,enabled:true});
+    how2Session?.start();
+  }catch{how2Session=null;}
+}
+function stopHow2Mod(){
+  if(!how2Session)return;
+  try{how2Session.stop();}catch{}
+  how2Session=null;
+}
 async function startPlay(launch){
  if(phase==='playing'||phase==='paused'||pendingPickerLaunch!==launch)return;
  const ticket=++startGeneration;setPhase('starting');
@@ -2023,6 +2060,7 @@ async function startPlay(launch){
    if(!auto)void beginOnlinePlay(currentPlay,locator,chartDigest);
    // The playing phase exposes the canvas before its ResizeObserver runs.
    await startTutorialMod();
+   await startHow2Mod();
    syncCanvasGeometry();
    frame();
  }catch(e){if(ticket===startGeneration){leavePlay();change('再生できません: '+e.message);}}
