@@ -9,6 +9,7 @@ import {parseProject} from '../web/charts.mjs';
 import {pathToFileURL} from 'node:url';
 import {join} from 'node:path';
 import {cameraProjection} from '../web/playfield.mjs';
+import {editorTargetBox,editorToolAt,editorHitState} from './editor-test-route.mjs';
 
 const deps=process.env.RELASER_BROWSER_DEPS;
 const engines=[['Chromium',process.env.RELASER_CHROMIUM_PATH],['WPE WebKit',process.env.RELASER_WEBKIT_PATH]];
@@ -315,7 +316,7 @@ for(const [name,exe] of engines)test(name+' keeps browser pixel aspect and modal
    await page.locator('#pick-list button').first().tap();await wait('editor');
    await checkCanvas('#chart-editor > canvas',w,h,mode);
    const editCanvas=await page.locator('#chart-editor > canvas').boundingBox();
-   const editGrid=await page.locator('#chart-editor [data-tool=grid]').boundingBox();
+   const editGrid=await editorTargetBox(page,'grid');
    const nativeWorkspace=mode==='native'&&Math.abs(editCanvas.width/editCanvas.height-4/3)>1e-6;
    const editorScale=nativeWorkspace?Math.min(editCanvas.width,editCanvas.height)/390:Math.min(editCanvas.width/480,editCanvas.height/360);
    if(nativeWorkspace){
@@ -335,12 +336,28 @@ for(const [name,exe] of engines)test(name+' keeps browser pixel aspect and modal
     const r=c.getBoundingClientRect();
     return [...c.getContext('2d').getImageData((x-r.x)*c.width/r.width,(y-r.y)*c.height/r.height,1,1).data];
    },editPoint);
-   assert.equal(await page.evaluate(([x,y])=>document.elementFromPoint(x,y)?.dataset.tool,editPoint),'grid');
+   assert.equal(await editorToolAt(page,editPoint[0],editPoint[1],editorHitState()),'grid');
    const beforeEdit=await pixelAtEditPoint();
    await page.touchscreen.tap(...editPoint);
    assert.notDeepEqual(await pixelAtEditPoint(),beforeEdit,'note painted where the viewport grid was tapped');
    await shot('editor');
-   if(mode==='native')await assertUniformResize('#chart-editor > canvas',['#chart-editor [data-tool=grid]','#chart-editor [data-tool=save]','#chart-editor [data-tool=note]'],w,h);
+   if(mode==='native'){
+    // Editor tools are Canvas-drawn: measure their hit rects from the hit layer.
+    const measureEditor=async()=>{
+     const box=await page.locator('#chart-editor > canvas').boundingBox(),u=Math.min(box.width/480,box.height/360);
+     return Promise.all(['grid','save','note'].map(async id=>{
+      const r=await editorTargetBox(page,id);
+      return [(r.x-box.x)/u,(r.y-box.y)/u,r.width/u,r.height/u];
+     }));
+    };
+    const waitFrames=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    const beforeEditor=await measureEditor(),multiple=w>h?.5:2;
+    await page.setViewportSize({width:w*multiple,height:h*multiple});await waitFrames();
+    const afterEditor=await measureEditor();
+    for(let i=0;i<3;i++)for(let k=0;k<4;k++)
+     assert.ok(Math.abs(beforeEditor[i][k]-afterEditor[i][k])<.035,JSON.stringify({id:['grid','save','note'][i],w,h,multiple,before:beforeEditor[i],after:afterEditor[i]}));
+    await page.setViewportSize({width:w,height:h});await waitFrames();
+   }
   }
  }
 });

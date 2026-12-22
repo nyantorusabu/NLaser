@@ -8,6 +8,7 @@ import {readFile} from 'node:fs/promises';
 import {wav} from './scratch-audio-fixture.mjs';
 import {parseProject,parseRows,projectText,readRustLaserMap,readScratchAudio} from '../web/charts.mjs';
 import {writeNativeMap} from '../web/native-map.mjs';
+import {tapEditorTool,setEditStyle,editorCanvas,editorSliderValue,setEditorSlider,editorToolDisabled,editorToolVisible,editorTargetPoint,editorHitState,waitEditorSaveIdle} from './editor-test-route.mjs';
 
 const deps=process.env.RELASER_BROWSER_DEPS,wpe=process.env.RELASER_WEBKIT_PATH,template=process.env.RELASER_SCRATCH_TEMPLATE;
 const asset='1'.repeat(32)+'.wav';
@@ -65,8 +66,10 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' moves a linked, rais
  await open('Guide QA',await writeNativeMap({title:'Guide QA',charts,embeddedAudio:{0:asset},files:new Map([[asset,wav]])}));
  assert.equal(await page.locator('body').getAttribute('data-screen-mode'),mode);
  const initialRequests=remote.length;
- const tool=id=>page.locator('#chart-editor [data-tool="'+id+'"]');
- const style=tool('editStyle'),height=tool('guideHeight');
+ // Editor tools are Canvas-drawn on the one hit layer; drive them by dock rect.
+ const etap=id=>tapEditorTool(page,id);
+ const heightValue=()=>editorSliderValue(page,'guideHeight');
+ const heightHidden=()=>editorToolVisible(page,'guideHeight').then(v=>!v);
  const shot=async label=>{
   if(!evidence)return;
   await page.screenshot({caret:'initial',path:join(evidence,engine.split(' ')[0]+'-'+label+'.png')});
@@ -94,21 +97,21 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' moves a linked, rais
  },await point(x,y));
  const gold=[238,170,0,255],red=[255,0,0,255];
  const assertTargets=async()=>{
+  // Every drawn target is hit on the one canvas: the element at each
+  // target centre must be the editor canvas itself, never another element.
   for(const name of ['move','guideHeight','grid','undo','save']){
-   const hit=await tool(name).evaluate(el=>{
-    const {x,y,width:w,height:h}=el.getBoundingClientRect();
-    return [[.5,.5],[.1,.2],[.9,.8]].every(([u,v])=>document.elementFromPoint(x+w*u,y+h*v)===el);
-   });
+   const point=await editorTargetPoint(page,name,name==='guideHeight'?editorHitState({style:'re013',guideActive:true}):editorHitState({style:'re013'}));
+   const hit=await page.evaluate(({x,y})=>document.elementFromPoint(x,y)===document.querySelector('#chart-editor > canvas'),point);
    assert.ok(hit,name+' target obstructed');
   }
  };
- await style.selectOption('re013');
- await btn('ノーツ・ガイドを移動').tap();
+ await setEditStyle(page,'re013');
+ await etap('move');
  await page.mouse.move(321,158);await shot('move-tool');
  assert.deepEqual(await pixel(321,158),gold);
  await page.mouse.click(321,158);await shot('picked');
- assert.equal(await height.inputValue(),'50');
- assert.equal(await tool('undo').isDisabled(),true);
+ assert.equal(await heightValue(),'50');
+ assert.equal(await editorToolDisabled(page,'undo'),true);
  await page.mouse.move(384,60);await shot('moving');
  assert.deepEqual(await pixel(384,22),red);
  assert.deepEqual(await pixel(324,154),red,'incoming segment');
@@ -117,63 +120,62 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' moves a linked, rais
  assert.deepEqual(await pixel(327,195),gold,'bypass segment');
  await page.mouse.click(384,60);await shot('committed');
  assert.deepEqual(await pixel(384,22),gold);
- assert.equal(await height.isHidden(),true);
+ assert.equal(await heightHidden(),true);
  await page.keyboard.press('Control+z');assert.deepEqual(await pixel(321,158),gold);
  await page.keyboard.press('Control+y');assert.deepEqual(await pixel(384,22),gold);
- await tool('undo').tap();
+ await etap('undo');
  // A drag is a single history step. Escape, switching Style, and leaving
  // the grid with the pointer down must never create another entry.
  await page.mouse.move(321,158);await page.mouse.down();await page.mouse.move(384,60);await page.mouse.up();
  assert.deepEqual(await pixel(384,22),gold);
- await tool('undo').tap();
+ await etap('undo');
  await page.mouse.move(321,158);await page.mouse.down();await page.mouse.move(100,60);await page.mouse.up();
- assert.equal(await height.isHidden(),true);
+ assert.equal(await heightHidden(),true);
  await page.mouse.click(321,158);await page.keyboard.down('z');await page.mouse.move(321,148);
- assert.equal(await height.inputValue(),'70');await page.keyboard.up('z');
+ assert.equal(await heightValue(),'70');await page.keyboard.up('z');
  await page.keyboard.press('Escape');await phase('editor');assert.deepEqual(await pixel(321,158),gold);
  // The 2.17 hit radius is 20 stage units from the lifted point.
- await tapAt(342,158);assert.equal(await height.isHidden(),true);
- await tapAt(340,158);assert.equal(await height.inputValue(),'50');
- const slider=await height.boundingBox();
- await page.touchscreen.tap(slider.x+slider.width-3,slider.y+slider.height/2);
- assert.equal(await height.inputValue(),'100');
+ await tapAt(342,158);assert.equal(await heightHidden(),true);
+ await tapAt(340,158);assert.equal(await heightValue(),'50');
+ await setEditorSlider(page,'guideHeight',100,editorHitState({style:'re013',guideActive:true}));
+ assert.equal(await heightValue(),'100');
  await tapAt(396,195);assert.deepEqual(await pixel(396,120),gold);
- await tool('undo').tap();assert.deepEqual(await pixel(321,158),gold);
+ await etap('undo');assert.deepEqual(await pixel(321,158),gold);
  // A Guide over a note wins an equal-distance hit. Undo must preserve the note.
- await tool('guide').tap();await tapAt(265,240);
- await tool('move').tap();await tapAt(265,240);assert.equal(await height.isVisible(),true);
- await page.keyboard.press('Escape');await tool('undo').tap();
+ await etap('guide');await tapAt(265,240);
+ await etap('move');await tapAt(265,240);assert.equal(await editorToolVisible(page,'guideHeight'),true);
+ await page.keyboard.press('Escape');await etap('undo');
  for(const other of ['ne013','nodenote']){
-  await tapAt(321,158);await style.selectOption(other);assert.equal(await height.isHidden(),true);
-  await style.selectOption('re013');assert.equal(await tool('undo').isDisabled(),true);
+  await tapAt(321,158);await setEditStyle(page,other);assert.equal(await heightHidden(),true);
+  await setEditStyle(page,'re013');assert.equal(await editorToolDisabled(page,'undo'),true);
  }
  // Keyboard picking starts at lane 1. Move one eighth lane and one division.
- await tool('grid').focus();
+ await editorCanvas(page).focus();
  for(const key of ['ArrowUp','ArrowUp','Enter','ArrowRight','ArrowUp','Enter'])await page.keyboard.press(key);
  assert.deepEqual(await pixel(271,262),gold);
- await tool('undo').tap();assert.equal(await tool('undo').isDisabled(),true);
+ await etap('undo');assert.equal(await editorToolDisabled(page,'undo'),true);
  for(const [width,h] of [[844,390],[412,915]]){
   await page.setViewportSize({width,height:h});
   await page.waitForFunction(w=>window.innerWidth===w&&document.querySelector('#chart-editor > canvas').width===document.querySelector('#chart-editor').clientWidth,width);
   await tapAt(321,158);await shot(width+'-picked');
-  assert.equal(await height.inputValue(),'50');await assertTargets();
+  assert.equal(await heightValue(),'50');await assertTargets();
   await tapAt(384,60);await shot(width+'-committed');
   assert.deepEqual(await pixel(384,22),gold);
-  if(width===844)await tool('undo').tap();
+  if(width===844)await etap('undo');
  }
  // Keep a picked Guide across an orientation change. The drop uses
  // the new viewport, without scrolling the chart or moving a note.
- await tool('undo').tap();await tapAt(321,158);
+ await etap('undo');await tapAt(321,158);
  await page.setViewportSize({width:844,height:390});
- await page.waitForFunction(()=>document.querySelector('[data-tool=grid]').getBoundingClientRect().width>200);
+ await page.waitForFunction(()=>document.querySelector('#chart-editor > canvas').getBoundingClientRect().width>200);
  await tapAt(384,60);
  assert.deepEqual(await pixel(384,22),gold);
- assert.equal(await tool('grid').getAttribute('data-scroll-beat'),'0');
+ assert.equal(await editorCanvas(page).getAttribute('data-scroll-beat'),'0');
  await page.setViewportSize({width:412,height:915});
- await page.waitForFunction(()=>document.querySelector('[data-tool=grid]').getBoundingClientRect().width<180);
- await btn('Mapを保存').tap();await shot('save');await btn('コピーを保存').tap();
+ await page.waitForFunction(()=>document.querySelector('#chart-editor > canvas').getBoundingClientRect().width<180);
+ await etap('save');await shot('save');await btn('コピーを保存').tap();
  await page.locator('[data-editor-panels]').waitFor({state:'hidden'});
- await page.waitForFunction(()=>!document.querySelector('[data-tool=save]').disabled);
+ await waitEditorSaveIdle(page);
  const stored=await page.evaluate(async()=>{
   const read=r=>new Promise((resolve,reject)=>{r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});
   const db=await read(indexedDB.open('rustlaser-packs'));

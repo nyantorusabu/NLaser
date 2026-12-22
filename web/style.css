@@ -187,19 +187,13 @@ body[data-phase=editor] main{min-height:0}
 #chart-editor{position:fixed;inset:0;width:100%;height:100dvh;overflow:hidden;background:#fff;overscroll-behavior-y:none}
 body[data-screen-mode=scratch] #chart-editor{inset:auto;top:50%;left:50%;translate:-50% -50%;width:min(100vw,calc(100dvh * 4 / 3));height:min(100dvh,calc(100vw * 3 / 4))}
 #chart-editor canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;aspect-ratio:auto}
-/* Only the canvas tool layer and the two dialogs' own overlay buttons are
-   absolutely positioned invisible inputs. Keeping the selector off dialog
-   descendants avoids :is() raising its specificity over the mod-scroll rows
-   and export menu buttons. */
-#chart-editor > :is(button,select[data-tool],input[type=range][data-tool]),
-#chart-editor [role=dialog] > button[data-tool],
+/* The editor canvas is the one transparent hit layer: it draws every tool
+   and takes every pointer itself. Only the Mod dialog's own back button
+   is still an invisible input, until the Mod panel lands. */
+#chart-editor > canvas{pointer-events:auto;touch-action:none}
+#chart-editor > canvas:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 #chart-editor .editor-mods > [data-mod-back]{position:absolute;margin:0;padding:0;border:0;min-width:0;min-height:0;opacity:0;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
-#chart-editor > select[data-tool]{appearance:none;background:transparent}
 #chart-editor > [hidden]{display:none}
-#chart-editor input[type=range][data-tool]{appearance:none;background:transparent}
-#chart-editor input[type=range][data-tool]::-webkit-slider-thumb{appearance:none;width:var(--range-handle,14px);height:14px}
-#chart-editor input[type=range][data-tool]::-moz-range-thumb{width:var(--range-handle,14px);height:14px;border:0}
-#chart-editor > button[data-tool=grid][data-tool]{touch-action:none}
 #chart-editor [role=dialog]{position:absolute;inset:0;z-index:1}
 
 /* Canvas-drawn inspector dock (editor-panels.mjs): a non-modal dock beside the
@@ -265,9 +259,6 @@ body[data-ui-style=nodenote] #picker-info-fields input{border-radius:0;border-co
 .song-picker #picker-filter-dialog button:active{transform:scale(.96)}
 .song-picker #picker-filter-dialog button[value=apply]{background:var(--relaser-blue);color:#fff}
 .song-picker #picker-filter-dialog button[value=apply]:hover{filter:brightness(1.1)}
-
-#chart-editor > button.editor-event-track[data-event-track]{position:absolute;opacity:0;touch-action:none;padding:0}
-#chart-editor .editor-event-track:focus-visible{outline:none}
 
 /* Canvas draws the score/disclosure. Hit targets are separate, not a second submit button. */
 /* Online record is an adjunct to the result, not a second song picker.

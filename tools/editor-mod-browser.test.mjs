@@ -6,6 +6,7 @@ import {pathToFileURL} from 'node:url';
 import {join} from 'node:path';
 import {wav} from './scratch-audio-fixture.mjs';
 import {spriteFile} from './mod-source-fixture.mjs';
+import {tapEditorTool,editorCanvas,editorTargetPoint,waitEditorSaveIdle} from './editor-test-route.mjs';
 
 const deps=process.env.RELASER_BROWSER_DEPS,wpe=process.env.RELASER_WEBKIT_PATH;
 const sourceFiles=[
@@ -46,6 +47,8 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' imports and removes 
  await page.addInitScript(()=>localStorage.setItem('rustlaser-screen-mode','native'));
  const button=name=>page.getByRole('button',{name,exact:true});
  const tap=name=>button(name).tap({timeout:18000});
+ // Editor tools are Canvas-drawn on the one hit layer; drive them by dock rect.
+ const etap=id=>tapEditorTool(page,id);
  const phase=value=>page.waitForFunction(x=>document.body.dataset.phase===x,value,{polling:70,timeout:20000});
  const packs=()=>page.evaluate(async()=>{
   const db=await new Promise((resolve,reject)=>{
@@ -67,13 +70,12 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' imports and removes 
  await page.locator('#project').setInputFiles({name:'feature.rlmap',mimeType:'application/json',buffer:chartFile});
  await phase('songs');
  await tap('EDIT');await tap('Same track EASY 1 Unpackaged · Mod isolation');await phase('editor');
- const audioButton=button('音源を追加・変更'),modButton=button('MapのModを管理');
- const audioRect=await audioButton.boundingBox(),modRect=await modButton.boundingBox();
- assert.ok(audioRect.width>=44&&modRect.width>=44&&audioRect.x+audioRect.width<=modRect.x);
- await tap('MapのModを管理');
+ const audioPoint=await editorTargetPoint(page,'recording'),modPoint=await editorTargetPoint(page,'mods');
+ assert.ok(audioPoint.x+22<=modPoint.x-22,'recording and Mod tools do not overlap');
+ await etap('mods');
  const manager=page.getByRole('dialog',{name:'MapのMod'});
  await manager.waitFor();
- assert.equal(await button('MapのModを管理').isDisabled(),true);
+ assert.equal(await page.evaluate(()=>document.querySelector('#chart-editor > canvas').dataset.visibleTools.split(',').includes('mods')),true);
  for(const [label,name,language,buffer] of sourceFiles){
   const [chooser]=await Promise.all([page.waitForEvent('filechooser',{timeout:8000}),tap(label)]);
   await chooser.setFiles({name,mimeType:language==='sprite3'?'application/zip':'text/plain',buffer});
@@ -81,7 +83,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' imports and removes 
   if(language==='sprite3'){
    await page.setViewportSize({width:760,height:390});
    assert.ok(await manager.isVisible());
-   assert.equal(await audioButton.isDisabled(),true);
+   assert.equal(await page.evaluate(()=>{const c=document.querySelector('#chart-editor > canvas');return c.dataset.visibleTools.split(',').includes('recording');}),false);
   }
  }
  // A hostile TypeScript source is rejected with an explicit message, never added or executed.
@@ -95,22 +97,22 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' imports and removes 
  assert.equal(await page.evaluate(()=>globalThis.__rustLaserModExecuted),undefined);
  assert.equal((await packs()).length,1);
  await page.keyboard.press('Escape');await manager.waitFor({state:'hidden'});
- assert.equal(await button('MapのModを管理').evaluate(el=>document.activeElement===el),true);
- await tap('Mapを保存');await tap('上書き保存');
- await page.waitForFunction(()=>!document.querySelector('[data-tool="save"]').disabled);
+ assert.equal(await editorCanvas(page).evaluate(c=>document.activeElement===c),true);
+ await etap('save');await tap('上書き保存');
+ await waitEditorSaveIdle(page);
  const saved=await packs();
  assert.deepEqual(saved.find(x=>!x.edited).songs[0],[{difficulty:'EASY',mods:[]},{difficulty:'HARD',mods:[]}]);
  const expected=sourceFiles.map(([,name,language,buffer])=>({name,language,bytes:[...buffer]}));
  assert.deepEqual(saved.find(x=>x.edited).songs[0],[{difficulty:'EASY',mods:expected}]);
  await page.reload();await tap('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
  await tap('ALL');await phase('songs');
- await tap('EDIT');await tap('Same track EASY 1 Unpackaged · Same track（編集コピー）');await phase('editor');await tap('MapのModを管理');
+ await tap('EDIT');await tap('Same track EASY 1 Unpackaged · Same track（編集コピー）');await phase('editor');await etap('mods');
  await manager.waitFor();
  await tap('first.ts 再生未対応 · Mapから削除');
  assert.equal(await button('first.ts 再生未対応 · Mapから削除').count(),0);
  assert.deepEqual((await packs()).find(x=>x.edited).songs[0][0].mods,expected);
- await tap('Map編集に戻る');await tap('Mapを保存');await tap('上書き保存');
- await page.waitForFunction(()=>!document.querySelector('[data-tool="save"]').disabled);
+ await tap('Map編集に戻る');await etap('save');await tap('上書き保存');
+ await waitEditorSaveIdle(page);
  assert.deepEqual((await packs()).find(x=>x.edited).songs[0][0].mods,expected.filter(x=>x.name!=='first.ts'));
  assert.deepEqual(errors,[]);
 });

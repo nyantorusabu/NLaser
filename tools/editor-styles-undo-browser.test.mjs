@@ -9,6 +9,7 @@ import {readFile} from 'node:fs/promises';
 import {routeScratchFixtureAudio} from './scratch-audio-fixture.mjs';
 import {readRustLaserMap} from '../web/charts.mjs';
 import {snapGraphLane} from '../web/editor-stage.mjs';
+import {tapEditorTool,setEditStyle,editorCanvas,editorSliderValue,setEditorSlider,editorToolDisabled,editorToolVisible,editorMode,waitEditorSaveIdle,editorHitState} from './editor-test-route.mjs';
 
 const deps=process.env.RELASER_BROWSER_DEPS,wpe=process.env.RELASER_WEBKIT_PATH;
 const fixture=Buffer.from(JSON.stringify({kind:'rustlaser-map',version:1,title:'Link Fixture',project:{targets:[
@@ -40,8 +41,9 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' edits with Edit Styl
   const phase=value=>page.waitForFunction(x=>document.body.dataset.phase===x,value,{polling:60,timeout:22000});
   const button=name=>page.getByRole('button',{name,exact:true});
   const tap=name=>button(name).tap({timeout:20000});
-  const styleSelect=page.locator('select[data-tool=editStyle]');
-  const grid=page.locator('[data-tool=grid]');
+  // Editor tools are Canvas-drawn on the one hit layer; drive them by dock rect.
+  const etap=id=>tapEditorTool(page,id);
+  const grid=editorCanvas(page);
   let box=null;
   const cell=(x,y)=>({x:box.x+x/480*box.width,y:box.y+y/360*box.height});
   const clickCell=async(x,y)=>{const p=cell(x,y);await page.mouse.move(p.x,p.y);await page.mouse.down();await page.mouse.up();};
@@ -78,70 +80,70 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' edits with Edit Styl
   await phase('songs');
   await tap('EDIT');await enterEditorFromAll(page,{title:'Link Fixture',level:1});await phase('editor');
   box=await page.locator('#chart-editor').boundingBox();
-  assert.equal(await styleSelect.inputValue(),'ne013');
+  assert.equal(await grid.getAttribute('data-edit-style'),'ne013');
 
   // Three Edit Styles switch in place and persist their choice.
-  await styleSelect.selectOption('nodenote');
+  await setEditStyle(page,'nodenote');
   assert.equal(await page.evaluate(()=>localStorage.getItem('rustlaser-edit-style')),'nodenote');
-  assert.equal(await page.locator('[data-tool=xGrid]').evaluate(el=>el.hidden),false);
-  assert.equal(await page.locator('[data-tool=link]').evaluate(el=>el.hidden),false);
-  await styleSelect.selectOption('re013');
+  assert.equal(await editorToolVisible(page,'xGrid'),true);
+  assert.equal(await editorToolVisible(page,'link'),true);
+  await setEditStyle(page,'re013');
   assert.equal(await page.evaluate(()=>localStorage.getItem('rustlaser-edit-style')),'re013');
-  assert.equal(await page.locator('[data-tool=xGrid]').evaluate(el=>el.hidden),true);
-  assert.equal(await button('ノーツ・ガイドをつなぐ').isVisible(),true);
-  await styleSelect.selectOption('nodenote');
-  assert.equal(await page.locator('[data-tool=xGrid]').evaluate(el=>el.hidden),false);
+  assert.equal(await editorToolVisible(page,'xGrid'),false);
+  assert.equal(await editorMode(page),'note');
+  await setEditStyle(page,'nodenote');
+  assert.equal(await editorToolVisible(page,'xGrid'),true);
 
   // Per-axis grid division: X grid 8 places a node at the fractional lane closest to lane 2.
-  await page.locator('[data-tool=xGrid]').evaluate(el=>{el.value='8';el.dispatchEvent(new Event('input',{bubbles:true}));});
-  assert.equal(await page.locator('[data-tool=xGrid]').getAttribute('aria-valuetext'),'X 8分割');
+  await setEditorSlider(page,'xGrid',8,editorHitState({style:'nodenote'}));
+  assert.equal(await editorSliderValue(page,'xGrid'),8);
   await clickCell(laneX(2),beatY(.5));
-  await page.waitForFunction(()=>!document.querySelector('[data-tool=undo]').disabled);
-  assert.equal(await button('元に戻す').isDisabled(),false);
-  await tap('元に戻す');
-  assert.equal(await button('元に戻す').isDisabled(),true);
-  assert.equal(await button('やり直す').isDisabled(),false);
-  await tap('やり直す');
-  assert.equal(await button('やり直す').isDisabled(),true);
-  await page.locator('[data-tool=xGrid]').evaluate(el=>{el.value='4';el.dispatchEvent(new Event('input',{bubbles:true}));});
+  await page.waitForFunction(()=>document.querySelector('#chart-editor > canvas').dataset.undoDisabled==='false');
+  assert.equal(await editorToolDisabled(page,'undo'),false);
+  await etap('undo');
+  assert.equal(await editorToolDisabled(page,'undo'),true);
+  assert.equal(await editorToolDisabled(page,'redo'),false);
+  await etap('redo');
+  assert.equal(await editorToolDisabled(page,'redo'),true);
+  await setEditorSlider(page,'xGrid',4,editorHitState({style:'nodenote'}));
 
   // Undo/redo shortcuts: add lane4 beat2, undo both edits with Ctrl+Z,
   // redo them with Ctrl+Shift+Z / Ctrl+Y, then add lane4 beat1.
   await grid.focus();
   await clickCell(laneX(4),beatY(2));
   await page.keyboard.press('Control+z');
-  assert.ok(!(await button('元に戻す').isDisabled())); // the earlier fractional node can still be undone
+  assert.ok(!(await editorToolDisabled(page,'undo'))); // the earlier fractional node can still be undone
   await page.keyboard.press('Control+z');
-  assert.ok(await button('元に戻す').isDisabled());
-  assert.ok(!(await button('やり直す').isDisabled()));
+  assert.ok(await editorToolDisabled(page,'undo'));
+  assert.ok(!(await editorToolDisabled(page,'redo')));
   await page.keyboard.press('Control+Shift+z');
-  assert.ok(!(await button('元に戻す').isDisabled()));
-  assert.ok(!(await button('やり直す').isDisabled()));
+  assert.ok(!(await editorToolDisabled(page,'undo')));
+  assert.ok(!(await editorToolDisabled(page,'redo')));
   await page.keyboard.press('Control+y');
-  assert.ok(await button('やり直す').isDisabled());
+  assert.ok(await editorToolDisabled(page,'redo'));
   await clickCell(laneX(4),beatY(1));
-  assert.ok(!(await button('元に戻す').isDisabled()));
+  assert.ok(!(await editorToolDisabled(page,'undo')));
   // Undo and re-apply the last edit: the new edit clears the redo branch.
   await page.keyboard.press('Control+z');
-  assert.ok(!(await button('やり直す').isDisabled()));
+  assert.ok(!(await editorToolDisabled(page,'redo')));
   await clickCell(laneX(4),beatY(1));
-  assert.ok(await button('やり直す').isDisabled());
+  assert.ok(await editorToolDisabled(page,'redo'));
   // Save commits a history boundary.
-  await tap('Mapを保存');await tap('上書き保存');
-  await page.waitForFunction(()=>!document.querySelector('[data-tool=save]').disabled);
-  await page.waitForFunction(()=>document.querySelectorAll('[data-tool=undo]').length&&document.querySelector('[data-tool=undo]').disabled);
-  assert.ok(await button('元に戻す').isDisabled());
-  assert.ok(await button('やり直す').isDisabled());
+  await etap('save');await tap('上書き保存');
+  await waitEditorSaveIdle(page);
+  await page.waitForFunction(()=>document.querySelector('#chart-editor > canvas').dataset.undoDisabled==='true');
+  assert.ok(await editorToolDisabled(page,'undo'));
+  assert.ok(await editorToolDisabled(page,'redo'));
   let saved=await editedEditor();
   assert.ok(saved);assert.equal(saved.notes.length,7);assert.equal(saved.edges.length,1);
 
   // Rectangular selection over beats 1..3 / lanes 1..2 picks exactly the three
   // original notes (including both linked notes).
-  await tap('選択');
-  assert.equal(await button('選択').getAttribute('aria-pressed'),'true');
+  await etap('selectNotes');
+  assert.equal(await editorMode(page),'select');
   const from=cell(laneX(.7),beatY(3.05)),to=cell(laneX(2.7),beatY(.7));
   await page.mouse.move(from.x,from.y);await page.mouse.down();await page.mouse.move(to.x,to.y,{steps:5});await page.mouse.up();
-  assert.equal(await button('コピー').isDisabled(),false);
+  assert.equal(await editorToolDisabled(page,'copyNotes'),false);
   // Ctrl+C writes both the editor clipboard and the system clipboard.
   await page.keyboard.press('Control+c');
   await page.waitForTimeout(150);
@@ -154,24 +156,24 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' edits with Edit Styl
   await page.waitForTimeout(250);
   // Undo/redo the paste. A selection made only of linked notes is protected;
   // the Delete shortcut removes a standalone note and undo restores it.
-  await tap('元に戻す');
-  await tap('やり直す');
+  await etap('undo');
+  await etap('redo');
   await page.waitForTimeout(120);
   // Linked notes are editable: Delete removes the selected (linked) notes and
   // cleans their connections; undo restores all of them and redo removes them again.
   await grid.focus();
   await page.keyboard.press('Delete');
   await page.waitForTimeout(150);
-  await tap('元に戻す');
+  await etap('undo');
   await page.waitForTimeout(120);
-  await tap('やり直す');
+  await etap('redo');
   await page.waitForTimeout(120);
-  await tap('元に戻す');
+  await etap('undo');
   await page.waitForTimeout(120);
 
   // NODENOTE node/link operation: link the two standalone nodes at lane 4.
-  await tap('ノードをリンク');
-  assert.equal(await button('ノードをリンク').getAttribute('aria-pressed'),'true');
+  await etap('link');
+  assert.equal(await editorMode(page),'link');
   await clickCell(laneX(4),beatY(2));
   await clickCell(laneX(4),beatY(1));
   await page.waitForTimeout(100);
@@ -195,22 +197,22 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' edits with Edit Styl
   assert.deepEqual(exported.notes.map(n=>n.beat),[...exported.notes].map(n=>n.beat).sort((a,b)=>a-b));
 
   // Save again after the link edit and confirm the stored copy matches.
-  await tap('Mapを保存');await tap('上書き保存');
-  await page.waitForFunction(()=>!document.querySelector('[data-tool=save]').disabled);
+  await etap('save');await tap('上書き保存');
+  await waitEditorSaveIdle(page);
   for(let retry=0;retry<30;retry++){saved=await editedEditor();if(saved?.notes.length===10&&saved.edges.length===3)break;await page.waitForTimeout(100);}
   assert.equal(saved.notes.length,10);assert.equal(saved.edges.length,3);
 
   // Style preference and saved edits survive a reload.
-  await styleSelect.selectOption('nodenote');
+  await setEditStyle(page,'nodenote');
   assert.equal(await page.evaluate(()=>localStorage.getItem('rustlaser-edit-style')),'nodenote');
   await page.reload();
   await page.locator('#boot-loader').waitFor({state:'hidden',timeout:50000});
   await tap('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
   await tap('ALL');await phase('songs');
   await tap('EDIT');await enterEditorFromAll(page,{title:'Link Fixture',level:1,copy:true});await phase('editor');
-  assert.equal(await styleSelect.inputValue(),'nodenote');
-  assert.equal(await page.locator('[data-tool=xGrid]').evaluate(el=>el.hidden),false);
-  assert.equal(await page.locator('[data-tool=link]').evaluate(el=>el.hidden),false);
+  assert.equal(await grid.getAttribute('data-edit-style'),'nodenote');
+  assert.equal(await editorToolVisible(page,'xGrid'),true);
+  assert.equal(await editorToolVisible(page,'link'),true);
   const reopened=await exportNative();
   assert.equal(reopened.notes.length,10);assert.equal(reopened.edges.length,3);
   assert.deepEqual(problems,[]);

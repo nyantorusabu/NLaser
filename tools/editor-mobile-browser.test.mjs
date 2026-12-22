@@ -5,6 +5,7 @@ import {once} from 'node:events';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {join} from 'node:path';
 import {wav} from './scratch-audio-fixture.mjs';
+import {tapEditorTool,editorCanvas,editorMode,editorTargetPoint,editorHitState,waitEditorSaveIdle} from './editor-test-route.mjs';
 
 const deps=process.env.RELASER_BROWSER_DEPS,wpe=process.env.RELASER_WEBKIT_PATH;
 for(const engine of ['Chromium','WPE WebKit'])test(engine+' reflows Native Edit and preserves touch and keyboard edits across orientation',
@@ -34,15 +35,22 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' reflows Native Edit 
   const phase=value=>page.waitForFunction(x=>document.body.dataset.phase===x,value,{polling:80,timeout:16000});
   const button=name=>page.getByRole('button',{name,exact:true});
   const tap=name=>button(name).tap();
+  // Editor tools are Canvas-drawn on the one hit layer; drive them by dock rect.
+  const etap=id=>tapEditorTool(page,id);
   const viewportTools=async()=>{
-   const field=page.locator('#chart-editor [data-tool="grid"]');
+   const field=editorCanvas(page);
    const bounds=await field.boundingBox(),editor=await page.locator('#chart-editor').boundingBox();
-   const back=await button('エディターから戻る').boundingBox(),next=await button('次の拍へ').boundingBox();
+   const backPoint=await editorTargetPoint(page,'back'),nextPoint=await editorTargetPoint(page,'later');
+   const back={x:backPoint.x-22,y:backPoint.y-22,width:44,height:44},next={x:nextPoint.x-22,y:nextPoint.y-22,width:44,height:44};
    assert.ok(bounds.width>editor.width*.54);
    assert.ok(next.x>=bounds.x+bounds.width-1);
    assert.ok(back.width>=44&&next.height>=44);
-   assert.ok(await page.evaluate(({x,y})=>document.elementFromPoint(x,y)?.dataset.tool==='grid',{x:bounds.x+bounds.width*.2,y:bounds.y+bounds.height*.55}));
+   assert.equal(await editorToolAtPoint(bounds.x+bounds.width*.2,bounds.y+bounds.height*.55),'grid');
    return {bounds,editor,back,next,field};
+  };
+  const editorToolAtPoint=async(x,y)=>{
+   const {editorToolAt}=await import('./editor-test-route.mjs');
+   return editorToolAt(page,x,y);
   };
   const pressLane=(bounds,lane,beatFromBase,scale)=>page.touchscreen.tap(
    bounds.x+bounds.width*(lane-.5)/4,bounds.y+bounds.height-(30+beatFromBase*90)*scale);
@@ -56,17 +64,17 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' reflows Native Edit 
   assert.ok(portrait.bounds.y>portrait.back.y+portrait.back.height);
   assert.equal(portrait.bounds.x,34);
   await pressLane(portrait.bounds,2,1.25,portrait.back.width/44);
-  await tap('ノーツを移動');
+  await etap('move');
   await pressLane(portrait.bounds,2,1.25,portrait.back.width/44);
   await page.setViewportSize({width:760,height:390});
-  await page.waitForFunction(()=>parseFloat(document.querySelector('[data-tool=grid]').style.top)<100);
+  await page.waitForFunction(()=>document.querySelector('#chart-editor > canvas').getBoundingClientRect().top<100);
   const landscape=await viewportTools();
   assert.ok(landscape.bounds.y>landscape.editor.y);
   assert.ok(landscape.bounds.y<landscape.editor.y+landscape.editor.height*.25);
   assert.ok(landscape.bounds.x>landscape.back.x+landscape.back.width+100);
   await pressLane(landscape.bounds,3,1.75,landscape.back.width/44);
-  await tap('ノーツを置く・消す');
-  await tap('次の拍へ'); // use the real rail to reset the keyboard cursor at beat 1
+  await etap('note');
+  await etap('later'); // use the real rail to reset the keyboard cursor at beat 1
   await landscape.field.focus();
   await page.keyboard.press('ArrowUp');await page.keyboard.press('ArrowUp');await page.keyboard.press('ArrowUp');
   await page.keyboard.press('ArrowRight');await page.keyboard.press('ArrowRight');await page.keyboard.press('ArrowRight');
@@ -76,9 +84,11 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' reflows Native Edit 
   await page.getByRole('dialog',{name:'未保存の変更'}).waitFor();
   await page.keyboard.press('Tab');assert.equal(await button('保存せずに戻る').evaluate(b=>b===document.activeElement),true);
   await page.keyboard.press('Escape');
-  assert.equal(await button('エディターから戻る').evaluate(b=>b===document.activeElement),true);
-  await tap('Mapを保存');await tap('上書き保存');
-  await page.waitForFunction(()=>!document.querySelector('[data-tool=save]').disabled);
+  // Focus returns to the canvas hit layer, with the back tool focused.
+  assert.equal(await editorCanvas(page).evaluate(c=>document.activeElement===c),true);
+  assert.match(await editorCanvas(page).getAttribute('aria-label'),/エディターから戻る/);
+  await etap('save');await tap('上書き保存');
+  await waitEditorSaveIdle(page);
   const notes=await page.evaluate(async()=>{
    const db=await new Promise((resolve,reject)=>{
     const r=indexedDB.open('rustlaser-packs');r.onerror=()=>reject(r.error);r.onsuccess=()=>resolve(r.result);

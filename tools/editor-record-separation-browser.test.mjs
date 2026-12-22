@@ -7,6 +7,7 @@ import {pathToFileURL} from 'node:url';
 import {readFile} from 'node:fs/promises';
 import {wav} from './scratch-audio-fixture.mjs';
 import {noteLayoutHash} from '../web/play-records.mjs';
+import {waitEditorSaveIdle} from './editor-test-route.mjs';
 
 const deps=process.env.RELASER_BROWSER_DEPS,wpe=process.env.RELASER_WEBKIT_PATH;
 for(const engine of ['Chromium','WPE WebKit'])test(engine+' keeps edited-chart records separate by note layout hash and preserves source records',
@@ -62,7 +63,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' keeps edited-chart r
    await tap('Mapを保存');await sheet.waitFor({state:'visible'});
    await page.getByRole('button',{name:'上書き保存',exact:true}).click();
    await sheet.waitFor({state:'hidden'});
-   await page.waitForFunction(()=>!document.querySelector('[data-tool=save]').disabled);
+   await waitEditorSaveIdle(page);
   };
   const storedPacks=()=>page.evaluate(async()=>{
    const db=await new Promise((resolve,reject)=>{

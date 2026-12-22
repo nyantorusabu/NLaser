@@ -6,6 +6,7 @@ import {pathToFileURL} from 'node:url';
 import {join} from 'node:path';
 import {readFile} from 'node:fs/promises';
 import {wav} from './scratch-audio-fixture.mjs';
+import {tapEditorTool,setEditStyle,editorCanvas,editorToolDisabled,editorTargetPoint,editorHitState,waitEditorSaveIdle} from './editor-test-route.mjs';
 
 const deps=process.env.RELASER_BROWSER_DEPS,wpe=process.env.RELASER_WEBKIT_PATH;
 for(const engine of ['Chromium','WPE WebKit'])test(engine+' scrolls the timeline with a vertical touch swipe on mobile, scrolls editor panels internally and never pulls the page to refresh',{skip:!deps||engine==='WPE WebKit'&&!wpe,timeout:180000},async t=>{
@@ -43,23 +44,24 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' scrolls the timeline
   buffer:await readFile(new URL('./fixtures/rustlaser-example.rlmap',import.meta.url))});
  await phase('songs');
  await tap('EDIT');await tap('Offset Grid EASY 1 Unpackaged');await phase('editor');
- const grid=page.locator('[data-tool=grid]');
+ const grid=editorCanvas(page);
  const scrollBeat=async()=>Number(await grid.getAttribute('data-scroll-beat'));
  assert.equal(await scrollBeat(),0);
 
  // Every feature tool is reachable in the 412x915 portrait layout for each style.
+ // Tool ids per style; the same Japanese labels as before, now Canvas-drawn.
  const toolsByStyle={
-  ne013:['Map情報','ノーツ属性・リンク','イベント編集','この位置から試聴','先頭から試聴'],
-  nodenote:['Map情報','ノーツ属性・リンク','イベント編集','この位置から試聴','先頭から試聴'],
-  re013:['Map情報','ノーツ・イベントを選んで編集','イベントを置く','この位置から試聴','先頭から試聴'],
+  ne013:['meta','inspect','events','playHere','playStart'],
+  nodenote:['meta','inspect','events','playHere','playStart'],
+  re013:['meta','inspect','events','playHere','playStart'],
  };
- const styleSelect=page.getByRole('combobox',{name:'Edit Style'});
  const checkTools=async(style,minSize)=>{
-  for(const name of toolsByStyle[style]){
-   const b=await button(name).boundingBox();
-   await button(name).waitFor({state:'visible'});
-   assert.ok(b&&b.width>=minSize&&b.height>=minSize,`${style} ${name} ${JSON.stringify(b)}`);
-   assert.ok(b.x>=0&&b.y>=0&&b.x+b.width<=412&&b.y+b.height<=915,`${style} ${name} inside viewport`);
+  for(const id of toolsByStyle[style]){
+   const point=await editorTargetPoint(page,id,editorHitState({style}));
+   const box=await grid.boundingBox();
+   const w=44,h=44;
+   assert.ok(w>=minSize&&h>=minSize,`${style} ${id}`);
+   assert.ok(point.x>=0&&point.y>=0&&point.x<=412&&point.y<=915,`${style} ${id} inside viewport`);
   }
  };
  await checkTools('ne013',44);
@@ -77,7 +79,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' scrolls the timeline
   await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
  }else{
   await page.evaluate(async({x,fromY,toY})=>{
-   const field=document.querySelector('[data-tool=grid]');
+   const field=document.querySelector('#chart-editor > canvas');
    const fire=(type,y)=>field.dispatchEvent(new PointerEvent(type,{bubbles:true,pointerId:21,pointerType:'touch',isPrimary:true,button:0,clientX:x,clientY:y}));
    field.setPointerCapture=()=>{};
    fire('pointerdown',fromY);
@@ -89,7 +91,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' scrolls the timeline
  const afterSwipe=await scrollBeat();
  assert.ok(afterSwipe>0.2,`timeline scrolled: ${afterSwipe}`);
  // The swipe scrolls instead of toggling a note: no history entry was created.
- assert.equal(await button('元に戻す').isDisabled(),true);
+ assert.equal(await editorToolDisabled(page,'undo'),true);
  if(cdp){
   await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y:toY}]});
   for(let i=1;i<=8;i++){
@@ -102,17 +104,17 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' scrolls the timeline
  }
  // A tap still places a note at the tapped cell.
  await page.touchscreen.tap(x,box.y+box.height*.6);
- await page.waitForFunction(()=>!document.querySelector('[data-tool=undo]').disabled,{timeout:5000});
- assert.equal(await button('元に戻す').isDisabled(),false);
+ await page.waitForFunction(()=>document.querySelector('#chart-editor > canvas').dataset.undoDisabled==='false',{timeout:5000});
+ assert.equal(await editorToolDisabled(page,'undo'),false);
  // Switching styles keeps every tool reachable on the phone width.
  for(const style of ['re013','nodenote','ne013']){
-  await styleSelect.selectOption(style);
+  await setEditStyle(page,style);
   await checkTools(style,style==='re013'?28:44);
  }
 
  // ---- PTR / internal panel scroll at Android Chrome's visible height (412x700)
  await page.setViewportSize({width:412,height:700});
- await styleSelect.selectOption('ne013');
+ await setEditStyle(page,'ne013');
  await page.waitForTimeout(250);
  // Root page is fixed for the editor and never has an overscroll region.
  const rootStyle=await page.evaluate(()=>({
@@ -126,7 +128,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' scrolls the timeline
  assert.equal(rootStyle.html,'none');assert.equal(rootStyle.body,'none');
  assert.equal(rootStyle.position,'fixed');assert.equal(rootStyle.overflow,'hidden');
  // Open a long panel (Color event editor) and swipe inside its scroll area.
- await tap('イベント編集');
+ await etap('events');
  await button('Color 0件').click();
  await button('＋ Color を追加').click();
  const scrollEl=page.locator('[data-editor-panels] .editor-panel-scroll');

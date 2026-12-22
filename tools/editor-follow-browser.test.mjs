@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
+import {editorCanvas,tapEditorTool,setEditStyle,editorHitState} from './editor-test-route.mjs';
 const deps=process.env.RELASER_BROWSER_DEPS;
 test('mobile editor follows Web Audio, holds on stop and pans all event tracks',{skip:!deps},async t=>{
  const {chromium}=createRequire(import.meta.url)(join(deps,'playwright'));
@@ -27,10 +28,6 @@ test('mobile editor follows Web Audio, holds on stop and pans all event tracks',
   document.querySelector('#boot-loader').hidden=true;
   const {mountChartEditor}=await import('./editor-stage.mjs');
   const editor=mountChartEditor(document.querySelector('#chart-editor'));
-  window.openTest=style=>{
-   document.querySelector('[data-tool=editStyle]').value=style;
-   document.querySelector('[data-tool=editStyle]').dispatchEvent(new Event('change'));
-  };
   editor.open({title:'test',difficulty:'easy',bpm:120,offset:100,tempo:[[1,60]],notes:[]},{
    preview:async()=>{
     const audio=new AudioContext();await audio.resume();
@@ -39,25 +36,37 @@ test('mobile editor follows Web Audio, holds on stop and pans all event tracks',
    }
   });
  });
- const play=page.locator('[data-tool=playHere]'),grid=page.locator('[data-tool=grid]');
- await play.tap();
- await page.waitForFunction(()=>Number(document.querySelector('[data-tool=grid]').dataset.previewBeat)>1.05);
- await play.tap();
+ const grid=editorCanvas(page);
+ await tapEditorTool(page,'playHere');
+ await page.waitForFunction(()=>Number(document.querySelector('#chart-editor > canvas').dataset.previewBeat)>1.05);
+ await tapEditorTool(page,'playHere');
  const stopped=await grid.getAttribute('data-scroll-beat');
  await page.waitForTimeout(120);
  assert.equal(await grid.getAttribute('data-scroll-beat'),stopped);
  assert.ok(Number(stopped)>1);
- await page.evaluate(()=>window.openTest('nodenote'));
- await page.evaluate(()=>window.openTest('re013'));
- await page.locator('[data-tool=events]').tap();
+ await setEditStyle(page,'nodenote');
+ await setEditStyle(page,'re013');
+ await tapEditorTool(page,'events',editorHitState({style:'re013',mode:'addevent'}));
  const session=await page.context().newCDPSession(page);
- const tracks=page.locator('[data-event-track]');
- assert.equal(await tracks.count(),4);
- for(const track of await tracks.all()){
-  const box=await track.boundingBox();
-  assert.ok(box);
+ // Event tracks are Canvas-drawn hit targets now; take their rects from the
+ // same hit layer the canvas paints and drag them with touch input.
+ const tracks=await page.evaluate(async()=>{
+  const {editorViewport,editorHitTargets}=await import('./editor-stage.mjs');
+  const root=document.querySelector('#chart-editor');
+  const rect=root.getBoundingClientRect();
+  const layout=editorViewport(rect.width,rect.height,document.body.dataset.screenMode||'scratch','re013');
+  const {px,py,sx,sy}=layout;
+  return editorHitTargets(layout,{style:'re013',mode:'addevent',guideActive:false,previewing:false,
+   confirming:false,saving:false,modVisible:false,exportOpen:false,recordingBusy:false,
+   canUndo:true,canRedo:true,selectedCount:99,recordingAvailable:true,
+   eventCounts:{tempo:1,speed:1,camera:1,colors:1}})
+   .filter(t=>t.kind==='event-track')
+   .map(t=>{const [x,y,w,h]=t.rect;return {id:t.id,x:rect.left+px+(x+w/2)*sx,y:rect.top+py+(y+h*.7)*sy};});
+ });
+ assert.equal(tracks.length,4);
+ for(const track of tracks){
   const before=Number(await grid.getAttribute('data-scroll-beat'));
-  const send=(type,dy)=>session.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x:box.x+box.width/2,y:box.y+box.height*.7-dy}]});
+  const send=(type,dy)=>session.send('Input.dispatchTouchEvent',{type,touchPoints:type==='touchEnd'?[]:[{x:track.x,y:track.y-dy}]});
   await send('touchStart',0);await send('touchMove',35);await send('touchMove',75);await send('touchEnd',75);
   assert.ok(Number(await grid.getAttribute('data-scroll-beat'))>before);
  }

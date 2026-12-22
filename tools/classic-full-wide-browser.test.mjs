@@ -8,6 +8,7 @@ import {pathToFileURL} from 'node:url';
 import {wav,routeScratchFixtureAudio} from './scratch-audio-fixture.mjs';
 import {parseRows} from '../web/charts.mjs';
 import {writeNativeMap} from '../web/native-map.mjs';
+import {tapEditorTool,setEditStyle,editorCanvas,editorToolAt,editorTargetPoint,editorHitState} from './editor-test-route.mjs';
 
 const deps=process.env.RELASER_BROWSER_DEPS,wpe=process.env.RELASER_WEBKIT_PATH;
 const asset='1'.repeat(32)+'.wav';
@@ -42,7 +43,9 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' Re:013 landscape Ful
  });
  const phase=p=>page.waitForFunction(n=>document.body.dataset.phase===n,p,{polling:40});
  const button=name=>page.getByRole('button',{name,exact:true});
- const tool=id=>page.locator('#chart-editor [data-tool="'+id+'"]');
+ // Editor tools are Canvas-drawn on the one hit layer; drive them by dock rect.
+ const tool=id=>tapEditorTool(page,id);
+ const toolPoint=id=>editorTargetPoint(page,id,editorHitState({style:'re013'}));
  const snap=async name=>{
   const dir=process.env.RELASER_SCREENSHOTS;
   if(dir)await page.screenshot({path:join(dir,engine.replaceAll(' ','-')+'-classic-'+name+'.png')});
@@ -60,18 +63,25 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' Re:013 landscape Ful
   // Respect the app's resize observer before comparing rendered hit geometry.
   await page.waitForFunction(([w,h])=>{
    const c=document.querySelector('#chart-editor > canvas');
-   const g=document.querySelector('#chart-editor [data-tool=grid]').getBoundingClientRect();
-   // Canvas intrinsic pixels can update a frame before WPE lays out the
-   // absolute control layer. Require both to settle before collecting data.
+   const g=c.getBoundingClientRect();
    return c.width===w&&c.height===h&&Math.abs(g.height-h)<.25;
   },[width,height],{polling:40});
-  const info=await page.evaluate(()=>{
+  const info=await page.evaluate(async()=>{
+   const {editorViewport,editorHitTargets}=await import('./editor-stage.mjs');
    const root=document.querySelector('#chart-editor'),ctx=root.querySelector('canvas').getContext('2d');
-   const box=el=>{
-    const r=el.getBoundingClientRect();return [r.x,r.y,r.width,r.height];
+   const rect=root.getBoundingClientRect();
+   const layout=editorViewport(rect.width,rect.height,document.body.dataset.screenMode||'scratch','re013');
+   const {px,py,sx,sy}=layout;
+   const targets=editorHitTargets(layout,{style:'re013',mode:'note',guideActive:false,previewing:false,
+    confirming:false,saving:false,modVisible:false,exportOpen:false,recordingBusy:false,
+    canUndo:true,canRedo:true,selectedCount:99,recordingAvailable:true,
+    eventCounts:{tempo:1,speed:1,camera:1,colors:1}});
+   const box=id=>{
+    const t=targets.find(t=>t.id===id),[x,y,w,h]=t.rect;
+    return [rect.left+px+x*sx,rect.top+py+y*sy,w*sx,h*sy];
    };
-   const tool=name=>root.querySelector('[data-tool="'+name+'"]');
-   const g=box(tool('grid')),move=box(tool('move')),scale=Math.min(root.clientWidth/480,root.clientHeight/360);
+   const canvas=root.querySelector('canvas');
+   const g=box('grid'),move=box('move'),scale=Math.min(root.clientWidth/480,root.clientHeight/360);
    const center=g[0]+g[2]/8,y=Math.round(g[1]+g[3]-120*scale);
    function blue(x,y){
     const [r,g,b]=ctx.getImageData(Math.round(x),Math.round(y),1,1).data;
@@ -84,12 +94,12 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' Re:013 landscape Ful
     return n;
    }
    const hits=['move','earlier','later','playStart'].map(key=>{
-    const el=tool(key),[x,y,w,h]=box(el);
-    return [[.15,.15],[.5,.5],[.85,.85]].every(([a,b])=>document.elementFromPoint(x+a*w,y+b*h)===el);
+    const [x,y,w,h]=box(key);
+    return [[.15,.15],[.5,.5],[.85,.85]].every(([a,b])=>document.elementFromPoint(x+a*w,y+b*h)===canvas);
    });
-   const edges=[.02,.98].map(u=>document.elementFromPoint(g[0]+g[2]*u,g[1]+g[3]*.5)?.dataset.tool);
+   const edges=[.02,.98].map(u=>document.elementFromPoint(g[0]+g[2]*u,g[1]+g[3]*.5)===canvas?'grid':null);
    return {g,move,scale,hits,edges,note:[extent(center,y,1,0),extent(center,y,0,1)],
-    toolReach:center-move[0]-move[2]/2, right:[box(tool('earlier')),box(tool('later'))], editableBeats:g[3]/(90*scale)};
+    toolReach:center-move[0]-move[2]/2, right:[box('earlier'),box('later')], editableBeats:g[3]/(90*scale)};
   });
   t.diagnostic(JSON.stringify({width,height,...info}));samples[width+'x'+height]=info;
   await snap(width+'x'+height);
@@ -105,12 +115,12 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' Re:013 landscape Ful
    for(const r of info.right){approx(r[2]/s,44,'edge action touch target width');approx(r[3]/s,44,'edge action touch target height');}
    for(const side of [.02,.98]){
     const px=g[0]+g[2]*side,py=g[3]-s*(30+1.75*90);
-    assert.equal(await page.evaluate(([x,y])=>document.elementFromPoint(x,y)?.dataset.tool,[px,py]),'grid');
-    await tool('note').tap();await page.touchscreen.tap(px,py);
+    assert.equal(await editorToolAt(page,px,py,editorHitState({style:'re013'})),'grid');
+    await tool('note');await page.touchscreen.tap(px,py);
     const x=g[0]+g[2]*(side<.5?.125:.875);
     const ink=await page.locator('#chart-editor > canvas').evaluate((c,[x,y])=>c.getContext('2d').getImageData(Math.round(x),Math.round(y),1,1).data.slice(0,3),[x,py]);
     assert.ok(ink[0]<170&&ink[1]<170&&ink[2]>180,'new note is painted on the correct outer lane');
-    await tool('undo').tap();
+    await tool('undo');
    }
   }
  }
@@ -118,36 +128,35 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' Re:013 landscape Ful
  for(const prop of ['g','move'])samples['640x360'][prop].forEach((n,i)=>approx(2*n,samples['1280x720'][prop][i],prop+' scales uniformly'));
  assert.ok(samples['844x390'].toolReach<260,'move tool to the nearest lane centre is short');
  await page.setViewportSize({width:844,height:390});
- await page.waitForFunction(()=>Math.abs(document.querySelector('#chart-editor [data-tool=grid]').getBoundingClientRect().height-390)<.25);
- await tool('events').tap();
+ await page.waitForFunction(()=>Math.abs(document.querySelector('#chart-editor > canvas').getBoundingClientRect().height-390)<.25);
+ await tool('events');
  for(const name of ['speed','tempo','camera','colors']){
-  const el=page.locator('[data-event-track="'+name+'"]');
-  assert.equal(await el.isVisible(),true);
-  assert.equal(await el.evaluate(e=>{const r=e.getBoundingClientRect();return document.elementFromPoint(r.x+r.width/2,r.y+r.height*.8)===e;}),true);
+  const point=await editorTargetPoint(page,name,editorHitState({style:'re013',mode:'addevent'}));
+  assert.equal(await page.evaluate(({x,y})=>document.elementFromPoint(x,y)===document.querySelector('#chart-editor > canvas'),point),true);
  }
  await snap('844x390-events');
- const viewport=()=>tool('grid').boundingBox();
- const initial=await viewport(),base=await tool('grid').getAttribute('data-scroll-beat');
- await tool('later').tap();
- assert.notEqual(await tool('grid').getAttribute('data-scroll-beat'),base);
- await tool('earlier').tap();
- assert.equal(await tool('grid').getAttribute('data-scroll-beat'),base);
+ const viewport=()=>editorCanvas(page).boundingBox();
+ const initial=await viewport(),base=await editorCanvas(page).getAttribute('data-scroll-beat');
+ await tool('later');
+ assert.notEqual(await editorCanvas(page).getAttribute('data-scroll-beat'),base);
+ await tool('earlier');
+ assert.equal(await editorCanvas(page).getAttribute('data-scroll-beat'),base);
  const pixel=(x,y)=>page.locator('#chart-editor > canvas').evaluate((c,[x,y])=>
   [...c.getContext('2d').getImageData(Math.round(x),Math.round(y),1,1).data],[x,y]);
  const y=initial.height-(30+.75*90)*390/360;
  const edges=[1/32,31/32].map(u=>initial.x+u*initial.width);
  const gold=[238,170,0,255];
- await tool('guide').tap();
+ await tool('guide');
  for(const x of edges){
   await page.touchscreen.tap(x,y);
   assert.deepEqual(await pixel(x,y),gold,'Guide endpoint lies where the expanded lane can be touched');
  }
- await tool('link').tap();
+ await tool('link');
  for(const x of edges)await page.touchscreen.tap(x,y);
  assert.deepEqual(await pixel((edges[0]+edges[1])/2,y),gold,'link reaches both edge Guides in the expanded plane');
  await snap('844x390-linked-edges');
  for(const [style,w,name,background] of [['ne013',554,'ne013',[255,255,255]],['nodenote',636,'nodenote',[247,249,250]],['re013',448.58,'re013-restored',[255,255,255]]]){
-  await tool('editStyle').selectOption(style);
+  await setEditStyle(page,style);
   approx((await viewport()).width,w,'switching actual Edit styles uses their own geometry');
   assert.deepEqual((await pixel(840,211)).slice(0,3),background);
   await snap('844x390-'+name);

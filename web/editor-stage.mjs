@@ -6,6 +6,7 @@ import {openChartEdit,editorCell,EDIT_GRID,EDIT_DIVISIONS,snapBeat,parseNoteClip
 import {createStylePreferences} from './style-preferences.mjs';
 import {drawOriginalArt,loadEditorArt,loadOptionArt} from './original-art.mjs';
 import {glyph,uiStageViewport} from './picker-stage.mjs';
+import {drawNodeThumbnail} from './nodenote-style.mjs';
 import {guideLinkIndex,guideLinkTokens} from './guide-links.mjs';
 import {createBeatClock} from './playback-clock.mjs';
 
@@ -177,15 +178,18 @@ function nodenoteLayout(stage,zoom){
  dock.yMinus=rx(18,yRow,20,rowH);
  dock.snap=rx(42,yRow,86,rowH);
  dock.yPlus=rx(132,yRow,20,rowH);
- let editTop=118,editBottom,toolsTop,craftTop,slotsTop,infoTop;
- const toolsH=44,infoH=0,slotsH=44,craftRowH=32,craftGap=4;
+ let editTop=118,editBottom,toolsTop,craftTop,slotsTop,infoTop,invTop;
+ const toolsH=44,infoH=0,slotsH=44,craftRowH=32,craftGap=4,invH=26;
  let rightCol=0;
  if(portrait){
   const craftH=craftRowH*2+craftGap;
   toolsTop=H-4-toolsH;
   craftTop=toolsTop-6-craftH;
   slotsTop=craftTop-6-slotsH;
-  infoTop=slotsTop-6-infoH;
+  // WS4: the inventory row [save/load/reset + craft settings] sits above
+  // the slots; the edit area shrinks by its height.
+  invTop=slotsTop-6-invH;
+  infoTop=invTop-6-infoH;
   editBottom=infoTop-6;
  }else{
   rightCol=158;
@@ -232,6 +236,23 @@ function nodenoteLayout(stage,zoom){
   const cw2=(rightCol-12)/2,ch2=31;
   craftIds.forEach((id,i)=>{const col=i%2,row=Math.floor(i/2);dock[id]=rx(W-rightCol+4+col*(cw2+3),52+3*48+8+row*(ch2+4),cw2,ch2);});
  }
+ // WS4: inventory [save/load/reset] + craft settings, and the floating
+ // chart thumbnail at the edit area's top-right corner.
+ if(portrait){
+  const invIds=['invSave','invLoad','invReset','craftParams'],gap=4;
+  const cell=(editW-gap*(invIds.length-1))/invIds.length;
+  invIds.forEach((id,i)=>{dock[id]=rx(4+i*(cell+gap),invTop,cell,invH);});
+ }else{
+  // Landscape keeps the row in the header band's free middle, sized to
+  // the gap between the title text and the header buttons.
+  const invIds=['invSave','invLoad','invReset','craftParams'],gap=4;
+  const avail=Math.max(0,W-220-160),bw=Math.min(64,(avail-gap*(invIds.length-1))/invIds.length);
+  invIds.forEach((id,i)=>{dock[id]=rx(160+i*(bw+gap),9,bw,26);});
+ }
+ {
+  const t={x:editX+editW-96,y:editTop,w:96,h:96};
+  dock.thumbnail=rx(t.x,t.y,t.w,t.h);
+ }
  // Bottom tool row
  const toolY=toolsTop;
  if(portrait){
@@ -259,7 +280,19 @@ function nodenoteLayout(stage,zoom){
   title:[6*S,10*S,150*S],difficulty:[6*S,26*S,150*S],status:[editX*S,(editTop+gridH+2)*S,editW*S],
   recordingLabel:[0,0,0],tools:[0,0,W*S,headerH*S+36*S],slidersPanel:null,history:null,clipboard:null,timingPanel:null,noteBox:null,
   dialog:[(W-250)/2*S,((H-150)/2)*S,250*S,150*S],exportBox:dock.exportBox,showInfo:true,editTop,editBottom,editX,editW,editH,lw:W,lh:H,
-  infoTop,slotsTop,craftTop,toolsTop,rightCol,portrait};
+  infoTop,slotsTop,craftTop,toolsTop,invTop,rightCol,portrait};
+}
+
+// WS4: the NODENOTE inventory is one saved selection, serialised exactly
+// like the copy clipboard, in a localStorage slot the load action pastes
+// back. Exported for tests; the mount keeps its own working state.
+export const EDITOR_INVENTORY_KEY='rustlaser-editor-inventory';
+export function readEditorInventory(){
+ try{
+  const raw=globalThis.localStorage?.getItem(EDITOR_INVENTORY_KEY);
+  if(!raw)return null;
+  return parseNoteClipboard(raw);
+ }catch{return null;}
 }
 
 // How many selected notes a tool needs before it can act: every craft
@@ -268,6 +301,121 @@ function nodenoteLayout(stage,zoom){
 export function selectionNeeded(id){
  return id==='craftIntersect'?2:['craftResizeMinus','craftResizePlus','craftRotate','craftBend',
   'craftSubdivide','craftRandom','craftFlip','gridFit'].includes(id)?1:0;
+}
+
+// The editor canvas is the one transparent hit layer: every pointer lands
+// on it, and the rects below — the same rects the canvas draws — decide
+// what was hit. No HTML button sits on top of a drawn control anymore.
+// The only DOM controls left in the editor are the browser-required file
+// input and the dock's numeric text inputs (a canvas cannot take IME text).
+export const EDIT_STYLE_ORDER=Object.freeze(['re013','ne013','nodenote']);
+export const EDIT_STYLE_LABEL=Object.freeze({re013:'Re:013',ne013:'Ne:013',nodenote:'NODENOTE'});
+export function nextEditStyle(style){
+ const index=EDIT_STYLE_ORDER.indexOf(style);
+ return EDIT_STYLE_ORDER[(index<0?1:index+1)%EDIT_STYLE_ORDER.length];
+}
+export const EDITOR_TOOL_LABELS=Object.freeze({
+ grid:'4レーンのMapグリッド',back:'エディターから戻る',save:'Mapを保存',recording:'音源を追加・変更',
+ move:'ノーツを移動',note:'ノーツを置く・消す',earlier:'前の拍へ',later:'次の拍へ',
+ undo:'元に戻す',redo:'やり直す',selectNotes:'選択',copyNotes:'コピー',pasteNotes:'貼付',
+ link:'ノードをリンク',meta:'Map情報',inspect:'ノーツ属性・リンク',guide:'ガイドを置く・消す',
+ events:'イベント編集',playHere:'この位置から試聴',playStart:'先頭から試聴',mods:'MapのModを管理',
+ editStyle:'Edit Style',zoom:'拍の表示間隔',snap:'拍の分割',guideHeight:'ガイドの高さ',
+ xGrid:'横方向のグリッド分割',seek:'シーク',bandTempo:'BPM帯',bandSpeed:'Speed帯',bandCamera:'Camera帯',
+ bandColors:'Color帯',bandGuides:'Guide帯',xMinus:'横グリッドを粗く',xPlus:'横グリッドを細かく',
+ yMinus:'縦グリッドを粗く',yPlus:'縦グリッドを細かく',gridFit:'選択に合わせる',gridReset:'グリッドをリセット',
+ craftResizeMinus:'リサイズ ÷',craftResizePlus:'リサイズ ×',craftRotate:'回転（左右反転）',craftBend:'曲げる',
+ craftSubdivide:'細分化',craftIntersect:'交点',craftRandom:'ランダム',craftFlip:'左右反転',
+ invSave:'選択を保存',invLoad:'保存した選択を貼付',invReset:'保存した選択を消す',craftParams:'クラフト設定',thumbnail:'サムネイルをコピー',
+});
+// Slider geometry in layout units: the drawn track runs 7 units inside the
+// rect on each side (see paint), so a pointer maps to a value across that
+// track, not across the whole rect.
+export function sliderFractionAt(rect,x){
+ const [rx,,rw]=rect;
+ return Math.max(0,Math.min(1,(x-(rx+7))/Math.max(1,rw-14)));
+}
+export function sliderValueAt(rect,x,min,max,step=0){
+ const fraction=sliderFractionAt(rect,x);
+ let value=min+fraction*(max-min);
+ if(step)value=Math.round(value/step)*step;
+ return Math.max(min,Math.min(max,value));
+}
+// The classic event tracks sit just outside the grid, in authored
+// coordinates; the same formula positions them for drawing and for hits.
+export function eventTrackRect(layout,track){
+ const {grid:fieldGrid}=layout,{x:left,top,pitch}=fieldGrid;
+ const originalRight=grid.x+4*grid.pitch;
+ const x=track.x>originalRight?left+4*pitch+(track.x-originalRight):left+(track.x-grid.x);
+ return [x-10,top,20,fieldGrid.height];
+}
+// Hit targets for one layout + live state, in pointer priority order:
+// tools and sliders first, event tracks next, the chart grid last (the
+// grid rect overlaps the edge tools, so it must lose to them). A target
+// with a zero-size rect is not added. `state` carries the live model:
+// {style, mode, guideActive, previewing, confirming, saving, modVisible,
+//  exportOpen, recordingBusy, canUndo, canRedo, selectedCount,
+//  recordingAvailable, eventCounts}.
+export function editorHitTargets(layout,state={}){
+ const {dock}=layout;
+ const style=state.style??'ne013',classic=style==='re013',graph=style==='nodenote';
+ const busy=Boolean(state.confirming||state.saving||state.modVisible||state.exportOpen);
+ const selected=state.selectedCount??0;
+ const targets=[];
+ const add=(id,kind,rect,disabled=false)=>{
+  if(Array.isArray(rect)&&rect[2]>0&&rect[3]>0)targets.push({id,kind,rect:[...rect],disabled:Boolean(disabled)});
+ };
+ const tool=(id,disabled=false)=>add(id,'tool',dock[id],disabled||busy);
+ const slider=(id,disabled=false)=>add(id,'slider',dock[id],disabled||busy);
+ tool('back');tool('save',state.recordingBusy);tool('move');tool('note');
+ if(!graph){tool('earlier');tool('later');}
+ tool('undo',!state.canUndo);tool('redo',!state.canRedo);
+ tool('selectNotes');tool('copyNotes',!selected);tool('pasteNotes');tool('link');
+ tool('meta');tool('inspect');tool('guide');tool('events');
+ tool('playHere');tool('playStart');
+ if(state.recordingAvailable)tool('recording');
+ tool('mods');tool('editStyle');
+ if(graph){
+  tool('xMinus');tool('xPlus');tool('yMinus');tool('yPlus');tool('gridFit',selected<1);tool('gridReset');
+  tool('craftResizeMinus',selected<1);tool('craftResizePlus',selected<1);tool('craftRotate',selected<1);
+  tool('craftBend',selected<1);tool('craftSubdivide',selected<1);tool('craftIntersect',selected<2);
+  tool('craftRandom',selected<1);tool('craftFlip',selected<1);
+  tool('invSave',selected<1);tool('invLoad',state.inventoryEmpty);tool('invReset',state.inventoryEmpty);
+  tool('craftParams',selected<1);
+  tool('thumbnail');
+  tool('bandTempo');tool('bandSpeed');tool('bandCamera');tool('bandColors');tool('bandGuides');
+  slider('seek');
+ }
+ slider('zoom');slider('snap');
+ if(graph)slider('xGrid');
+ if(state.guideActive)slider('guideHeight',state.previewing);
+ if(classic){
+  const placing=state.mode==='addevent',editing=state.mode==='event-edit'||state.mode==='move';
+  if((placing||editing)&&!state.previewing){
+   for(const track of classicEventTracks){
+    if(state.mode==='move'&&!(state.eventCounts?.[track.type]>0))continue;
+    add(track.type,'event-track',eventTrackRect(layout,track));
+   }
+  }
+ }
+ add('grid','grid',dock.grid,busy);
+ return targets;
+}
+export function hitEditorTarget(targets,x,y){
+ for(const target of targets){
+  const [rx,ry,rw,rh]=target.rect;
+  if(x>=rx&&x<rx+rw&&y>=ry&&y<ry+rh)return target;
+ }
+ return null;
+}
+// Keyboard (Tab) order through the canvas widget: the grid first, then the
+// tools in the order they used to appear in the document, then the sliders.
+// Disabled targets are skipped; the list is rebuilt from the live targets
+// on every key press, so it never goes stale.
+export const EDITOR_FOCUS_ORDER=Object.freeze(['grid','back','save','recording','move','note','earlier','later','undo','redo','selectNotes','copyNotes','pasteNotes','link','meta','inspect','guide','events','playHere','playStart','mods','editStyle','zoom','snap','guideHeight','xGrid','seek','bandTempo','bandSpeed','bandCamera','bandColors','bandGuides','xMinus','xPlus','yMinus','yPlus','gridFit','gridReset','craftResizeMinus','craftResizePlus','craftRotate','craftBend','craftSubdivide','craftIntersect','craftRandom','craftFlip','invSave','invLoad','invReset','craftParams','thumbnail']);
+export function editorFocusList(targets){
+ const byId=new Map(targets.map(t=>[t.id,t]));
+ return EDITOR_FOCUS_ORDER.filter(id=>{const t=byId.get(id);return t&&!t.disabled;}).map(id=>byId.get(id));
 }
 
 // The four touch gestures on the chart are separated by how the drag
@@ -404,44 +552,42 @@ const roundRectPath=(ctx,x,y,w,h,r=4)=>{
 };
 
 export function mountChartEditor(root){
- const canvas=root.querySelector('canvas'),ctx=canvas.getContext('2d',{alpha:false});
+ const canvas=root.querySelector(':scope > canvas'),ctx=canvas.getContext('2d',{alpha:false});
  const heading=root.querySelector('h2'),live=root.querySelector(':scope > p[role=status]')??root.querySelector('[role=status]');
  const exportDetails=root.querySelector('[data-editor-export]'),exportTrigger=exportDetails.querySelector('summary');
  const recordingInput=root.querySelector('#chart-editor-recording-file'),recordingName=root.querySelector('#chart-editor-recording-name');
- const buttons=Object.fromEntries([...root.querySelectorAll('[data-tool]')].map(el=>[el.dataset.tool,el]));
- const snap=buttons.snap,zoom=buttons.zoom,xGrid=buttons.xGrid,guideHeightInput=buttons.guideHeight,styleSelect=buttons.editStyle,linkButton=buttons.link;
- const seek=buttons.seek;
  const prefs=createStylePreferences(globalThis.localStorage);
  let working=null,settings=null,geometry=null,view=null,dragging=null,keyboardMove=null,current=null;
  let base=0,divide=grid.divide,distance=grid.distance,xDivision=4,mode='note',confirming=false,saving=false,changed=false;
  let palette=stylePalette(prefs.edit),blue=palette.accent,grey=palette.soft,disabledInk=palette.graph?'#a8b2bc':'#aaa';
- zoom.min=String(Math.sqrt(MIN_ZOOM));zoom.max=String(Math.sqrt(MAX_ZOOM));
- xGrid.min='1';xGrid.max='16';xGrid.step='1';
+ // The canvas is the one transparent hit layer. hoverId / focusId /
+ // pressedId replace the :hover / :focus-visible / :active states the
+ // removed HTML buttons used to carry; hitTargets is rebuilt from the
+ // live state on every paint, so drawing and hitting share one source.
+ let hitTargets=[],hoverId=null,focusId='grid',pressedId=null,sliderDrag=null,eventDrag=null,keyboardFocus=false;
+ let recordingHidden=true,lastCanvasLabel='';
+ const hitDisabled=id=>hitTargets.find(t=>t.id===id)?.disabled??true;
+ const hitHovered=id=>hoverId===id||pressedId===id;
+ const hitFocused=id=>focusId===id&&keyboardFocus&&document.activeElement===canvas;
  let guideMove=null,guideHover=null,guideHeight=0,guideHeightGesture=null,lastGuidePointerY=null;
  let selectedRecording=null,activeRecordingName='',recordingJob=null;
  let localClipboard=null,selectionDrag=null,selectionRect=null,touchMove=null,linkStart=null,classicLinkStart=null,pan=null,panFrame=0;
  const fieldPointerTrack=new Map();let pinchGesture=null,longPressTimer=0,suppressTap=false;
- function syncGuideHeight(){
-  const height=guideMove?.height??guideHeight;
-  guideHeightInput.value=String(height);
-  guideHeightInput.setAttribute('aria-valuetext',String(height));
- }
  function setGuideHeight(raw,origin=0){
   const height=Math.max(0,Math.min(100,origin+Math.round((raw-origin)/10)*10))||0;
   if(guideMove)guideMove.height=height;
   else guideHeight=height;
-  syncGuideHeight();
  }
  function cancelGuideMove(){
   guideHover=null;
   if(!guideMove)return;
   guideMove=null;guideHeightGesture=null;lastGuidePointerY=null;
-  dragging=null;current=null;syncGuideHeight();
+  dragging=null;current=null;
  }
  const dirty=()=>Boolean(working?.dirty||selectedRecording);
  const setStatus=text=>{if(live.textContent!==text)live.textContent=text;};
  const modPanel=mountEditorMods(root.querySelector('.editor-mods'),{
-  getChart:()=>working,changed(){changed=true;setStatus('');paint();},onClose(){paint();buttons.mods.focus({preventScroll:true});},
+  getChart:()=>working,changed(){changed=true;setStatus('');paint();},onClose(){paint();canvas.focus({preventScroll:true});},
  });
  const exportUi=mountEditorExport(root,{
   run(format,options){
@@ -459,40 +605,9 @@ export function mountChartEditor(root){
  });
  let preview=null,previewing=false,eventHover=null;
  let panels=null;
- const eventButtons=new Map();
- for(const track of classicEventTracks){
-  const el=document.createElement('button');
-  el.type='button';el.hidden=true;el.className='editor-event-track';
-  el.dataset.eventTrack=track.type;
-  canvas.after(el);eventButtons.set(track.type,el);
-  el.addEventListener('pointermove',event=>{
-   if(event.pointerType!=='mouse')return;
-   const beat=eventBeatAt(event.clientY);
-   if(eventHover?.type!==track.type||eventHover.beat!==beat){eventHover={type:track.type,beat};paint();}
-  });
-  el.addEventListener('pointerleave',()=>{eventHover=null;paint();});
-  let drag=null,suppressClick=false;
-  el.addEventListener('pointerdown',e=>{
-   suppressClick=false;
-   if(!e.isPrimary||e.button!==0||!geometry)return;
-   stopPanMomentum();
-   drag={id:e.pointerId,y:e.clientY,base};
-   el.setPointerCapture(e.pointerId);
-  });
-  el.addEventListener('pointermove',e=>{
-   if(drag?.id!==e.pointerId)return;
-   const dy=e.clientY-drag.y;
-   if(!suppressClick&&Math.abs(dy)<6)return;
-   suppressClick=true;eventHover=null;
-   base=Math.min(limit(),Math.max(0,drag.base-dy/geometry.sy/geometry.grid.distance));
-   paint();
-  });
-  el.addEventListener('lostpointercapture',e=>{if(drag?.id===e.pointerId)drag=null;});
-  el.addEventListener('click',event=>{
-   if(event.detail&&suppressClick)return;
-   useEventTrack(track.type,event.detail===0?(current?.beat??base):eventBeatAt(event.clientY));
-  });
- }
+ // The classic event tracks used to be invisible HTML buttons over the
+ // chart; they are hit targets on the canvas now (see editorHitTargets),
+ // and their pointer drag / click lives in the canvas handlers below.
  function eventBeatAt(clientY){
   const local=(clientY-root.getBoundingClientRect().top-geometry.py)/geometry.sy;
   return snapBeat(base+(geometry.grid.y-local)/geometry.grid.distance,divide);
@@ -547,15 +662,15 @@ export function mountChartEditor(root){
   dockChanged:()=>{syncConfirming();paint();},
   confirmSave:()=>{void save(false);},
   discardAndClose:()=>{if(!saving)settings.close();},
-  cancelConfirm:()=>{closeSheet();buttons.back.focus({preventScroll:true});},
-  focusAfterClose:(kind)=>{try{(kind==='confirm'?buttons.back:buttons.grid).focus({preventScroll:true});}catch{}},
+  cancelConfirm:()=>{closeSheet();canvas.focus({preventScroll:true});},
+  focusAfterClose:()=>{try{canvas.focus({preventScroll:true});}catch{}},
  });
  function syncPreview(ticket){
   if(!ticket.control?.getTime)return;
   const beat=ticket.clock(ticket.control.getTime()*1000-ticket.offset);
   ticket.beat=beat;
   base=Math.max(0,beat);
-  field.dataset.previewBeat=String(Number(beat.toFixed(5)));
+  canvas.dataset.previewBeat=String(Number(beat.toFixed(5)));
  }
  function stopPreview(){
   if(!preview)return;
@@ -622,7 +737,7 @@ export function mountChartEditor(root){
  }
  function ico(key,name,active=false){
   const rect=geometry.dock[key];if(!rect)return;
-  const [x,y,w,h]=rect,el=buttons[key],focused=el.matches(':focus-visible'),hovered=!el.disabled&&el.matches(':hover');
+  const [x,y,w,h]=rect,focused=hitFocused(key),hovered=!hitDisabled(key)&&(hitHovered(key));
   if(active||hovered)chip(rect,active?'active':'hover');
   const tint=active||focused?palette.chosen:hovered?(palette.graph?palette.ink:blue):(palette.graph?'#8a8a8a':grey);
   drawOriginalArt(ctx,name,x+w/2,y+h/2,400,{color:tint});
@@ -653,16 +768,9 @@ export function mountChartEditor(root){
   const {px,py,sx,sy,dock}=geometry;
   ctx.setTransform(dw/w,0,0,dh/h,0,0);ctx.fillStyle=palette.graph&&geometry.node?'#f7f9fa':palette.background;ctx.fillRect(0,0,w,h);
   ctx.translate(px,py);ctx.scale(sx,sy);
-  const nodeStyle=prefs.edit==='nodenote';
-  xGrid.hidden=!palette.graph;linkButton.hidden=false;buttons.guide.hidden=false;
-  guideHeightInput.hidden=(mode!=='guide'&&!guideMove)||buttons.guide.hidden;
-  for(const id of ['xMinus','xPlus','yMinus','yPlus','gridFit','gridReset','craftResizeMinus','craftResizePlus','craftRotate','craftBend','craftSubdivide','craftIntersect','craftRandom','craftFlip','seek','bandTempo','bandSpeed','bandCamera','bandColors','bandGuides'])if(buttons[id])buttons[id].hidden=!nodeStyle;
-  if(buttons.earlier)buttons.earlier.hidden=buttons.later.hidden=nodeStyle;
-  if(nodeStyle){seek.max=String(Math.max(1,limit()));seek.value=String(Math.min(base,Number(seek.max)));}
-  for(const [tool,rect] of Object.entries(dock)){
-   const el=buttons[tool];if(el)position(el,rect);
-  }
-  for(const range of [snap,zoom,xGrid,guideHeightInput])range.style.setProperty('--range-handle',14*sx+'px');
+  // Visibility now lives in the hit targets (editorHitTargets); layout
+  // only positions the export details, which keeps its own DOM trigger
+  // until the export panel lands.
   position(exportDetails,geometry.exportBox);
   exportDetails.style.setProperty('--export-right-space',w-px-geometry.exportBox[0]*sx-4+'px');
   exportDetails.style.setProperty('--export-below-space',Math.max(44,h-py-(geometry.exportBox[1]+geometry.exportBox[3])*sy-4)+'px');
@@ -741,7 +849,7 @@ export function mountChartEditor(root){
   for(const id of ['back','undo','redo','playHere','playStart']){
    const [x,y,w,h]=dock[id];if(!w)continue;
    const cx=x+w/2,cy=y+h/2,disabled=(id==='undo'&&!working.canUndo)||(id==='redo'&&!working.canRedo);
-   const tint=disabled?'#666':buttons[id].matches(':hover,:focus-visible')?'#ff4d55':'#ffffff';
+   const tint=disabled?'#666':(hitHovered(id)||hitFocused(id))?'#ff4d55':'#ffffff';
    if(id==='back'){
     ctx.strokeStyle=tint;ctx.lineWidth=2.2*S;ctx.lineCap='round';const r=7*S;
     ctx.beginPath();ctx.moveTo(cx-r,cy-r);ctx.lineTo(cx+r,cy+r);ctx.moveTo(cx+r,cy-r);ctx.lineTo(cx-r,cy+r);ctx.stroke();
@@ -782,13 +890,13 @@ export function mountChartEditor(root){
   drawSlider(dock.xGrid,(xDivision-1)/15,`X grid  ${xDivision}`);
   drawSmallBtn(dock.xPlus,'×');
   uiText(ctx,'offset +0.000',158*S,xr+6*S,8.5*S,70*S,'#5a6064','left',600);
-  drawSmallBtn(dock.gridFit,'合わせる',false,buttons.gridFit?.disabled);
+  drawSmallBtn(dock.gridFit,'合わせる',false,hitDisabled('gridFit'));
   drawSmallBtn(dock.gridReset,'リセット');
   rowLabel('Y',4*S,(yRow+18)*S,12*S);
   drawSmallBtn(dock.yMinus,'÷');
   drawSlider(dock.snap,(divide-1)/15,`Y grid  1/${divide}`);
   drawSmallBtn(dock.yPlus,'×');
-  if(!buttons.guideHeight.hidden)drawSlider(dock.guideHeight,Number(guideMove?.height??guideHeight)/100,`HEIGHT ${guideMove?.height??guideHeight}`);
+  if(mode==='guide'||guideMove)drawSlider(dock.guideHeight,Number(guideMove?.height??guideHeight)/100,`HEIGHT ${guideMove?.height??guideHeight}`);
   drawSlider(dock.zoom,Math.sqrt(Math.max(0,Math.min(1,(distance-10)/990))),`Zoom ×${Number((distance/grid.distance).toFixed(2))}`);
   // ---- Edit area extras: judge line, zero line START, OFFSET spin box, seekbar
   const left=editX*S,top=editTop*S,width=editW*S,height=gridH*S;
@@ -826,7 +934,7 @@ export function mountChartEditor(root){
    const [x,y,w,h]=rect,active=(id==='note'&&mode==='note')||(id==='move'&&mode==='move')||(id==='selectNotes'&&mode==='select')||(id==='link'&&(mode==='link'||mode==='classic-link'))||(id==='guide'&&mode==='guide');
    ctx.beginPath();ctx.roundRect(x,y,w,h,2*S);ctx.fillStyle=active?'#ffffff':'#ffffff';ctx.fill();
    ctx.strokeStyle=active?'#ff4d55':'#262626';ctx.lineWidth=(active?2.4:1.2)*S;ctx.stroke();
-   const disabled=(id==='copyNotes'&&!working.selected.size)||buttons[id].disabled;
+   const disabled=(id==='copyNotes'&&!working.selected.size)||hitDisabled(id);
    uiText(ctx,symbol,x+w/2,y+h*0.40,12*S,w-4*S,disabled?'#b0b0b0':active?'#ff4d55':'#262626','center',800);
    uiText(ctx,label,x+w/2,y+h*0.73,7.5*S,w-2*S,disabled?'#b0b0b0':active?'#ff4d55':'#5a6064','center',700);
   }
@@ -834,15 +942,30 @@ export function mountChartEditor(root){
   const crafts=[['craftResizeMinus','リサイズ ÷'],['craftResizePlus','リサイズ ×'],['craftRotate','回転'],['craftBend','曲げる'],['craftSubdivide','細分化'],['craftIntersect','交点'],['craftRandom','ランダム'],['craftFlip','左右反転']];
   for(const [id,label] of crafts){
    const rect=dock[id];if(!rect)continue;
-   const [x,y,w,h]=rect,disabled=buttons[id]?.disabled;
+   const [x,y,w,h]=rect,disabled=hitDisabled(id);
    ctx.beginPath();ctx.roundRect(x,y,w,h,2*S);ctx.fillStyle='#ffffff';ctx.fill();
    ctx.strokeStyle=disabled?'#a3a3a1':'#262626';ctx.lineWidth=1.2*S;ctx.stroke();
    uiText(ctx,label,x+w/2,y+h/2,Math.min(9.5*S,w/4.6),w-4*S,disabled?'#b0b0b0':'#262626','center',700);
   }
+  // ---- inventory [save/load/reset] + craft settings
+  const invDefs=[['invSave','保存'],['invLoad','読込'],['invReset','初期化'],['craftParams','クラフト設定']];
+  for(const [id,label] of invDefs){
+   const rect=dock[id];if(!rect)continue;
+   const [x,y,w,h]=rect,disabled=hitDisabled(id);
+   ctx.beginPath();ctx.roundRect(x,y,w,h,2*S);ctx.fillStyle=disabled?'#e6ebee':'#ffffff';ctx.fill();
+   ctx.strokeStyle=disabled?'#a3a3a1':'#262626';ctx.lineWidth=1.2*S;ctx.stroke();
+   uiText(ctx,label,x+w/2,y+h/2,Math.min(9.5*S,w/4.6),w-4*S,disabled?'#b0b0b0':'#262626','center',700);
+  }
+  // ---- floating chart thumbnail (top-right of the edit area)
+  {
+   const [tx,ty,tw,th]=dock.thumbnail;
+   const [beatMin,beatMax]=thumbnailBeatRange();
+   drawNodeThumbnail(ctx,tx,ty,tw,th,working.notes,beatMin,beatMax);
+  }
   // ---- bottom tool row
   const tools=[['meta','Map情報'],['inspect','属性'],['events','イベ'],['save','保存'],['mods','Mod'],['recording','音源']];
   for(const [id,label] of tools){
-   const rect=dock[id];if(!rect||buttons[id].hidden)continue;
+   const rect=dock[id];if(!rect||(id==='recording'&&recordingHidden))continue;
    const [x,y,w,h]=rect;
    ctx.beginPath();ctx.roundRect(x,y,w,h,2*S);ctx.fillStyle=id==='save'&&dirty()?'#ff4d55':'#e6ebee';ctx.fill();
    ctx.strokeStyle='#a3a3a1';ctx.lineWidth=1*S;ctx.stroke();
@@ -868,43 +991,43 @@ export function mountChartEditor(root){
  function paint(){
   if(!working||root.hidden||!ctx)return;
   layout();if(!geometry)return;
-  field.dataset.scrollBeat=String(Number(base.toFixed(4)));
-  field.dataset.selectedCount=String(working?.selected?.size??0);
+  canvas.dataset.scrollBeat=String(Number(base.toFixed(4)));
+  canvas.dataset.selectedCount=String(working?.selected?.size??0);
   syncConfirming();
   const hideExport=confirming||saving||Boolean(recordingJob)||modPanel.visible||!settings.export;
   if(hideExport&&!exportDetails.hidden)exportDetails.open=false;
   exportDetails.hidden=hideExport;
   const exportOpen=exportDetails.open;
-  exportUi.paint(palette);
-  for(const id of ['back','save','move','note','earlier','later','grid','mods','meta','inspect','events','guide','playHere','playStart'])buttons[id].disabled=confirming||saving||modPanel.visible||exportOpen;
-  buttons.more.hidden=true;
-  const styleNow=styleSelect.value,classic=styleNow==='re013';
-  for(const id of ['meta','inspect','events','playHere','playStart'])buttons[id].hidden=false;
-  buttons.events.setAttribute('aria-label',classic?'イベントを置く':'イベント編集');
-  buttons.inspect.setAttribute('aria-label',classic?'ノーツ・イベントを選んで編集':'ノーツ属性・リンク');
-  buttons.events.setAttribute('aria-pressed',String(classic&&mode==='addevent'));
-  buttons.guide.setAttribute('aria-pressed',String(mode==='guide'));
-  buttons.inspect.setAttribute('aria-pressed',String(classic&&mode==='event-edit'));
-  buttons.playHere.setAttribute('aria-pressed',String(previewing));
-  buttons.recording.disabled=confirming||saving||modPanel.visible||exportOpen||!settings.validateRecording;
-  buttons.save.disabled||=Boolean(recordingJob);
-  zoom.disabled=snap.disabled=xGrid.disabled=styleSelect.disabled=confirming||saving||modPanel.visible||exportOpen;
-  guideHeightInput.disabled=styleSelect.disabled||previewing;
-  for(const id of ['undo','redo','selectNotes','copyNotes','pasteNotes','link'])if(buttons[id].disabled!==undefined)buttons[id].disabled=confirming||saving||modPanel.visible||exportOpen;
-  buttons.undo.disabled||=!working.canUndo;
-  buttons.redo.disabled||=!working.canRedo;
-  buttons.copyNotes.disabled||=!working.selected.size;
+  // One source of truth for what the canvas draws and what it hits:
+  // the hit targets are rebuilt from the live state on every paint.
   // Craft buttons used to look enabled with nothing selected and answer
   // with a toast. They are honestly disabled instead: every craft needs
-  // at least one selected note, and Intersect needs two.
-  for(const id of ['craftResizeMinus','craftResizePlus','craftRotate','craftBend','craftSubdivide','craftIntersect','craftRandom','craftFlip','gridFit'])
-   if(buttons[id])buttons[id].disabled=confirming||saving||modPanel.visible||exportOpen||working.selected.size<selectionNeeded(id);
-  buttons.note.setAttribute('aria-pressed',String(mode==='note'));
-  buttons.move.setAttribute('aria-label',classic?'ノーツ・ガイドを移動':'ノーツを移動');
-  buttons.move.setAttribute('aria-pressed',String(mode==='move'));
-  buttons.selectNotes.setAttribute('aria-pressed',String(mode==='select'));
-  buttons.link.setAttribute('aria-label',classic?'ノーツ・ガイドをつなぐ':'ノードをリンク');
-  buttons.link.setAttribute('aria-pressed',String(mode==='link'||mode==='classic-link'));
+  // at least one selected note, and Intersect needs two (selectionNeeded,
+  // applied inside editorHitTargets).
+  hitTargets=editorHitTargets(geometry,{
+   style:prefs.edit,mode,guideActive:mode==='guide'||Boolean(guideMove),
+   previewing,confirming,saving,modVisible:modPanel.visible,exportOpen,
+   recordingBusy:Boolean(recordingJob),canUndo:working.canUndo,canRedo:working.canRedo,
+   selectedCount:working.selected.size,recordingAvailable:!recordingHidden,
+   inventoryEmpty:!readEditorInventory(),
+   eventCounts:Object.fromEntries(classicEventTracks.map(t=>[t.type,working.events()[t.type].length])),
+  });
+  // Test and assistive-technology observables on the hit layer itself.
+  canvas.dataset.saveDisabled=String(hitDisabled('save'));
+  canvas.dataset.undoDisabled=String(hitDisabled('undo'));
+  canvas.dataset.redoDisabled=String(hitDisabled('redo'));
+  canvas.dataset.copyDisabled=String(hitDisabled('copyNotes'));
+  canvas.dataset.editStyle=prefs.edit;
+  canvas.dataset.editorMode=mode;
+  canvas.dataset.guideHeight=String(guideHeight);
+  canvas.dataset.xGrid=String(xDivision);
+  canvas.dataset.snap=String(divide);
+  canvas.dataset.zoom=String(Math.sqrt(distance));
+  canvas.dataset.visibleTools=hitTargets.filter(t=>t.kind!=='grid').map(t=>t.id).join(',');
+  syncCanvasLabel();
+  exportUi.paint(palette);
+  const styleNow=prefs.edit,classic=styleNow==='re013';
+  const guideHeightVisible=mode==='guide'||Boolean(guideMove);
   const {width,height,grid:fieldGrid,dock,title,difficulty,status,tools,history,clipboard,timingPanel,noteBox,dialog}=geometry;
   const {x:left,top,pitch,distance:spacing}=fieldGrid;
   const yAt=beat=>fieldGrid.y-(beat-base)*spacing;
@@ -955,14 +1078,10 @@ export function mountChartEditor(root){
    ?classicTarget(guideHover,null,editorEvents.guides):null;
   const guideInfo=hover?.type==='guide'?hover:null;
   for(const track of classicEventTracks){
-   const el=eventButtons.get(track.type),placing=mode==='addevent',editing=mode==='event-edit'||mode==='move';
-   el.hidden=!classic||(!placing&&!editing)||(mode==='move'&&!editorEvents[track.type].length)||
-    Boolean(previewing||confirming||saving||modPanel.visible||exportOpen);
+   const placing=mode==='addevent',editing=mode==='event-edit'||mode==='move';
    if(!classic)continue;
    const ww=20,originalRight=grid.x+4*grid.pitch;
    const x=track.x>originalRight?left+4*pitch+(track.x-originalRight):left+(track.x-grid.x);
-   position(el,[x-ww/2,top,ww,fieldGrid.height]);
-   el.setAttribute('aria-label',track.label+(placing?'を置く／削除':'の位置を選んで編集'));
    if(placing){ctx.fillStyle=track.color+'14';ctx.fillRect(x-ww/2+1,top,ww-2,fieldGrid.height);}
    for(const row of editorEvents[track.type]){
     const y=yAt(Number(row[0]));
@@ -981,7 +1100,7 @@ export function mountChartEditor(root){
     // MOVE still exposes authored events. Empty track icons would sit
     // underneath the export button and bleed through its top edge.
     if(mode!=='move')drawOriginalArt(ctx,'event-'+track.type,x,top+17,240,{color:track.color});
-    if(el.matches(':focus-visible')){
+    if(hitFocused(track.type)){
      ctx.strokeStyle=track.color;ctx.lineWidth=1;ctx.strokeRect(x-ww/2+1,top+1,ww-2,fieldGrid.height-2);
     }
    }
@@ -1033,7 +1152,7 @@ export function mountChartEditor(root){
      for(const n of touchMove.notes)drawGhost(n.beat+db,n.lane+dl);
     }
    }else if(mode==='link'&&current)drawGhost(current.beat,current.lane);
-  }else if(current&&mode==='classic-link'&&buttons.grid.matches(':focus-visible')){
+  }else if(current&&mode==='classic-link'&&hitFocused('grid')){
    const x=laneX(current.lane),y=yAt(current.beat);
    ctx.strokeStyle=palette.chosen;ctx.lineWidth=1.5;ctx.strokeRect(x-6,y-6,12,12);
   }else if(current&&!guideMove&&!guideInfo&&mode!=='select'&&mode!=='link'&&mode!=='guide'&&mode!=='classic-link'){
@@ -1164,20 +1283,20 @@ export function mountChartEditor(root){
    ctx.fillStyle='#a3a3a1';ctx.fillRect(trackX,trackY-3,trackW,3);
    ctx.fillStyle='#ff4d55';ctx.fillRect(trackX,trackY-3,trackW*Math.max(0,Math.min(1,base/limitBeat)),3);
   }
-  if(buttons.grid.matches(':focus-visible')){
+  if(hitFocused('grid')){
    ctx.strokeStyle=palette.graph?palette.accent:blue;ctx.lineWidth=2;ctx.strokeRect(left+1,top+1,pitch*4-2,fieldGrid.height-2);
   }
   ctx.restore();
   if(geometry.node){paintNodeControls();}else{
   ico('back','back');ico('save','editor-save');ico('move','editor-move',mode==='move');ico('note','editor-note',mode==='note');
-  if(!buttons.recording.hidden){
+  if(!recordingHidden){
    const [x,y,w,h]=dock.recording;
-   drawOriginalArt(ctx,'option-voice',x+w/2,y+h/2,300,{color:selectedRecording||buttons.recording.matches(':focus-visible')?panelInk:panelSoft});
-   if(geometry.showInfo!==false&&!guideInfo&&guideHeightInput.hidden&&!live.textContent)color(ctx,selectedRecording?.name||activeRecordingName,geometry.recordingLabel[0]+geometry.recordingLabel[2],geometry.recordingLabel[1],9,geometry.recordingLabel[2],canvasSoft,'right');
+   drawOriginalArt(ctx,'option-voice',x+w/2,y+h/2,300,{color:selectedRecording||hitFocused('recording')?panelInk:panelSoft});
+   if(geometry.showInfo!==false&&!guideInfo&&!guideHeightVisible&&!live.textContent)color(ctx,selectedRecording?.name||activeRecordingName,geometry.recordingLabel[0]+geometry.recordingLabel[2],geometry.recordingLabel[1],9,geometry.recordingLabel[2],canvasSoft,'right');
   }
   {
    const [x,y,w,h]=dock.mods;
-   color(ctx,'Mod',x+w/2,y+h/2,10,w,buttons.mods.matches(':focus-visible')?panelInk:panelSoft,'center');
+   color(ctx,'Mod',x+w/2,y+h/2,10,w,hitFocused('mods')?panelInk:panelSoft,'center');
   }
   if(!hideExport){
    const [x,y,w,h]=geometry.exportBox,cx=x+w/2,cy=y+h/2;
@@ -1190,30 +1309,30 @@ export function mountChartEditor(root){
    if(exportTrigger.matches(':focus-visible')){ctx.strokeStyle=panelInk;ctx.strokeRect(x+.5,y+.5,w-1,h-1);}
   }
   for(const id of ['undo','redo']){
-   const [x,y,w,h]=dock[id],el=buttons[id],hovered=!el.disabled&&el.matches(':hover');
-   if(el.matches(':focus-visible')||hovered)chip(dock[id],hovered?'hover':'hover');
-   const tint=el.disabled?disabledInk:hovered||el.matches(':focus-visible')?palette.chosen:panelInk,cx=x+w/2,cy=y+h/2;
+   const [x,y,w,h]=dock[id],hovered=!hitDisabled(id)&&hitHovered(id);
+   if(hitFocused(id)||hovered)chip(dock[id],hovered?'hover':'hover');
+   const tint=hitDisabled(id)?disabledInk:hovered||hitFocused(id)?palette.chosen:panelInk,cx=x+w/2,cy=y+h/2;
    ctx.save();ctx.translate(cx,cy);if(id==='redo')ctx.scale(-1,1);
    ctx.strokeStyle=tint;ctx.lineWidth=2;ctx.beginPath();
    ctx.moveTo(-9,0);ctx.lineTo(-3,-6);ctx.moveTo(-9,0);ctx.lineTo(-3,6);
    ctx.moveTo(-8,0);ctx.lineTo(1,0);ctx.quadraticCurveTo(9,0,9,8);ctx.stroke();ctx.restore();
-   if(el.matches(':focus-visible')){ctx.strokeStyle=panelInk;ctx.lineWidth=2;ctx.strokeRect(x+2,y+2,w-4,h-4);}
+   if(hitFocused(id)){ctx.strokeStyle=panelInk;ctx.lineWidth=2;ctx.strokeRect(x+2,y+2,w-4,h-4);}
   }
   for(const [id,label] of [['selectNotes','選択'],['copyNotes','コピー'],['pasteNotes','貼付']]){
-   const [x,y,w,h]=dock[id],el=buttons[id],active=id==='selectNotes'&&mode==='select';
-   const hovered=!el.disabled&&el.matches(':hover');
+   const [x,y,w,h]=dock[id],active=id==='selectNotes'&&mode==='select';
+   const hovered=!hitDisabled(id)&&hitHovered(id);
    if(active||hovered)chip(dock[id],active?'active':'hover');
-   const ink=el.disabled?disabledInk:active||hovered||el.matches(':focus-visible')?palette.chosen:panelInk;
+   const ink=hitDisabled(id)?disabledInk:active||hovered||hitFocused(id)?palette.chosen:panelInk;
    color(ctx,label,x+w/2,y+h/2,id==='copyNotes'?8:9,w-4,ink,'center');
-   if(el.matches(':focus-visible')){ctx.strokeStyle=panelInk;ctx.lineWidth=2;ctx.strokeRect(x+1,y+1,w-2,h-2);}
+   if(hitFocused(id)){ctx.strokeStyle=panelInk;ctx.lineWidth=2;ctx.strokeRect(x+1,y+1,w-2,h-2);}
   }
   for(const [id,label] of [['meta','Map'],['inspect','属性'],['events','イベ'],['guide',''],['playHere',''],['playStart','']]){
-   const rect=dock[id],el=buttons[id];
-   if(!rect||!el||el.hidden)continue;
+   const rect=dock[id];
+   if(!rect)continue;
    const [x,y,w,h]=rect,active=id==='playHere'&&previewing||id==='guide'&&mode==='guide'||classic&&(id==='events'&&mode==='addevent'||id==='inspect'&&mode==='event-edit');
-   const hovered=!el.disabled&&el.matches(':hover');
+   const hovered=!hitDisabled(id)&&hitHovered(id);
    if(active||hovered)chip(rect,active?'active':'hover');
-   const ink=el.disabled?disabledInk:active||hovered||el.matches(':focus-visible')?palette.chosen:panelInk;
+   const ink=hitDisabled(id)?disabledInk:active||hovered||hitFocused(id)?palette.chosen:panelInk;
    if(id==='guide'||classic&&(id==='events'||id==='inspect'))drawOriginalArt(ctx,id==='events'?'event-add':id==='guide'?'guide-add':'editor-wrench',x+w/2,y+h/2,400,{color:ink});
    else if(id==='playHere'||id==='playStart'){
     const cx=x+w/2,cy=y+h/2;ctx.save();ctx.fillStyle=ink;ctx.strokeStyle=ink;ctx.lineWidth=2;ctx.lineCap='round';
@@ -1224,39 +1343,43 @@ export function mountChartEditor(root){
     }
     ctx.restore();
    }else color(ctx,label,x+w/2,y+h/2,w<38?7:9,w-2,ink,'center');
-   if(el.matches(':focus-visible')){ctx.strokeStyle=panelInk;ctx.lineWidth=2;ctx.strokeRect(x+1,y+1,w-2,h-2);}
+   if(hitFocused(id)){ctx.strokeStyle=panelInk;ctx.lineWidth=2;ctx.strokeRect(x+1,y+1,w-2,h-2);}
   }
   if(!classic&&!palette.graph)ico('link','link-add',mode==='link');
   if(classic)ico('link','link-add',mode==='classic-link');
   if(palette.graph&&dock.link){
-   const [x,y,w,h]=dock.link,active=mode==='link',hovered=!linkButton.disabled&&linkButton.matches(':hover');
-   const tint=linkButton.disabled?disabledInk:active||hovered||linkButton.matches(':focus-visible')?palette.chosen:panelInk,cx=x+w/2,cy=y+h/2;
+   const [x,y,w,h]=dock.link,active=mode==='link',hovered=!hitDisabled('link')&&hitHovered('link');
+   const tint=hitDisabled('link')?disabledInk:active||hovered||hitFocused('link')?palette.chosen:panelInk,cx=x+w/2,cy=y+h/2;
    if(active||hovered)chip(dock.link,active?'active':'hover');
    ctx.strokeStyle=tint;ctx.fillStyle=tint;ctx.lineWidth=2;ctx.lineCap='round';
    ctx.beginPath();ctx.moveTo(cx-6,cy);ctx.lineTo(cx+6,cy);ctx.stroke();
    ctx.beginPath();ctx.arc(cx-6,cy,3.2,0,Math.PI*2);ctx.arc(cx+6,cy,3.2,0,Math.PI*2);ctx.fill();
    if(linkStart){ctx.fillStyle=palette.chosen;ctx.beginPath();ctx.arc(cx-6,cy,4.5,0,Math.PI*2);ctx.fill();}
-   if(linkButton.matches(':focus-visible')){ctx.strokeStyle=panelInk;ctx.lineWidth=2;ctx.strokeRect(x+1,y+1,w-2,h-2);}
+   if(hitFocused('link')){ctx.strokeStyle=panelInk;ctx.lineWidth=2;ctx.strokeRect(x+1,y+1,w-2,h-2);}
   }
-  const sliderEntries=[['zoom','Zoom ×'+Number((distance/grid.distance).toFixed(3))],['snap','Grid 1/'+divide]];
-  if(!guideHeightInput.hidden)sliderEntries.push(['guideHeight','HEIGHT '+(guideMove?.height??guideHeight)]);
-  if(palette.graph)sliderEntries.push(['xGrid','X grid '+xDivision]);
-  for(const [id,label] of sliderEntries){
-   const rect=dock[id],el=buttons[id];if(!rect||!el)continue;
-   const [x,y,w,h]=rect,tint=el.disabled?disabledInk:(geometry.slidersOnPanel?panelInk:canvasInk);
-   const fraction=(+el.value-(+el.min))/(+el.max-(+el.min)),trackLeft=x+7,trackRight=x+w-7,cy=y+h*.68;
+  // Slider fractions come from the live values, not from input elements:
+  // zoom is the square root of the distance (see SLIDER_DEFS in
+  // editorHitTargets), snap/xGrid are integer divisions, guide height is
+  // 0..100, seek is the current beat over the chart limit.
+  const sliderEntries=[['zoom','Zoom ×'+Number((distance/grid.distance).toFixed(3)),(Math.sqrt(distance)-Math.sqrt(MIN_ZOOM))/(Math.sqrt(MAX_ZOOM)-Math.sqrt(MIN_ZOOM))],['snap','Grid 1/'+divide,(divide-1)/15]];
+  if(guideHeightVisible)sliderEntries.push(['guideHeight','HEIGHT '+(guideMove?.height??guideHeight),(guideMove?.height??guideHeight)/100]);
+  if(palette.graph)sliderEntries.push(['xGrid','X grid '+xDivision,(xDivision-1)/15]);
+  for(const [id,label,fraction] of sliderEntries){
+   const rect=dock[id];if(!rect)continue;
+   const [x,y,w,h]=rect,tint=hitDisabled(id)?disabledInk:(geometry.slidersOnPanel?panelInk:canvasInk);
+   const trackLeft=x+7,trackRight=x+w-7,cy=y+h*.68;
    color(ctx,label,x+2,y+h*.20,w<80?7:9,w-4,tint);
    ctx.fillStyle=palette.graph?'#a3a3a1':grey;ctx.fillRect(trackLeft,cy-1,trackRight-trackLeft,2);
    ctx.fillStyle=tint;ctx.beginPath();ctx.arc(trackLeft+fraction*(trackRight-trackLeft),cy,4,0,Math.PI*2);ctx.fill();
-   if(el.matches(':focus-visible')){ctx.strokeStyle=tint;ctx.lineWidth=2;ctx.strokeRect(x+1,y+1,w-2,h-2);}
+   if(hitFocused(id)){ctx.strokeStyle=tint;ctx.lineWidth=2;ctx.strokeRect(x+1,y+1,w-2,h-2);}
   }
   if(dock.editStyle){
-   const [x,y,w,h]=dock.editStyle,hovered=!styleSelect.disabled&&styleSelect.matches(':hover'),focused=styleSelect.matches(':focus-visible');
-   const tint=styleSelect.disabled?disabledInk:focused||hovered?palette.chosen:panelInk,cx=x+w/2;
+   const [x,y,w,h]=dock.editStyle,hovered=!hitDisabled('editStyle')&&hitHovered('editStyle'),focused=hitFocused('editStyle');
+   const tint=hitDisabled('editStyle')?disabledInk:focused||hovered?palette.chosen:panelInk,cx=x+w/2;
    ctx.fillStyle=palette.panel;roundRectPath(ctx,x+1,y+1,w-2,h-2,7);ctx.fill();
    if(hovered||focused){ctx.strokeStyle=focused?palette.chosen:palette.line;ctx.lineWidth=focused?2:1.2;ctx.stroke();}
    color(ctx,w>=110?'Edit Style':'Style',cx,y+h*.31,8,w-6,tint,'center');
-   color(ctx,styleSelect.selectedOptions[0]?.textContent??'',cx,y+h*.69,w<56?7.5:9.5,w-5,tint,'center');
+   color(ctx,EDIT_STYLE_LABEL[prefs.edit]??'',cx,y+h*.69,w<56?7.5:9.5,w-5,tint,'center');
   }
   if(guideMove||guideInfo){
    const {index}=guideMove??guideInfo;
@@ -1313,7 +1436,7 @@ export function mountChartEditor(root){
  function askBack(){
   cancelGuideMove();
   if(!working||saving)return;
-  if(confirming){closeSheet();buttons.back.focus({preventScroll:true});return;}
+  if(confirming){closeSheet();canvas.focus({preventScroll:true});return;}
   if(sheetOpen())closeSheet();
   if(!dirty()){settings.close();return;}
   openSheet('confirm');
@@ -1330,7 +1453,7 @@ export function mountChartEditor(root){
    confirming=false;
    setStatus('');
   }catch(err){setStatus(err.message||'Mapを保存できませんでした。');}
-  finally{saving=false;paint();try{buttons.save.focus({preventScroll:true});}catch{}}
+  finally{saving=false;paint();try{canvas.focus({preventScroll:true});}catch{}}
  }
  function historyAction(kind){
   if(!working||confirming||saving||modPanel.visible||exportDetails.open)return;
@@ -1374,6 +1497,46 @@ export function mountChartEditor(root){
    }catch(error){lastError=error;}
   }
   setStatus(lastError?.message||'貼り付けられませんでした。');paint();return null;
+ }
+ // ---- NODENOTE inventory ---------------------------------------------------
+ // The real inventory holds craft input/output items; here it holds one
+ // saved selection, serialised exactly like the copy clipboard, in a
+ // localStorage slot the load action pastes back.
+ function saveSelectionToInventory(){
+  if(!working||!working.selected.size){setStatus('保存するノーツを選択してください。');paint();return;}
+  const copy=working.copyNotes();if(!copy)return;
+  try{globalThis.localStorage?.setItem(EDITOR_INVENTORY_KEY,serializeNoteClipboard(copy));}catch{}
+  setStatus('選択を保存しました。');paint();
+ }
+ function loadSelectionFromInventory(){
+  const clip=readEditorInventory();
+  if(!clip){setStatus('保存した選択がありません。');paint();return;}
+  if(!pasteClip(clip))setStatus('貼り付けられませんでした。');
+ }
+ function resetEditorInventory(){
+  try{globalThis.localStorage?.removeItem(EDITOR_INVENTORY_KEY);}catch{}
+  setStatus('保存した選択を消しました。');paint();
+ }
+ // The thumbnail is the current chart view, rendered at 512px and copied
+ // as a PNG. Without clipboard image support the copy reports the failure.
+ async function copyThumbnailPng(){
+  if(!working||!geometry?.node)return;
+  const size=512,off=document.createElement('canvas');off.width=size;off.height=size;
+  const octx=off.getContext('2d');
+  const [beatMin,beatMax]=thumbnailBeatRange();
+  drawNodeThumbnail(octx,0,0,size,size,working.notes,beatMin,beatMax);
+  try{
+   const blob=await new Promise((resolve,reject)=>off.toBlob(b=>b?resolve(b):reject(Error('empty')), 'image/png'));
+   await globalThis.navigator.clipboard.write([new ClipboardItem({'image/png':blob})]);
+   setStatus('サムネイルをコピーしました。');
+  }catch{setStatus('サムネイルをコピーできませんでした。');}
+  paint();
+ }
+ function thumbnailBeatRange(){
+  if(!working||!geometry?.node)return [0,0];
+  const beats=working.notes.map(n=>n.beat);
+  if(!beats.length)return [0,0];
+  return [Math.min(...beats),Math.max(...beats)];
  }
  async function copySelection(system=true){
   if(!working||!working.selected.size){setStatus('コピーするノーツがありません。');paint();return false;}
@@ -1475,22 +1638,133 @@ export function mountChartEditor(root){
   if(!palette.graph)linkStart=null;
   paint();
  }
- Object.assign(buttons.back,{onclick:askBack});
- buttons.save.onclick=()=>openSheet('save');
- buttons.meta.onclick=()=>openSheet('meta');
- buttons.inspect.onclick=()=>{
-  if(prefs.edit!=='re013'){openSheet('inspect');return;}
-  selectMode('event-edit');
- };
- buttons.events.onclick=()=>{
-  if(prefs.edit!=='re013'){openSheet('events');return;}
-  selectMode('addevent');
- };
- buttons.guide.onclick=()=>selectMode('guide');
- buttons.playHere.onclick=()=>togglePreview(false);
- buttons.playStart.onclick=()=>togglePreview(true);
- buttons.save.onclick=()=>openSheet('save');
- buttons.recording.onclick=()=>recordingInput.click();
+ // ---- Hit-layer actions -------------------------------------------------
+ // Every toolbar tool, slider and event track is a hit target on the
+ // canvas (editorHitTargets); this dispatches a tap / Enter on one.
+ // Sliders share the same dispatch: a pointer drag or an arrow key calls
+ // applySliderValue with the slider's own units.
+ function cycleEditStyle(){prefs.setEdit(nextEditStyle(prefs.edit));applyStyle(prefs.edit);}
+ function setDivide(next){divide=Math.max(1,Math.min(16,next));dragging=null;paint();}
+ function sliderRange(id){
+  if(id==='zoom')return {min:Math.sqrt(MIN_ZOOM),max:Math.sqrt(MAX_ZOOM),step:0};
+  if(id==='snap'||id==='xGrid')return {min:1,max:16,step:1};
+  if(id==='guideHeight')return {min:0,max:100,step:10};
+  if(id==='seek')return {min:0,max:Math.max(1,limit()),step:0};
+  return null;
+ }
+ function sliderValue(id){
+  if(id==='zoom')return Math.sqrt(distance);
+  if(id==='snap')return divide;
+  if(id==='xGrid')return xDivision;
+  if(id==='guideHeight')return guideMove?.height??guideHeight;
+  if(id==='seek')return base;
+  return 0;
+ }
+ function sliderLabelValue(id){
+  if(id==='zoom')return '×'+Number((distance/grid.distance).toFixed(2));
+  if(id==='snap')return '1/'+divide+'拍';
+  if(id==='xGrid')return 'X '+xDivision+'分割';
+  if(id==='guideHeight')return 'HEIGHT '+(guideMove?.height??guideHeight);
+  if(id==='seek')return '拍 '+Number(base.toFixed(2));
+  return '';
+ }
+ function applySliderValue(id,value){
+  const range=sliderRange(id);if(!range)return;
+  value=Math.max(range.min,Math.min(range.max,value));
+  if(id==='zoom'){distance=boundedDistance(value**2);dragging=null;paint();}
+  else if(id==='snap'){
+   if(!EDIT_DIVISIONS.includes(value))return;
+   divide=value;if(current)current={...current,beat:snapBeat(current.beat,divide)};dragging=null;paint();
+  }
+  else if(id==='xGrid'){xDivision=value;dragging=null;paint();}
+  else if(id==='guideHeight'){guideHeightGesture=null;setGuideHeight(value);paint();}
+  else if(id==='seek'){if(!working)return;base=Math.min(limit(),Math.max(0,snapBeat(value,divide)));current=null;dragging=null;paint();}
+ }
+ function applySliderFromPointer(target,event){
+  if(!geometry)return;
+  const range=sliderRange(target.id);if(!range)return;
+  const r=root.getBoundingClientRect(),{px,py,sx,sy}=geometry;
+  const x=(event.clientX-r.left-px)/sx;
+  applySliderValue(target.id,sliderValueAt(target.rect,x,range.min,range.max,range.step));
+ }
+ // The canvas carries one tab stop; the focused control inside it is
+ // named through the canvas label so a screen reader still hears it.
+ function syncCanvasLabel(){
+  let label;
+  if(focusId==='grid'){
+   const cell=current??{beat:base,lane:1};
+   label='4レーンのMapグリッド · '+cell.lane+'レーン · '+cell.beat+'拍';
+  }else{
+   const target=hitTargets.find(t=>t.id===focusId);
+   label=EDITOR_TOOL_LABELS[focusId]??focusId;
+   if(target?.kind==='slider')label+=' · '+sliderLabelValue(focusId);
+   if(target?.disabled)label+=' · 無効';
+  }
+  if(label!==lastCanvasLabel){lastCanvasLabel=label;canvas.setAttribute('aria-label',label);}
+ }
+ // Pointer position in layout units, for hit testing.
+ function hitAt(event){
+  if(!geometry)return null;
+  const r=root.getBoundingClientRect(),{px,py,sx,sy}=geometry;
+  const x=(event.clientX-r.left-px)/sx,y=(event.clientY-r.top-py)/sy;
+  return hitEditorTarget(hitTargets,x,y);
+ }
+ function activateTool(id){
+  if(!working||hitDisabled(id))return;
+  switch(id){
+   case 'back':askBack();break;
+   case 'save':openSheet('save');break;
+   case 'meta':openSheet('meta');break;
+   case 'inspect':
+    if(prefs.edit!=='re013'){openSheet('inspect');break;}
+    selectMode('event-edit');break;
+   case 'events':
+    if(prefs.edit!=='re013'){openSheet('events');break;}
+    selectMode('addevent');break;
+   case 'guide':selectMode('guide');break;
+   case 'playHere':togglePreview(false);break;
+   case 'playStart':togglePreview(true);break;
+   case 'recording':recordingInput.click();break;
+   case 'move':selectMode('move');break;
+   case 'note':selectMode('note');break;
+   case 'selectNotes':selectMode(mode==='select'?'note':'select');break;
+   case 'link':
+    if(working?.selected.size>=2){linkStart=classicLinkStart=null;edit(()=>working.toggleSelectionLinks());break;}
+    {const next=prefs.edit==='re013'?'classic-link':'link';selectMode(mode===next?'note':next);}break;
+   case 'undo':historyAction('undo');break;
+   case 'redo':historyAction('redo');break;
+   case 'copyNotes':void copySelection(true);break;
+   case 'pasteNotes':void pasteFromClipboard(true);break;
+   case 'mods':cancelGuideMove();closeSheet();modPanel.show();paint();break;
+   case 'earlier':shift(-1);break;
+   case 'later':shift(1);break;
+   case 'editStyle':cycleEditStyle();break;
+   case 'xMinus':gridDecorate(xDivision-1);break;
+   case 'xPlus':gridDecorate(xDivision+1);break;
+   case 'yMinus':setDivide(divide-1);break;
+   case 'yPlus':setDivide(divide+1);break;
+   case 'gridFit':
+    if(!working.selected.size){setStatus('合わせるノーツを選択してください。');paint();break;}
+    setStatus('選択に合わせました。');paint();break;
+   case 'gridReset':xDivision=4;divide=4;setStatus('');dragging=null;paint();break;
+   case 'craftResizeMinus':craft(()=>working.transformSelected(n=>({width:Math.max(0.01,n.width*0.5),height:n.height*0.5})));break;
+   case 'craftResizePlus':craft(()=>working.transformSelected(n=>({width:n.width*2,height:n.height*2})));break;
+   case 'craftRotate':{const sel=[...working.selected];if(!sel.length){setStatus('ノーツを選択してください。');paint();break;}const sum=Math.min(...sel.map(n=>n.lane))+Math.max(...sel.map(n=>n.lane));edit(()=>working.transformSelected(n=>({lane:sum-n.lane})));}break;
+   case 'craftFlip':{const sel=[...working.selected];if(!sel.length){setStatus('ノーツを選択してください。');paint();break;}const sum=Math.min(...sel.map(n=>n.beat))+Math.max(...sel.map(n=>n.beat));edit(()=>working.transformSelected(n=>({beat:sum-n.beat})));}break;
+   case 'craftBend':{const sel=[...working.selected];if(!sel.length){setStatus('ノーツを選択してください。');paint();break;}const minBeat=Math.min(...sel.map(n=>n.beat));edit(()=>working.transformSelected(n=>({lane:Math.max(1,Math.min(4,n.lane+(n.beat-minBeat)*0.15))})));}break;
+   case 'craftSubdivide':craft(()=>working.transformSelected(n=>({height:n.height>0?n.height/2:round3Value(1/divide)})));break;
+   case 'craftIntersect':{const sel=[...working.selected];if(sel.length<2){setStatus('2つ以上のノーツを選択してください。');paint();break;}const [a,b]=sel;const beat=snapBeat((a.beat+b.beat)/2,divide),lane=snapGraphLane((a.lane+b.lane)/2,xDivision);edit(()=>working.toggle(beat,lane));const mid=working.at(beat,lane);if(mid){edit(()=>{working.linkNotes(a,mid);return true;});edit(()=>{working.linkNotes(mid,b);return true;});}}break;
+   case 'craftRandom':craft(()=>working.transformSelected(n=>({beat:Math.round((n.beat+(Math.random()*2-1)*0.25)*1000)/1000,lane:Math.max(1,Math.min(4,Math.round((n.lane+(Math.random()*2-1)*0.3)*1000)/1000))})));break;
+   case 'invSave':saveSelectionToInventory();break;
+   case 'invLoad':loadSelectionFromInventory();break;
+   case 'invReset':resetEditorInventory();break;
+   case 'craftParams':openSheet('craft');break;
+   case 'thumbnail':copyThumbnailPng();break;
+   case 'bandTempo':case 'bandSpeed':case 'bandCamera':case 'bandColors':case 'bandGuides':{
+    const type={bandTempo:'tempo',bandSpeed:'speed',bandCamera:'camera',bandColors:'colors',bandGuides:'guides'}[id];
+    if(!working||sheetOpen()||confirming||saving)return;openSheet('events',{type});}break;
+  }
+ }
  recordingInput.addEventListener('change',async()=>{
   const file=recordingInput.files?.[0];recordingInput.value='';
   if(!file||!settings?.validateRecording||confirming||saving)return;
@@ -1503,55 +1777,11 @@ export function mountChartEditor(root){
   }catch(error){if(recordingJob===job)setStatus(error.message||'音源を読み込めませんでした。');}
   finally{if(recordingJob===job){recordingJob=null;paint();}}
  });
- buttons.move.onclick=()=>selectMode('move');buttons.note.onclick=()=>selectMode('note');
- buttons.selectNotes.onclick=()=>selectMode(mode==='select'?'note':'select');
- buttons.link.onclick=()=>{
-  if(working?.selected.size>=2){
-   linkStart=classicLinkStart=null;
-   edit(()=>working.toggleSelectionLinks());return;
-  }
-  const next=prefs.edit==='re013'?'classic-link':'link';selectMode(mode===next?'note':next);};
- buttons.undo.onclick=()=>historyAction('undo');buttons.redo.onclick=()=>historyAction('redo');
- buttons.copyNotes.onclick=()=>void copySelection(true);
- buttons.pasteNotes.onclick=()=>void pasteFromClipboard(true);
- buttons.mods.onclick=()=>{cancelGuideMove();closeSheet();modPanel.show();paint();};
- buttons.earlier.onclick=()=>shift(-1);buttons.later.onclick=()=>shift(1);
- styleSelect.onchange=()=>{prefs.setEdit(styleSelect.value);applyStyle(prefs.edit);};
- snap.oninput=()=>{
-  const next=+snap.value;if(!EDIT_DIVISIONS.includes(next))return;
-  divide=next;snap.setAttribute('aria-valuetext','1/'+divide+' 拍');
-  if(current)current={...current,beat:snapBeat(current.beat,divide)};dragging=null;paint();
- };
- zoom.oninput=()=>{
-  distance=boundedDistance(Number(zoom.value)**2);zoom.setAttribute('aria-valuetext',Number((distance/grid.distance).toFixed(3))+' 倍');dragging=null;paint();
- };
- xGrid.oninput=()=>{
-  xDivision=Math.max(1,Math.min(16,Math.round(+xGrid.value)||4));
-  xGrid.setAttribute('aria-valuetext','X '+xDivision+'分割');dragging=null;paint();
- };
- guideHeightInput.oninput=()=>{guideHeightGesture=null;setGuideHeight(Number(guideHeightInput.value));paint();};
  // ---- NODENOTE structure controls -------------------------------------------
- const gridDecorate=(next)=>{xDivision=Math.max(1,Math.min(16,next));xGrid.value=String(xDivision);xGrid.setAttribute('aria-valuetext','X '+xDivision+'分割');dragging=null;paint();};
- buttons.xMinus.onclick=()=>gridDecorate(xDivision-1);
- buttons.xPlus.onclick=()=>gridDecorate(xDivision+1);
- buttons.yMinus.onclick=()=>{divide=Math.max(1,Math.min(16,divide-1));snap.value=String(divide);snap.setAttribute('aria-valuetext','1/'+divide+' 拍');dragging=null;paint();};
- buttons.yPlus.onclick=()=>{divide=Math.min(16,Math.max(1,divide+1));snap.value=String(divide);snap.setAttribute('aria-valuetext','1/'+divide+' 拍');dragging=null;paint();};
- buttons.gridFit.onclick=()=>{if(!working)return;if(!working.selected.size){setStatus('合わせるノーツを選択してください。');paint();return;}setStatus('選択に合わせました。');paint();};
- buttons.gridReset.onclick=()=>{xDivision=4;xGrid.value='4';divide=4;snap.value='4';snap.setAttribute('aria-valuetext','1/4 拍');setStatus('');dragging=null;paint();};
+ const gridDecorate=(next)=>{xDivision=Math.max(1,Math.min(16,next));dragging=null;paint();};
  const craft=(fn)=>{if(!working)return;if(!working.selected.size){setStatus('ノーツを選択してください。');paint();return;}edit(fn);};
- buttons.craftResizeMinus.onclick=()=>craft(()=>working.transformSelected(n=>({width:Math.max(0.01,n.width*0.5),height:n.height*0.5})));
- buttons.craftResizePlus.onclick=()=>craft(()=>working.transformSelected(n=>({width:n.width*2,height:n.height*2})));
- buttons.craftRotate.onclick=()=>{const sel=[...working.selected];if(!sel.length){setStatus('ノーツを選択してください。');paint();return;}const sum=Math.min(...sel.map(n=>n.lane))+Math.max(...sel.map(n=>n.lane));edit(()=>working.transformSelected(n=>({lane:sum-n.lane})));};
- buttons.craftFlip.onclick=()=>{const sel=[...working.selected];if(!sel.length){setStatus('ノーツを選択してください。');paint();return;}const sum=Math.min(...sel.map(n=>n.beat))+Math.max(...sel.map(n=>n.beat));edit(()=>working.transformSelected(n=>({beat:sum-n.beat})));};
- buttons.craftBend.onclick=()=>{const sel=[...working.selected];if(!sel.length){setStatus('ノーツを選択してください。');paint();return;}const minBeat=Math.min(...sel.map(n=>n.beat));edit(()=>working.transformSelected(n=>({lane:Math.max(1,Math.min(4,n.lane+(n.beat-minBeat)*0.15))})));};
- buttons.craftSubdivide.onclick=()=>craft(()=>working.transformSelected(n=>({height:n.height>0?n.height/2:round3Value(1/divide)})));
- buttons.craftIntersect.onclick=()=>{const sel=[...working.selected];if(sel.length<2){setStatus('2つ以上のノーツを選択してください。');paint();return;}const [a,b]=sel;const beat=snapBeat((a.beat+b.beat)/2,divide),lane=snapGraphLane((a.lane+b.lane)/2,xDivision);edit(()=>working.toggle(beat,lane));const mid=working.at(beat,lane);if(mid){edit(()=>{working.linkNotes(a,mid);return true;});edit(()=>{working.linkNotes(mid,b);return true;});}};
- buttons.craftRandom.onclick=()=>craft(()=>working.transformSelected(n=>({beat:Math.round((n.beat+(Math.random()*2-1)*0.25)*1000)/1000,lane:Math.max(1,Math.min(4,Math.round((n.lane+(Math.random()*2-1)*0.3)*1000)/1000))})));
- buttons.seek.oninput=()=>{if(!working)return;base=Math.min(limit(),Math.max(0,snapBeat(Number(buttons.seek.value),divide)));current=null;dragging=null;paint();};
- for(const [id,type] of [['bandTempo','tempo'],['bandSpeed','speed'],['bandCamera','camera'],['bandColors','colors'],['bandGuides','guides']])
-  buttons[id].onclick=()=>{if(!working||sheetOpen()||confirming||saving)return;openSheet('events',{type});};
 
- const field=buttons.grid;
+ const field=canvas;
  const placementCell=e=>guideHeightGesture?.cell?guideHeightGesture.cell:xy(e);
  function toggleGuideAt(cell){
   if(cell&&!previewing&&!sheetOpen()&&!modPanel.visible&&!exportDetails.open)
@@ -1610,7 +1840,6 @@ export function mountChartEditor(root){
   }
   return best;
  }
- field.addEventListener('click',e=>{if(e.detail===0&&working)editAtCursor();});
  field.addEventListener('pointerdown',e=>{
   if(e.pointerType==='touch'){
    fieldPointerTrack.set(e.pointerId,{x:e.clientX,y:e.clientY});
@@ -1627,6 +1856,27 @@ export function mountChartEditor(root){
    }
   }
   if(!working||!e.isPrimary||e.button!==0||saving||confirming||((mode==='guide'||mode==='classic-link')&&(previewing||modPanel.visible||exportDetails.open)))return;
+  keyboardFocus=false;
+  // The canvas is the hit layer: a toolbar tool, a slider, an event
+  // track, or the chart itself, decided by the drawn rects.
+  const target=hitAt(e);
+  if(target?.kind==='slider'){
+   if(hitDisabled(target.id))return;
+   sliderDrag={id:e.pointerId,slider:target.id};
+   applySliderFromPointer(target,e);
+   field.focus({preventScroll:true});try{field.setPointerCapture(e.pointerId);}catch{}paint();return;
+  }
+  if(target?.kind==='tool'){
+   if(hitDisabled(target.id))return;
+   pressedId=target.id;focusId=target.id;keyboardFocus=false;
+   field.focus({preventScroll:true});try{field.setPointerCapture(e.pointerId);}catch{}paint();return;
+  }
+  if(target?.kind==='event-track'){
+   stopPanMomentum();
+   eventDrag={id:e.pointerId,type:target.id,y:e.clientY,base,suppressClick:false};
+   field.focus({preventScroll:true});try{field.setPointerCapture(e.pointerId);}catch{}paint();return;
+  }
+  if(!target||target.kind!=='grid')return;
   if(mode==='select'){
    const point=pointAt(e);if(!point||!point.inField)return;
    current=xy(e);
@@ -1686,7 +1936,6 @@ export function mountChartEditor(root){
    if(pinchGesture.moved){
     if(Math.abs(dist-pinchGesture.startDist)>8){
      distance=boundedDistance(pinchGesture.startDistance*dist/pinchGesture.startDist);
-     zoom.value=String(Math.sqrt(distance));zoom.setAttribute('aria-valuetext',Number((distance/grid.distance).toFixed(3))+' 倍');
     }
     if(geometry){
      const dy=(cy-pinchGesture.startCenterY)/geometry.sy;
@@ -1695,6 +1944,30 @@ export function mountChartEditor(root){
     paint();
    }
    return;
+  }
+  if(sliderDrag?.id===e.pointerId){
+   const target=hitTargets.find(t=>t.id===sliderDrag.slider);
+   if(target)applySliderFromPointer(target,e);
+   return;
+  }
+  if(eventDrag?.id===e.pointerId){
+   const dy=e.clientY-eventDrag.y;
+   if(!eventDrag.suppressClick&&Math.abs(dy)<6)return;
+   eventDrag.suppressClick=true;eventHover=null;
+   base=Math.min(limit(),Math.max(0,eventDrag.base-dy/geometry.sy/geometry.grid.distance));
+   paint();return;
+  }
+  if(e.pointerType==='mouse'&&!dragging&&!selectionDrag&&!pan){
+   const hit=hitAt(e);
+   const next=hit&&hit.kind!=='grid'&&!hit.disabled?hit.id:null;
+   const hoverChanged=next!==hoverId;
+   hoverId=next;
+   let hoverPaint=hoverChanged;
+   if(hit?.kind==='event-track'){
+    const beat=eventBeatAt(e.clientY);
+    if(eventHover?.type!==hit.id||eventHover.beat!==beat){eventHover={type:hit.id,beat};hoverPaint=true;}
+   }else if(eventHover){eventHover=null;hoverPaint=true;}
+   if(hoverPaint)paint();
   }
   if((mode==='guide'||guideMove)&&e.pointerType==='mouse'){
    const previous=lastGuidePointerY;lastGuidePointerY=e.clientY;
@@ -1753,6 +2026,7 @@ export function mountChartEditor(root){
  });
  field.addEventListener('pointerleave',()=>{
   lastGuidePointerY=null;guideHover=null;
+  if(hoverId!==null||eventHover){hoverId=null;eventHover=null;paint();}
   if(guideHeightGesture)guideHeightGesture.pointer=null;
   else if(!dragging&&!selectionDrag&&!guideMove){current=null;paint();}
  });
@@ -1770,6 +2044,19 @@ export function mountChartEditor(root){
    suppressTap=false;clearTimeout(longPressTimer);longPressTimer=0;return;
   }
   clearTimeout(longPressTimer);longPressTimer=0;
+  if(sliderDrag?.id===e.pointerId){sliderDrag=null;paint();return;}
+  if(eventDrag?.id===e.pointerId){
+   const drag=eventDrag;eventDrag=null;
+   if(!drag.suppressClick)useEventTrack(drag.type,eventBeatAt(e.clientY));
+   paint();return;
+  }
+  if(pressedId){
+   const id=pressedId;pressedId=null;
+   const hit=hitAt(e);
+   if(hit?.id===id&&hit.kind==='tool')activateTool(id);
+   else paint();
+   return;
+  }
   if(pan?.id===e.pointerId){
    const gesture=pan;pan=null;
    base=snapBeat(Math.min(limit(),Math.max(0,base)),divide);
@@ -1883,6 +2170,9 @@ export function mountChartEditor(root){
   if(e.pointerType==='touch')fieldPointerTrack.delete(e.pointerId);
   if(pinchGesture&&fieldPointerTrack.size<2)pinchGesture=null;
   clearTimeout(longPressTimer);longPressTimer=0;
+  if(sliderDrag?.id===e.pointerId)sliderDrag=null;
+  if(eventDrag?.id===e.pointerId)eventDrag=null;
+  if(pressedId){pressedId=null;paint();}
   if(pan?.id===e.pointerId){pan=null;stopPanMomentum();base=snapBeat(Math.min(limit(),Math.max(0,base)),divide);paint();}
   if(dragging?.id===e.pointerId){cancelGuideMove();dragging=null;current=null;paint();}
   if(selectionDrag?.id===e.pointerId){selectionDrag=null;selectionRect=null;paint();}
@@ -1909,14 +2199,27 @@ export function mountChartEditor(root){
  root.addEventListener('wheel',e=>{
   // Wheel inside the inspector dock scrolls the dock, not the timeline.
   if(e.target.closest?.('[data-editor-panels]'))return;
-  if(working&&!confirming&&!modPanel.visible&&!exportDetails.open&&!exportDetails.contains(e.target)&&!e.target.closest('input[type=range]')&&!e.target.closest('select')){e.preventDefault();shift(Math.sign(e.deltaY));}
+  if(working&&!confirming&&!modPanel.visible&&!exportDetails.open&&!exportDetails.contains(e.target)){e.preventDefault();shift(Math.sign(e.deltaY));}
  },{passive:false});
  root.addEventListener('keydown',e=>{
   // The dock owns keys typed into its fields (Escape/Tab are handled there).
   if(e.target.closest?.('[data-editor-panels]'))return;
   if(guideMove&&e.key==='Escape'){e.preventDefault();e.stopPropagation();cancelGuideMove();paint();return;}
-  if(!working||e.isComposing||modPanel.visible||exportDetails.contains(e.target)||e.target.closest('input[type=range]')||e.target.closest('select'))return;
+  if(!working||e.isComposing||modPanel.visible||exportDetails.contains(e.target))return;
   if(e.key==='Escape'){e.preventDefault();e.stopPropagation();if(exportDetails.open)exportUi.close();else if(sheetOpen())closeSheet();else askBack();return;}
+  // The canvas carries one tab stop; Tab cycles the focused control
+  // inside it, and lets the browser move focus out at either end.
+  if(e.key==='Tab'&&e.target===canvas){
+   const list=editorFocusList(hitTargets);
+   if(list.length){
+    const index=list.findIndex(t=>t.id===focusId);
+    const next=e.shiftKey?index-1:index+1;
+    if(next>=0&&next<list.length){
+     e.preventDefault();focusId=list[next].id;keyboardFocus=true;syncCanvasLabel();paint();
+    }
+   }
+   return;
+  }
   if(confirming||saving)return;
   const modified=e.ctrlKey||e.metaKey;
   if(modified&&!e.altKey){
@@ -1936,6 +2239,41 @@ export function mountChartEditor(root){
   }
   if(e.key==='w'||e.key==='s'){e.preventDefault();shift(e.key==='w'?1:-1);return;}
   if(e.target!==field)return;
+  keyboardFocus=true;
+  // A focused tool or slider takes the arrows (move focus, or adjust a
+  // slider); the grid keeps them for the cursor.
+  if(focusId!=='grid'){
+   const target=hitTargets.find(t=>t.id===focusId);
+   if(e.key==='ArrowLeft'||e.key==='ArrowRight'||e.key==='ArrowUp'||e.key==='ArrowDown'){
+    e.preventDefault();
+    if(target?.kind==='slider'&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){
+     const range=sliderRange(focusId);
+     const step=focusId==='zoom'?(range.max-range.min)/20:(range.step||1);
+     applySliderValue(focusId,sliderValue(focusId)+(e.key==='ArrowRight'?step:-step));
+    }else{
+     const list=editorFocusList(hitTargets);
+     const index=list.findIndex(t=>t.id===focusId);
+     const next=index+(e.key==='ArrowLeft'||e.key==='ArrowUp'?-1:1);
+     if(next>=0&&next<list.length){focusId=list[next].id;syncCanvasLabel();paint();}
+    }
+    return;
+   }
+   if((e.key==='Home'||e.key==='End')&&target?.kind==='slider'){
+    e.preventDefault();
+    const range=sliderRange(focusId);
+    applySliderValue(focusId,e.key==='Home'?range.min:range.max);
+    return;
+   }
+   if(e.key==='Enter'||e.key===' '){
+    e.preventDefault();
+    if(!e.repeat){
+     if(target?.kind==='tool')activateTool(focusId);
+     else if(target?.kind==='event-track')useEventTrack(focusId,current?.beat??base);
+    }
+    return;
+   }
+   return;
+  }
   const cell=current??{beat:base,lane:1};
   if(e.key==='ArrowUp'||e.key==='ArrowDown'){
    const snapped=Math.min(10000,Math.max(0,snapBeat(cell.beat+(e.key==='ArrowUp'?1/divide:-1/divide),divide)));
@@ -1953,7 +2291,7 @@ export function mountChartEditor(root){
    if(!e.repeat)editAtCursor();
   }else return;
   e.preventDefault();
-  if(current)field.setAttribute('aria-label','4レーンのMapグリッド · '+current.lane+'レーン · '+current.beat+'拍');
+  syncCanvasLabel();
   paint();
  });
  window.addEventListener('keyup',e=>{
@@ -1969,23 +2307,20 @@ export function mountChartEditor(root){
  return {
   open(chart,callbacks){
    stopPreview();closeSheet();
-   delete field.dataset.previewBeat;
+   delete canvas.dataset.previewBeat;
    exportUi.reset();working=openChartEdit(chart);view=chart;settings=callbacks;changed=false;
    base=0;divide=grid.divide;distance=grid.distance;xDivision=4;mode='note';
    cancelGuideMove();setGuideHeight(0);guideHeightGesture=null;lastGuidePointerY=null;
    const style=prefs.edit;palette=stylePalette(style);blue=palette.accent;grey=palette.soft;disabledInk=palette.graph?'#a8b2bc':'#aaa';
-   root.dataset.editStyle=styleSelect.value=style;
-   snap.value=String(divide);snap.setAttribute('aria-valuetext','1/'+divide+' 拍');
-   zoom.value=String(Math.sqrt(distance));zoom.setAttribute('aria-valuetext','1 倍');
-   xGrid.value=String(xDivision);xGrid.setAttribute('aria-valuetext','X '+xDivision+'分割');
+   root.dataset.editStyle=style;
+   focusId='grid';hoverId=null;pressedId=null;sliderDrag=null;eventDrag=null;keyboardFocus=false;lastCanvasLabel='';
    confirming=false;saving=false;current=null;dragging=null;keyboardMove=null;selectionDrag=null;selectionRect=null;touchMove=null;linkStart=null;classicLinkStart=null;localClipboard=null;pan=null;eventHover=null;
    setStatus('');
-   field.setAttribute('aria-label','4レーンのMapグリッド');
    selectedRecording=null;recordingJob=null;activeRecordingName=settings.recordingName??'';
-   recordingName.textContent=activeRecordingName;buttons.recording.hidden=!settings.validateRecording;
+   recordingName.textContent=activeRecordingName;recordingHidden=!settings.validateRecording;
    heading.textContent=chart.title+' / '+chart.difficulty;root.hidden=false;
    loadEditorArt().then(paint);
-   if(!buttons.recording.hidden)loadOptionArt().then(paint);
+   if(!recordingHidden)loadOptionArt().then(paint);
    paint();heading.focus({preventScroll:true});
   },
   hide(){stopPreview();closeSheet();modPanel.hide();exportUi.reset();working=null;settings=null;selectedRecording=null;recordingJob=null;root.hidden=true;},

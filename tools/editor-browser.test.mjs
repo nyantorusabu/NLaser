@@ -8,6 +8,7 @@ import {once} from 'node:events';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {join} from 'node:path';
 import {wav} from './scratch-audio-fixture.mjs';
+import {tapEditorTool,editorMode,waitEditorSaveIdle} from './editor-test-route.mjs';
 
 const deps=process.env.RELASER_BROWSER_DEPS,wpe=process.env.RELASER_WEBKIT_PATH;
 const halfWave=Buffer.from(wav.subarray(0,44+(wav.length-44)/2));
@@ -47,6 +48,8 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' edits a real local c
   });
   const button=name=>page.getByRole('button',{name,exact:true});
   const tap=name=>button(name).tap({timeout:23000});
+  // Editor tools are Canvas-drawn on the one hit layer; drive them by dock rect.
+  const etap=id=>tapEditorTool(page,id);
   const phase=value=>page.waitForFunction(x=>document.body.dataset.phase===x,value,{polling:70,timeout:21000});
   const inspect=store=>page.evaluate(async store=>{
    const db=await new Promise((resolve,reject)=>{
@@ -81,7 +84,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' edits a real local c
   await tap('EASY 1');await phase('editor');
   const title=page.getByRole('heading',{name:'Offset Grid / EASY',exact:true});
   await title.waitFor();
-  const [chooser]=await Promise.all([page.waitForEvent('filechooser',{timeout:8000}),tap('音源を追加・変更')]);
+  const [chooser]=await Promise.all([page.waitForEvent('filechooser',{timeout:8000}),etap('recording')]);
   await chooser.setFiles({name:'invalid-recording.wav',mimeType:'audio/wav',buffer:Buffer.from('invalid')});
   await page.waitForFunction(()=>document.querySelector('#chart-editor > [role=status]')?.textContent==='この音源を読み込めませんでした。');
   assert.equal((await inspect('song-audio')).length,1);
@@ -91,7 +94,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' edits a real local c
   const box=await page.locator('#chart-editor').boundingBox();
   const cell=(x,y)=>({x:box.x+x/480*box.width,y:box.y+y/360*box.height});
   await page.touchscreen.tap(...Object.values(cell(315,215))); // quarter grid: lane 2, beat 1.25
-  await tap('エディターから戻る');
+  await etap('back');
   await page.getByRole('dialog',{name:'未保存の変更'}).waitFor();
   await tap('変更を保存して編集を続ける');
   await page.getByRole('dialog',{name:'未保存の変更'}).waitFor({state:'hidden'});
@@ -140,14 +143,14 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' edits a real local c
    assert.equal(project.monitors?.some(m=>/^MOD-/i.test(m.spriteName??'')),false);
   }
 
-  await tap('エディターから戻る');await phase('difficulty');
+  await etap('back');await phase('difficulty');
   assert.equal(await edit.getAttribute('aria-pressed'),'false');
   await tap('EDIT');await tap('EASY 1');await phase('editor');
-  await tap('ノーツを移動');assert.equal(await button('ノーツを移動').getAttribute('aria-pressed'),'true');
+  await etap('move');assert.equal(await editorMode(page),'move');
   const p=cell(315,215),q=cell(365,172);
   await page.mouse.move(p.x,p.y);await page.mouse.down();await page.mouse.move(q.x,q.y,{steps:3});await page.mouse.up();
-  await tap('Mapを保存');await tap('上書き保存');
-  await page.waitForFunction(()=>!document.querySelector('[data-tool="save"]').disabled);
+  await etap('save');await tap('上書き保存');
+  await waitEditorSaveIdle(page);
   saved=await records();assert.equal(saved.length,2);
   copy=saved.find(p=>p.edited);
   assert.ok(copy.songs[0].charts[0].notes.some(n=>n.beat===1.75&&n.lane===3));
@@ -155,7 +158,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' edits a real local c
   // Cancelling an audio-only edit likewise leaves chart and audio storage untouched.
   await page.locator('#chart-editor-recording-file').setInputFiles({name:'discarded-recording.wav',mimeType:'audio/wav',buffer:wav});
   await page.waitForFunction(()=>document.querySelector('#chart-editor-recording-name')?.textContent==='discarded-recording.wav');
-  await tap('エディターから戻る');await page.getByRole('dialog',{name:'未保存の変更'}).waitFor();
+  await etap('back');await page.getByRole('dialog',{name:'未保存の変更'}).waitFor();
   await tap('保存せずに戻る');await phase('difficulty');
   assert.equal(await edit.getAttribute('aria-pressed'),'false');
   assert.equal((await records()).find(p=>p.edited).songs[0].charts[0].notes.length,5);
@@ -177,8 +180,8 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' edits a real local c
    await tap('ライアーダンサー');await phase('difficulty');
    await tap('EDIT');await tap('easy 3');await phase('editor');
    await page.touchscreen.tap(...Object.values(cell(315,215)));
-   await tap('Mapを保存');await tap('上書き保存');
-   await page.waitForFunction(()=>!document.querySelector('[data-tool="save"]').disabled);
+   await etap('save');await tap('上書き保存');
+   await waitEditorSaveIdle(page);
    let builtinCopy=(await records()).find(r=>r.edited&&r.title==='ライアーダンサー（編集コピー）');
    assert.ok(builtinCopy);
    const sidecar=await page.evaluate(async id=>{
@@ -195,7 +198,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' edits a real local c
    },builtinCopy.id);
    assert.equal(sidecar.count,1);assert.deepEqual(Buffer.from(sidecar.bytes),wav);
    assert.equal(remoteRequests.length,afterBoot);
-   await tap('エディターから戻る');await phase('difficulty');
+   await etap('back');await phase('difficulty');
    assert.equal(await edit.getAttribute('aria-pressed'),'false');
    await tap('easy 3');await phase('playing');
    assert.equal(remoteRequests.length,afterBoot);

@@ -9,6 +9,7 @@ import {pathToFileURL} from 'node:url';
 import {parseProject} from '../web/charts.mjs';
 import {releaseSource} from './original-pack.mjs';
 import {phaseWaiter,routeScratchFixtureAudio} from './scratch-audio-fixture.mjs';
+import {tapEditorTool,setEditStyle,editorCanvas} from './editor-test-route.mjs';
 
 const deps=process.env.RELASER_BROWSER_DEPS,wpe=process.env.RELASER_WEBKIT_PATH,ref=process.env.RELASER_REFERENCE;
 const packedPath=process.env.RELASER_EDITOR_AUDITION_PACKED;
@@ -99,34 +100,35 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' starts the editor re
  const phase=phaseWaiter(page);
  const btn=name=>page.getByRole('button',{name,exact:typeof name==='string'});
  const tap=name=>btn(name).tap();
+ // Editor tools are Canvas-drawn on the one hit layer; drive them by dock rect.
+ const etap=id=>tapEditorTool(page,id);
  await phase('title',50000);
  await tap('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
  await tap('Re:LASER');await phase('songs');await tap(title);await phase('difficulty');
  await tap('EDIT');await tap(/^EASY\b/i);await phase('editor');
- const style=page.getByRole('combobox',{name:'Edit Style'});
- const field=page.locator('[data-tool=grid]');
+ const field=editorCanvas(page);
  const status=page.locator('#chart-editor > [role=status]');
  const here='この位置から試聴',start='先頭から試聴';
  const observations={};
  async function play(label,button){
   const cursor=await field.getAttribute('data-scroll-beat');
   const index=await page.evaluate(()=>window.editorAudio.length);
-  await tap(button);
+  await etap(button==='この位置から試聴'?'playHere':'playStart');
   await page.waitForFunction(i=>window.editorAudio.length===i+1,index,{polling:25,timeout:7000});
   await page.waitForFunction(()=>document.querySelector('#chart-editor > [role=status]').textContent.includes('試聴中'));
-  await tap(button);
+  await etap(button==='この位置から試聴'?'playHere':'playStart');
   await page.waitForFunction(i=>window.editorAudio[i].stopped>0,index,{polling:25,timeout:5000});
   assert.equal(await field.getAttribute('data-scroll-beat'),cursor);
   assert.ok(!(await status.textContent()).includes('試聴中'));
   observations[label]={...await page.evaluate(i=>window.editorAudio[i],index),cursor:+cursor};
  }
- await style.selectOption('re013');await play('classicHere0',here);
+ await setEditStyle(page,'re013');await play('classicHere0',here);
  for(const value of ['ne013','nodenote']){
-  await style.selectOption(value);
+  await setEditStyle(page,value);
   await play(value+'Here0',here);await play(value+'Start',start);
  }
- await style.selectOption('re013');
- await btn(here).focus();
+ await setEditStyle(page,'re013');
+ await field.focus();
  for(let i=0;i<29;i++) await page.keyboard.press('w');
  assert.equal(await field.getAttribute('data-scroll-beat'),'29');
  await play('classicTempoHere',here);
@@ -142,8 +144,8 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' starts the editor re
  await page.locator('#picker-info-save').click();
  await infoDlg.waitFor({state:'hidden'});
  await page.getByRole('button',{name:/^EASY\b/i}).first().tap();await phase('editor');
- await style.selectOption('re013');
- await btn(here).focus();
+ await setEditStyle(page,'re013');
+ await field.focus();
  for(let i=0;i<29;i++) await page.keyboard.press('w');
  assert.equal(await field.getAttribute('data-scroll-beat'),'29');
  await play('classicNegativeStart',start);
