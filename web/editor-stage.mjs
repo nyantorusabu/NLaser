@@ -45,7 +45,7 @@ const nodenoteDock={...originalDock,zoom:[40,233,120,24],snap:[40,257,120,24],xG
 // Re:013 keeps the original Re:LASER classic dock with the history row beside
 // undo/redo, timing sliders below it and style/audio options along the bottom.
 const classicDock={...originalDock,recording:[10,275,40,40],mods:[54,275,40,40],editStyle:[98,275,76,40],meta:[174,275,56,40],link:[176,145,42,40],events:[130,315,40,40],guide:[90,315,40,40],guideHeight:[14,111,158,30],inspect:[130,10,40,40],playHere:[170,315,40,40],
- earlier:[465,284,15,34],later:[465,322,15,34],
+ playStart:[465,246,15,34],earlier:[465,284,15,34],later:[465,322,15,34],
  undo:[8,145,30,40],redo:[38,145,30,40],selectNotes:[68,145,34,40],copyNotes:[102,145,36,40],pasteNotes:[138,145,36,40],zoom:[40,205,120,28],snap:[40,233,120,28]};
 
 // NODENOTE X grid: grid points are distributed from lane 1 to lane 4 (outer

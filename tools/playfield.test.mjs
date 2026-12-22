@@ -148,7 +148,10 @@ test('timing error bar maps early left, zero centre and late right at the Miss b
   const {left,width,cx,y}=timingBarLayout(480,360);
   assert.equal(cx,240);
   // Colored zones: JUST green centre, FAR yellow, MISS red edges.
-  assert.deepEqual(TIMING_COLORS,{just:'#4ade80',far:'#facc15',miss:'#ff5566'});
+  assert.equal(timingTickColor(1,22,true),TIMING_COLORS.njust);
+  assert.equal(timingTickColor(1,-22.1,true),TIMING_COLORS.just);
+  assert.equal(timingZoneBands(133,true)[3].color,TIMING_COLORS.njust);
+  assert.deepEqual(TIMING_COLORS,{njust:'#c084fc',just:'#4ade80',far:'#facc15',miss:'#ff5566'});
   const zones=timingZoneBands();
   assert.deepEqual(zones.map(z=>z.color),['#ff5566','#facc15','#4ade80','#facc15','#ff5566']);
   assert.ok(Math.abs(zones[1].from-timingErrorFraction(-100))<1e-9&&Math.abs(zones[2].from-timingErrorFraction(-66))<1e-9);

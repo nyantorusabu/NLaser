@@ -46,25 +46,43 @@ export function pickerSongRows(songs,{type,order}){
  return rows.sort((a,b)=>comparePickerSort(a.key,b.key)*(order==='max'?-1:1));
 }
 export const packageKey=pack=>pack.sourceKind==='standalone-map'?UNPACKAGED:pack.id;
-export function pickerAllMapRows(packs,{type='pack',order='min',sources=new Set()}={}){
+// One row per Map (song): its difficulties stay attached to the same Map
+// instead of being split into separate rows. `sources`, `difficulties`,
+// `levels` and `types` are the unified FILTER axes; empty sets mean no filter.
+export function pickerAllMapRows(packs,{type='pack',order='min',sources=new Set(),difficulties=new Set(),levels=new Set(),types=new Set()}={}){
  const rows=[];
  for(const pack of packs.values()){
   const source=packageKey(pack);
   if(sources.size&&!sources.has(source))continue;
+  const kind=source===UNPACKAGED?'standalone':pack.id==='original'?'original':'pack';
+  if(types.size&&!types.has(kind))continue;
   const packageTitle=source===UNPACKAGED?'Unpackaged':pack.title;
-  for(const [songIndex,song] of pack.songs.entries())for(const [ordinal,entry] of song.charts.entries()){
-   const songRow=Number.isSafeInteger(entry.songRow)?entry.songRow:'index:'+songIndex;
-   const key=JSON.stringify([pack.id,songRow,ordinal]);
+  for(const [songIndex,song] of pack.songs.entries()){
+   const charts=song.charts.filter(entry=>{
+    if(difficulties.size&&!difficulties.has(String(entry.difficulty)))return false;
+    if(levels.size&&!levels.has(String(entry.level)))return false;
+    return true;
+   });
+   if(!charts.length)continue;
+   const key=JSON.stringify([pack.id,songIndex]);
    const sourceLabel=source===UNPACKAGED&&pack.title!==song.title?packageTitle+' · '+pack.title:packageTitle;
-   rows.push({key,packId:pack.id,songIndex,song,entry,packageTitle,sourceLabel});
+   rows.push({key,packId:pack.id,songIndex,song,charts,packageTitle,sourceLabel,kind});
   }
  }
  // Pack order is the stable Pack insertion order (the original Re:LASER first,
- // then saved Packs in storage order) followed by each Pack's song and
- // difficulty order. ID keeps the same authored order inside that listing.
+ // then saved Packs in storage order) followed by each Pack's song order.
+ // ID keeps the same authored order inside that listing.
  if(type==='pack'||type==='package'||type==='ID')return order==='max'?rows.reverse():rows;
- const key=row=>type==='level'?row.entry.level:(row.song.sortTitle??row.song.title);
- return rows.sort((a,b)=>comparePickerSort(key(a),key(b))*(order==='max'?-1:1));
+ const numeric=value=>{const n=Number(value);return Number.isFinite(n)&&String(value).trim()!==''?n:null;};
+ const key=row=>type==='name'?(row.song.sortTitle??row.song.title):(()=>{const nums=row.charts.map(c=>numeric(c.level)).filter(n=>n!==null);return nums.length?Math.max(...nums):null;})();
+ return rows.sort((a,b)=>{
+  const ka=key(a),kb=key(b);
+  if(type==='level'){
+   if(ka===null&&kb===null)return 0;if(ka===null)return 1;if(kb===null)return -1;
+   return (ka-kb)*(order==='max'?-1:1);
+  }
+  return comparePickerSort(ka,kb)*(order==='max'?-1:1);
+ });
 }
 export function pickerDifficultyRows(song,{type,order}){
  const rows=song.charts.map((entry,id)=>({entry,key:type==='level'?entry.level:type==='name'?(entry.sortDifficulty??entry.difficulty):id+1}));
@@ -103,23 +121,21 @@ export function pickerLayout(w,h,mode,phase,isAll=false,uiStyle='nelaser'){
   rail:[railStart,Math.max(0,height-railStart-RAIL_END_PAD)],
   rows:[edge+LEFT,top,right-edge-LEFT,height-top],
   controls:{
-   ...(header?{'pick-back':header,
+   ...(header?{'pick-back':[64,8,86,70],
     'picker-sort-type':[right-35,10,30,20],'picker-sort-order':[right-5,10,20,20]}:{}),
-   ...(isAll?(()=>{const fw=92,fh=30;
-    return {'picker-filter':[right-fw,95-fh-8,fw,fh],
-     // Header tag for the secondary Pack list; a separate rounded tag rather
-     // than reusing the filter pill or the sort wedge.
-     'picker-packs':[right-42-104-8,10,104,30]};})():{}),
+   // Unified FILTER chip in the header row, aligned with the sort wedge (same
+   // 20-unit height) instead of a floating pill under it.
+   ...(isAll?{'picker-filter':[right-42-96-8,10,96,20]}:{}),
    'picker-edit':[0,Math.max(0,height-90),110,90],
    ...(isDifficulty?{'picker-song-info':[4,116,80,32]}:{}),
    // 2.17 MENU.draw.leftBar/o|: centre (30,25), size 60×50. The flat skin owns its full rectangular plate.
    'picker-settings':uiStyle==='nodenote'?[0,0,62,58]:[0,0,60,50],
-   // Two compact chips in the left column gap under the header (above the
-   // fixed OFFSET controls): AUTO toggle (AUTOicon-style play mark) and a
-   // direct replay history shortcut. Keeping them below y=95 leaves the whole
-   // authored Back header hit area untouched.
-   'picker-auto':[3,98,41,36],
-   'picker-replay-history':[46,98,41,36],
+   // Original MENU.draw.leftBar pi: AUTO easyButton centre (x+60,y+60) with
+   // the 25×25 AUTOicon circle at the rail's diagonal corner. The replay
+   // history shortcut takes the original scoreboard circle slot above it so
+   // it stays inside the rail column without moving any authored anchor.
+   'picker-auto':[57.5,107.5,25,25],
+   'picker-replay-history':[3,60,30,30],
    // MENU.draw.leftBar pg/ph, pm/Ji and po/Jm: the classic skin places
    // captions above, not inside, its white input rectangles. Other skins
    // keep their own control sizes. These same boxes paint and receive input.
@@ -221,39 +237,37 @@ export function drawPicker(ctx,L,state){
   // The gear is painted and hit-tested above the bar. Keep the enlarged
   // song Back artwork clear of that independently operable corner.
   const backX=isSongs?Math.max(100,L.controls['picker-settings'][2]+36):edge+100;
-  const titleX=isSongs?backX+50:edge+148;
-  drawOriginalArt(ctx,'back',backX,45,isSongs?800:650,{color:'#fff'});
   const filterChip=L.controls['picker-filter'];
-  text(ctx,state.title,titleX,isSongs?54:60,isSongs?23:18,right-titleX-48-(filterChip?filterChip[2]+8:0),'left','#fff');
-  if(L.controls['picker-filter']){
-   // The filter chip lives in the top bar beside the title, clear of the
-   // left-rail OFFSET / SKIP INTRO / PRACTICE controls.
-   const [x,y,w,h]=L.controls['picker-filter'];
-   const on=Boolean(state.filterCount)||state.hover==='picker-filter'||state.focus==='picker-filter';
-   const radius=Math.min(10,h/2);
-   ctx.beginPath();ctx.moveTo(x+radius,y);ctx.arcTo(x+w,y,x+w,y+h,radius);
-   ctx.arcTo(x+w,y+h,x,y+h,radius);ctx.arcTo(x,y+h,x,y,radius);ctx.arcTo(x,y,x+w,y,radius);ctx.closePath();
-   ctx.fillStyle=on?active:white;if(flat)ctx.fillRect(x,y,w,h);else ctx.fill();
-   if(flat)nodeLabel(ctx,state.filterCount?'Pack別 '+state.filterCount:'Pack別',x+w/2,y+h/2,11,w-8,'center',nodeInk);
-   else plainText(ctx,state.filterCount?'Pack別 '+state.filterCount:'Pack別',x+w/2,y+h/2,11,w-8,'center',on?'#ffffff':ink,700);
+  // Clear title-return button: a labelled flat plate around the authored
+  // back arrow. Only this plate is tappable; header whitespace stays inert.
+  const backBox=L.controls['pick-back'];
+  if(backBox){
+   const [bx,by,bw,bh]=backBox,bhot=state.hover==='pick-back'||state.focus==='pick-back';
+   if(flat){ctx.fillStyle=bhot?active:nodeInk;ctx.fillRect(bx,by,bw,bh);}
+   else{ctx.fillStyle=bhot?active:white;ctx.beginPath();ctx.roundRect(bx,by,bw,bh,4);ctx.fill();}
+   const backColor=flat?nodeInk:bhot?white:ink;
+   drawOriginalArt(ctx,'back',bx+bw/2,by+29,560,{color:backColor});
+   text(ctx,state.backLabel??(isSongs?'タイトル':'一覧へ'),bx+bw/2,by+bh-13,8.5,bw-12,'center',backColor);
+   if(state.focus==='pick-back')focus(ctx,bx,by,bw,bh);
+  }
+  const backEnd=backBox?backBox[0]+backBox[2]:0;
+  const titleLeft=isSongs?(backBox?backEnd+14:backX+50):edge+164;
+  text(ctx,state.title,titleLeft,isSongs?54:60,isSongs?23:18,right-titleLeft-48-(filterChip?filterChip[2]+12:0),'left','#fff');
+  if(filterChip){
+   // Flat header chip aligned with the sort wedge: same white rectangle, ink
+   // pixel label. Selected/active fills with the vivid menu blue.
+   const [x,y,w,h]=filterChip,hot=state.hover==='picker-filter'||state.focus==='picker-filter';
+   const activeFilter=Boolean(state.filterCount);
+   if(flat){ctx.fillStyle=activeFilter?active:hot?NODE_CHROME.blue:white;ctx.fillRect(x,y,w,h);}
+   else{
+    ctx.beginPath();ctx.roundRect(x,y,w,h,2);
+    ctx.fillStyle=activeFilter?active:hot?'#dfeaff':white;ctx.fill();
+   }
+   const label='FILTER'+(activeFilter?' '+state.filterCount:'');
+   if(flat)nodeLabel(ctx,label,x+w/2,y+h/2,9.5,w-10,'center',activeFilter?white:nodeInk);
+   else text(ctx,label,x+w/2,y+h/2,9.5,w-10,'center',activeFilter?white:hot?active:ink);
    if(state.focus==='picker-filter')focus(ctx,x,y,w,h);
   }
-  if(L.controls['picker-packs']){
-   // Secondary Pack list: a compact header tag with a smaller corner radius
-   // than the filter pill, so the two controls stay visually distinct.
-   const [x,y,w,h]=L.controls['picker-packs'];
-   const hot=state.hover==='picker-packs'||state.focus==='picker-packs',radius=6;
-   if(flat){ctx.fillStyle=hot?active:white;ctx.fillRect(x,y,w,h);}
-   else{
-    ctx.beginPath();ctx.moveTo(x+radius,y);ctx.arcTo(x+w,y,x+w,y+h,radius);
-    ctx.arcTo(x+w,y+h,x,y+h,radius);ctx.arcTo(x,y+h,x,y,radius);ctx.arcTo(x,y,x+w,y,radius);ctx.closePath();
-    ctx.fillStyle=hot?active:white;ctx.fill();
-   }
-   // Dot glyphs crush complex kanji; draw a short clear Latin label at a readable size.
-   text(ctx,'PACKS',x+w/2,y+h/2,10,w-10,'center',flat?nodeInk:hot?white:ink);
-   if(state.focus==='picker-packs')focus(ctx,x,y,w,h);
-  }
-  if(state.focus==='pick-back')focus(ctx,...L.controls['pick-back']);
  }
  ctx.restore();
  // Fixed left operation panel: OFFSET, SKIP INTRO, PRACTICE and the EDIT disk
@@ -306,40 +320,25 @@ export function drawPicker(ctx,L,state){
  else poly(ctx,gear,[[0,0],[edge+62,0],[edge+62,34],[0,58]]);
  drawOriginalArt(ctx,'settings',edge+30,22,400,{color:nodeInk});
  if(state.focus==='picker-settings')focus(ctx,...L.controls['picker-settings']);
- // Fixed top-left toolbar chips (AUTO / replay history), painted above the
- // blue side-panel corner so they stay legible in every selection view.
- for(const [id,label] of [['picker-auto','AUTO'],['picker-replay-history','履歴']]){
-  const box=L.controls[id];if(!box)continue;
-  const on=id==='picker-auto'?Boolean(state.autoPlay):false;
-  const hot=state.hover===id,focused=state.focus===id;
-  const [x,y,w,h]=box,radius=8;
-  ctx.save();
-  ctx.beginPath();
-  ctx.moveTo(x+radius,y);ctx.arcTo(x+w,y,x+w,y+h,radius);
-  ctx.arcTo(x+w,y+h,x,y+h,radius);ctx.arcTo(x,y+h,x,y,radius);ctx.arcTo(x,y,x+w,y,radius);ctx.closePath();
-  if(flat){
-   ctx.fillStyle=on?NODE_CHROME.active:hot?NODE_CHROME.blue:NODE_CHROME.white;ctx.fill();
-   ctx.strokeStyle=NODE_CHROME.blue;ctx.lineWidth=1.5;ctx.stroke();
-  }else{
-   ctx.fillStyle=on?active:hot?'#dfeaff':white;ctx.fill();
-   ctx.strokeStyle=on?active:hot?active:'#aaccff';ctx.lineWidth=1.5;ctx.stroke();
-  }
-  const inkColor=flat?nodeInk:on?white:hot?active:'#6666ff';
-  const cx=x+w/2,iy=y+12,ty=y+h-9;
-  if(id==='picker-auto'){
-   // AUTOicon-like play mark in a small screen frame.
-   ctx.strokeStyle=inkColor;ctx.lineWidth=1.8;ctx.lineJoin='round';
-   ctx.beginPath();ctx.rect(cx-7,iy-5,14,10);ctx.stroke();
-   ctx.fillStyle=inkColor;ctx.beginPath();ctx.moveTo(cx-2,iy-3);ctx.lineTo(cx+3.5,iy);ctx.lineTo(cx-2,iy+3);ctx.closePath();ctx.fill();
-  }else{
-   // Clock/history mark.
-   ctx.strokeStyle=inkColor;ctx.lineWidth=1.8;ctx.lineCap='round';
-   ctx.beginPath();ctx.arc(cx,iy,5,0,Math.PI*2);ctx.stroke();
-   ctx.beginPath();ctx.moveTo(cx,iy-3);ctx.lineTo(cx,iy);ctx.lineTo(cx+2.5,iy+.8);ctx.stroke();
-  }
-  text(ctx,label,cx,ty,id==='picker-auto'?7.5:11,w-4,'center',inkColor);
-  ctx.restore();
-  if(focused)focus(ctx,x,y,w,h);
+ // Replay history shortcut: the original scoreboard circle slot above the
+ // rail, kept flat (gray circle + white pixel label) instead of a white card.
+ if(L.controls['picker-replay-history']){
+  const [x,y,w,h]=L.controls['picker-replay-history'];
+  const cx=x+w/2,cy=y+h/2,r=w/2,hot=state.hover==='picker-replay-history';
+  ctx.fillStyle=flat?(hot?NODE_CHROME.active:NODE_CHROME.side):(hot?active:side);
+  ctx.beginPath();ctx.arc(cx,cy,r,0,Math.PI*2);ctx.fill();
+  text(ctx,'履歴',cx,cy+0.5,8.5,w-2,'center',flat?nodeInk:white);
+  if(state.focus==='picker-replay-history')focus(ctx,x,y,w,h);
+ }
+ // Original AUTO toggle (MENU.draw.leftBar pi): light-blue circle with the
+ // white AUTOicon at the rail corner; active fills the vivid blue.
+ if(L.controls['picker-auto']){
+  const [x,y,w,h]=L.controls['picker-auto'],cx=x+w/2,cy=y+h/2,r=Math.min(w,h)/2;
+  const on=Boolean(state.autoPlay),hot=state.hover==='picker-auto';
+  ctx.fillStyle=flat?NODE_CHROME.blue:(on||hot?active:blue);
+  ctx.beginPath();ctx.arc(cx,cy,r,0,Math.PI*2);ctx.fill();
+  drawOriginalArt(ctx,'auto',cx,cy,250,{color:flat?nodeInk:white});
+  if(state.focus==='picker-auto')focus(ctx,x,y,w,h);
  }
  if(typeof state.editMode==='boolean'&&L.controls['picker-edit']){
   const hover=state.hover==='picker-edit',radius=hover?70:67.5;
@@ -399,7 +398,7 @@ export function drawPicker(ctx,L,state){
   }
   const tx=edge+(isDifficulty?230:ranked?225:146)+shift;
   // NYADDON Fv puts the local high score below a difficulty name.
-  const line=isDifficulty?row.record:row.groupSummary||row.packageTitle;
+  const line=isDifficulty?row.record:row.groupSummary||row.subline||row.packageTitle;
   if(isDifficulty&&row.groupSource){
    // Group variants have their own attribution and record, not the
    // representative Map's text or score. Keep all text inside the capsule.
@@ -481,13 +480,161 @@ export function drawPicker(ctx,L,state){
   ctx.closePath();ctx.stroke();ctx.restore();
  }
 }
-export function mountPickerStage(root,canvas,getWasm){
+// ---------------------------------------------------------------------------
+// Unified FILTER overlay. Everything visible is drawn on the picker Canvas;
+// the DOM layer only holds transparent native controls (same pattern as the
+// picker rows and settings panels) so taps, scrolling and screen readers work.
+// ---------------------------------------------------------------------------
+export const FILTER_PALETTE={scrim:'#17153b70',white:'#ffffff',blue:'#aaccff',active:'#6666ff',ink:'#25324d',side:'#aaaaaa',pale:'#e6efff',hover:'#dfeaff'};
+const FILTER_PAD=14,FILTER_HEAD=42,FILTER_FOOT=50,FILTER_ROW=30,FILTER_ROW_GAP=4,FILTER_CHIP=26,FILTER_CHIP_GAP=6,FILTER_SECTION=26;
+function filterTextWidth(label,size){return Array.from(String(label)).reduce((sum,ch)=>sum+(ch.charCodeAt(0)>0x2e7f?size:size*0.72),0);}
+export function filterScene(L,model={},scroll=0){
+ const width=Math.max(0,L.width),height=Math.max(0,L.height);
+ const panelW=width;
+ const innerW=panelW-FILTER_PAD*2;
+ const content=[];let y=4;
+ for(const section of model.sections??[]){
+  const head={kind:'heading',id:'sec-'+section.id,label:section.label??'',y,height:FILTER_SECTION};
+  content.push(head);y+=FILTER_SECTION;
+  const items=section.items??[];
+  if(section.kind==='check'){
+   for(const item of items){
+    const row={kind:'check',group:section.id,id:String(item.value??item.id),label:item.label??'',checked:Boolean(item.checked),rect:[0,y,innerW,FILTER_ROW]};
+    content.push(row);y+=FILTER_ROW+FILTER_ROW_GAP;
+   }
+  }else{
+   let x=0,rowH=FILTER_CHIP;
+   for(const item of items){
+    const label=item.label??'',w=Math.min(innerW,Math.max(46,Math.round(filterTextWidth(label,10)+20)));
+    if(x>0&&x+w>innerW){x=0;y+=rowH+FILTER_CHIP_GAP;}
+    content.push({kind:'chip',group:section.id,id:String(item.value??item.id),label,checked:Boolean(item.checked),rect:[x,y,w,rowH]});
+    x+=w+FILTER_CHIP_GAP;
+   }
+   y+=FILTER_CHIP+FILTER_CHIP_GAP;
+  }
+  y+=6;
+ }
+ const contentHeight=Math.max(1,y+4);
+ const panelX=0,panelY=0,panelH=height;
+ const bodyH=Math.max(1,height-FILTER_HEAD-FILTER_FOOT);
+ const header=[panelX,panelY,panelW,FILTER_HEAD];
+ const close=[panelX+panelW-42,panelY+6,34,30];
+ const viewport=[panelX+FILTER_PAD,panelY+FILTER_HEAD,innerW,bodyH];
+ const footerY=panelY+FILTER_HEAD+bodyH;
+ const footer=[];
+ const names=model.footer??[{id:'clear',label:'クリア'},{id:'cancel',label:'戻る'},{id:'apply',label:'適用'}];
+ let fx=panelX+panelW-FILTER_PAD;
+ for(const button of [...names].reverse()){
+  const w=Math.min(96,Math.max(56,Math.round(filterTextWidth(button.label,10)+26)));
+  fx-=w;
+  footer.unshift({...button,rect:[fx,footerY+9,w,32]});
+  fx-=8;
+ }
+ const items=content.filter(o=>o.rect);
+ for(const o of items)o.drawRect=[viewport[0]+o.rect[0],viewport[1]+o.rect[1]-scroll,o.rect[2],o.rect[3]];
+ return {panel:[panelX,panelY,panelW,panelH],header,close,viewport,content,items,footer,contentHeight,bodyH,headerHeight:FILTER_HEAD,footerY,height,width};
+}
+function drawFilterCheck(ctx,x,y,size,checked,color){
+ ctx.save();
+ ctx.fillStyle=checked?color:'#ffffff';ctx.strokeStyle=checked?color:FILTER_PALETTE.ink;ctx.lineWidth=2;
+ ctx.beginPath();ctx.rect(x+1,y+1,size-2,size-2);ctx.fill();ctx.stroke();
+ if(checked){
+  ctx.strokeStyle='#ffffff';ctx.lineWidth=2.4;ctx.lineCap='square';ctx.lineJoin='miter';
+  ctx.beginPath();ctx.moveTo(x+size*.22,y+size*.52);ctx.lineTo(x+size*.44,y+size*.74);ctx.lineTo(x+size*.80,y+size*.28);ctx.stroke();
+ }
+ ctx.restore();
+}
+export function drawFilterOverlay(ctx,L,model={},scene,{hoverId=null,focusId=null,scroll=0}={}){
+ const S=scene??filterScene(L,model,0);
+ const flat=model.uiStyle==='nodenote';
+ const text=flat?nodeLabel:drawStageText;
+ const {scrim,white,blue,active,ink,side,pale,hover}=FILTER_PALETTE;
+ ctx.save();
+ ctx.fillStyle=scrim;ctx.fillRect(0,0,L.width,L.height);
+ const [px,py,pw,ph]=S.panel;
+ ctx.fillStyle=white;ctx.fillRect(px,py,pw,ph);
+ ctx.strokeStyle=ink;ctx.lineWidth=2;ctx.strokeRect(px+1,py+1,pw-2,ph-2);
+ // Header bar + title + close mark.
+ const [hx,hy,hw,hh]=S.header;
+ ctx.fillStyle=active;ctx.fillRect(hx+1,hy+1,hw-2,hh-1);
+ text(ctx,model.title??'FILTER',hx+15,hy+hh/2+1,12,hw-66,'left',white);
+ const [cx,cy,cw,ch]=S.close;
+ const closeHot=hoverId==='close'||focusId==='picker-filter-close';
+ if(closeHot){ctx.fillStyle='#ffffff33';ctx.fillRect(cx,cy,cw,ch);}
+ ctx.strokeStyle=white;ctx.lineWidth=2.6;ctx.lineCap='round';
+ ctx.beginPath();ctx.moveTo(cx+cw/2-6,cy+ch/2-6);ctx.lineTo(cx+cw/2+6,cy+ch/2+6);
+ ctx.moveTo(cx+cw/2+6,cy+ch/2-6);ctx.lineTo(cx+cw/2-6,cy+ch/2+6);ctx.stroke();
+ // Scrollable body.
+ const [vx,vy,vw,vh]=S.viewport;
+ ctx.save();ctx.beginPath();ctx.rect(vx-2,vy,vw+4,vh);ctx.clip();
+ for(const item of S.content){
+  if(item.kind==='heading'){
+   // item.y is in lane coordinates; the viewport starts at lane y=0.
+   const yy=vy+item.y-scroll;
+   if(yy+item.height<vy||yy>vy+vh)continue;
+   const label=String(item.label);
+   text(ctx,label,vx+2,yy+13,9.5,Math.max(10,vw-8),'left',active);
+   const lx2=vx+6+filterTextWidth(label,9.5)+8;
+   if(lx2<vx+vw-4){ctx.strokeStyle=blue;ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(lx2,yy+13);ctx.lineTo(vx+vw-2,yy+13);ctx.stroke();}
+   continue;
+  }
+  const [ix,iy,iw,ih]=item.drawRect;
+  if(iy+ih<vy-2||iy>vy+vh+2)continue;
+  const isHover=hoverId===item.group+'|'+item.id,focused=focusId==='item|'+item.group+'|'+item.id;
+  if(item.kind==='check'){
+   if(isHover||focused){ctx.fillStyle=hover;ctx.fillRect(ix,iy,iw,ih);}
+   drawFilterCheck(ctx,ix+6,iy+(ih-17)/2,17,item.checked,active);
+   text(ctx,item.label,ix+32,iy+ih/2+0.5,11,iw-40,'left',ink);
+   if(focused)focus(ctx,ix,iy,iw,ih);
+  }else{
+   const [x,y,w,h]=[ix,iy,iw,ih];
+   ctx.beginPath();ctx.roundRect(x,y,w,h,flat?0:4);
+   ctx.fillStyle=item.checked?active:isHover?hover:pale;ctx.fill();
+   if(item.checked){ctx.fillStyle=active;ctx.fill();}
+   text(ctx,item.label,x+w/2,y+h/2+0.5,10,w-12,'center',item.checked?white:ink);
+   if(focused){ctx.strokeStyle=active;ctx.lineWidth=2;ctx.beginPath();ctx.roundRect(x+1,y+1,w-2,h-2,4);ctx.stroke();}
+  }
+ }
+ ctx.restore();
+ // Footer actions (Re:LASER pills).
+ for(const button of S.footer){
+  const [x,y,w,h]=button.rect,hot=hoverId==='footer|'+button.id||focusId==='picker-filter-'+button.id;
+  ctx.beginPath();ctx.roundRect(x,y,w,h,h/2);
+  ctx.fillStyle=button.id==='apply'?(hot?'#7a7aff':active):(hot?active:blue);ctx.fill();
+  text(ctx,button.label,x+w/2,y+h/2+0.5,10,w-12,'center',white);
+  if(focusId==='picker-filter-'+button.id)focus(ctx,x,y,w,h);
+ }
+ ctx.restore();
+}
+function ensureFilterLayer(root){
+ let layer=root.querySelector('#picker-filter-layer');
+ if(layer)return layer;
+ layer=document.createElement('div');
+ layer.id='picker-filter-layer';layer.className='pick-filter-layer';layer.hidden=true;
+ layer.setAttribute('role','region');layer.setAttribute('aria-label','FILTER');
+ layer.innerHTML='<div id="picker-filter-scroll" class="pick-filter-scroll"><div id="picker-filter-lane" class="pick-filter-lane"></div></div>'+
+  '<button id="picker-filter-close" type="button" aria-label="絞り込みを閉じる"></button>'+
+  '<div id="picker-filter-actions"></div>';
+ root.append(layer);
+ return layer;
+}
+export function mountPickerStage(root,canvas,getWasm,options={}){
  const ctx=canvas.getContext('2d',{alpha:false}), list=root.querySelector('#pick-list');
  if(!ctx||!list)return;
  let pending=false,hover=null,dragging=false,entered=null,exiting=null,adjacent=null,layout=null;
  let titleLanding=null,hasLandedFromTitle=false,editorArtRequested=false;
  const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
  const elements=Object.fromEntries([...root.querySelectorAll('button[id], input[id]')].map(el=>[el.id,el]));
+ const filterOptions=options.filter??null;
+ const filterLayer=filterOptions?ensureFilterLayer(root):null;
+ const filterScroller=filterLayer?.querySelector('#picker-filter-scroll'),filterLane=filterLayer?.querySelector('#picker-filter-lane'),filterActions=filterLayer?.querySelector('#picker-filter-actions');
+ let filterShown=false;
+ const filterListeners=filterLayer?(()=>{
+  const close=filterLayer.querySelector('#picker-filter-close');
+  close.addEventListener('click',()=>filterOptions.onCancel?.());
+  filterScroller.addEventListener('scroll',queue,{passive:true});
+  return true;
+ })():false;
  function redraw(fromFrame=false){
   if(root.hidden){cancelAdjacent();finishResultEntry();finishTitleLanding();return;}
   const w=root.clientWidth,h=root.clientHeight;
@@ -538,8 +685,18 @@ export function mountPickerStage(root,canvas,getWasm){
   const scale=Math.min(window.devicePixelRatio||1,2);
   const dw=Math.round(w*scale),dh=Math.round(h*scale);
   if(canvas.width!==dw||canvas.height!==dh){canvas.width=dw;canvas.height=dh;}
+  const coarse=window.matchMedia('(pointer: coarse)').matches;
   const place=(el,[x,y,bw,bh])=>{
-   const s=el.style;for(const [k,v] of Object.entries({left:L.px+x*L.sx,top:L.py+y*L.sy,width:bw*L.sx,height:bh*L.sy})){
+   if(!el)return;
+   let left=L.px+x*L.sx,top=L.py+y*L.sy,width=bw*L.sx,height=bh*L.sy;
+   // AUTO / history stay at their authored visual size; only the transparent
+   // hit target expands to the 44px touch minimum on coarse pointers.
+   if(coarse&&(el.id==='picker-auto'||el.id==='picker-replay-history')){
+    const min=44;
+    if(width<min){left-=(min-width)/2;width=min;}
+    if(height<min){top-=(min-height)/2;height=min;}
+   }
+   const s=el.style;for(const [k,v] of Object.entries({left,top,width,height})){
     const px=v+'px';if(s[k]!==px)s[k]=px;
    }
   };
@@ -555,26 +712,93 @@ export function mountPickerStage(root,canvas,getWasm){
   const pitch=ROW*L.sy+'px';if(list.style.getPropertyValue('--pick-pitch')!==pitch)list.style.setProperty('--pick-pitch',pitch);
   const buttons=[...list.children];
   const selection=document.activeElement?.matches(':focus-visible')?document.activeElement:null;
+  // Unified FILTER overlay: sync transparent native controls and draw the
+  // panel on the same Canvas after the picker scene.
+  const filterModel=filterOptions?.getModel?.();
+  const filterNow=Boolean(filterModel?.open);
+  let filterSceneNow=null,filterHoverId=null,filterFocusId=null,filterScroll=0;
+  if(filterLayer){
+   if(filterLayer.hidden===filterNow){
+    filterLayer.hidden=!filterNow;
+    for(const child of root.children)if(child!==filterLayer&&child!==canvas)child.inert=filterNow;
+   }
+   if(filterNow){
+    filterLayer.setAttribute('aria-label',filterModel.title??'FILTER');
+    filterSceneNow=filterScene(L,filterModel,0);
+    filterScroll=filterScroller.scrollTop/L.sy;
+    filterSceneNow=filterScene(L,filterModel,filterScroll);
+    place(filterScroller,filterSceneNow.viewport);
+    filterLane.style.height=filterSceneNow.contentHeight*L.sy+'px';
+    filterLane.style.width=filterSceneNow.viewport[2]*L.sx+'px';
+    const old=new Map([...filterLane.children].map(el=>[el.dataset.filterKey,el]));
+    const keys=new Set();
+    for(const item of filterSceneNow.items){
+     const key=item.group+'|'+item.id;keys.add(key);
+     let el=old.get(key);
+     if(!el){
+      el=document.createElement('button');el.type='button';el.dataset.filterKey=key;el.dataset.filterGroup=item.group;el.dataset.filterValue=item.id;
+      el.addEventListener('click',()=>{if(filterOptions.onToggle)filterOptions.onToggle(el.dataset.filterGroup,el.dataset.filterValue);});
+      filterLane.append(el);
+     }
+     el.setAttribute('role','checkbox');el.setAttribute('aria-checked',String(item.checked));el.setAttribute('aria-label',item.label);
+     const [x,y,bw,bh]=item.rect;
+     Object.assign(el.style,{left:x*L.sx+'px',top:y*L.sy+'px',width:bw*L.sx+'px',height:bh*L.sy+'px'});
+    }
+    for(const [key,el] of old)if(!keys.has(key))el.remove();
+    const oldActions=new Map([...filterActions.children].map(el=>[el.dataset.filterAction,el])),actionKeys=new Set();
+    for(const button of filterSceneNow.footer){
+     actionKeys.add(button.id);
+     let el=oldActions.get(button.id);
+     if(!el){
+      el=document.createElement('button');el.type='button';el.id='picker-filter-'+button.id;el.dataset.filterAction=button.id;
+      el.addEventListener('click',()=>{if(button.id==='clear')filterOptions.onClear?.();else if(button.id==='cancel')filterOptions.onCancel?.();else if(button.id==='apply')filterOptions.onApply?.();});
+      filterActions.append(el);
+     }
+     el.setAttribute('aria-label',button.label);
+     place(el,button.rect);
+    }
+    for(const [key,el] of oldActions)if(!actionKeys.has(key))el.remove();
+    place(filterLayer.querySelector('#picker-filter-close'),filterSceneNow.close);
+    if(!filterShown){
+     filterShown=true;filterScroller.scrollTop=0;
+     const first=filterLane.querySelector('button')??filterActions.querySelector('button');
+     first?.focus({preventScroll:true});
+    }
+    if(hover?.closest?.('#picker-filter-layer')){
+     if(hover.dataset.filterKey)filterHoverId=hover.dataset.filterKey;
+     else if(hover.dataset.filterAction)filterHoverId='footer|'+hover.dataset.filterAction;
+     else if(hover.id==='picker-filter-close')filterHoverId='close';
+    }
+    const active=document.activeElement;
+    if(active?.dataset?.filterKey)filterFocusId='item|'+active.dataset.filterKey;
+    else if(active?.id)filterFocusId=active.id;
+   }else if(filterShown){
+    filterShown=false;
+    elements['picker-filter']?.focus?.({preventScroll:true});
+   }
+  }
   setStageTextMode(ctx,document.body.dataset.screenMode);
   ctx.setTransform(dw/w,0,0,dh/h,0,0);
   ctx.fillStyle=PICK_COLORS.white;ctx.fillRect(0,0,w,h);
   ctx.translate(L.px,L.py);ctx.scale(L.sx,L.sy);
   const locked=Boolean(adjacent||exiting||returnMotion||titleLanding);
-  drawPicker(ctx,L,{rows:buttons.map(b=>({name:b.querySelector('.pick-name')?.textContent,level:b.querySelector('.pick-level strong')?.textContent,detail:b.querySelector('.pick-detail')?.textContent,record:b.dataset?.record,editId:b.dataset?.editId,info:Boolean(b.querySelector('.pick-info')),packageTitle:b.dataset?.packageTitle,groupSummary:b.dataset?.groupSummary,groupSource:b.dataset?.groupSource,groupByline:b.dataset?.groupByline})),
+  if(!filterNow)drawPicker(ctx,L,{rows:buttons.map(b=>({name:b.querySelector('.pick-name')?.textContent,level:b.querySelector('.pick-level strong')?.textContent,detail:b.querySelector('.pick-detail')?.textContent,record:b.dataset?.record,editId:b.dataset?.editId,info:Boolean(b.querySelector('.pick-info')),packageTitle:b.dataset?.packageTitle,groupSummary:b.dataset?.groupSummary,groupSource:b.dataset?.groupSource,groupByline:b.dataset?.groupByline,subline:b.dataset?.subline})),
    uiStyle:document.body.dataset.uiStyle,
    filterCount:+(elements['picker-filter']?.dataset.count??0),
    editMode:elements['picker-edit']&&!elements['picker-edit'].hidden?elements['picker-edit'].getAttribute('aria-pressed')==='true':null,
    title:root.querySelector('#pick-title').textContent,offset:root.querySelector('#offset-readout').textContent,
+   backLabel:document.body.dataset.phase==='songs'?(root.dataset.all==='true'?'タイトル':'もどる'):'一覧へ',
    skipIntro:elements['picker-skip-intro']?.value,practice:elements['picker-practice']?.dataset.mode??'off',
    practiceLabel:elements['picker-practice']?.textContent?.replace(/^PRACTICE\s*/,''),
    autoPlay:elements['picker-auto']?.getAttribute('aria-pressed')==='true',
    sortType:elements['picker-sort-type']?.textContent,sortOrder:elements['picker-sort-order']?.textContent,
-   scroll:list.scrollTop/L.sy,selected:locked?-1:buttons.indexOf(selection),hovered:locked?-1:buttons.indexOf(hover),focus:locked?null:selection?.id,hover:locked?null:hover?.id,motion,exiting:adjacentFrame?.phase===0?adjacent?.chosen:exiting?.chosen});
+   scroll:list.scrollTop/L.sy,selected:locked?-1:buttons.indexOf(selection),hovered:locked?-1:buttons.indexOf(hover),focus:locked||filterNow?null:selection?.id,hover:locked||filterNow?null:hover?.id,motion,exiting:adjacentFrame?.phase===0?adjacent?.chosen:exiting?.chosen});
+  if(filterNow&&filterSceneNow){drawFilterOverlay(ctx,L,{...filterModel,uiStyle:document.body.dataset.uiStyle},filterSceneNow,{hoverId:filterHoverId,focusId:filterFocusId,scroll:filterScroll});}
   if(exiting&&(exitElapsed>=1000||reduced.matches))exiting.resolve(true);
  }
  function queue(){if(!pending){pending=true;requestAnimationFrame(()=>{pending=false;redraw(true);});}}
  const observer=new MutationObserver(()=>{redraw();});
- observer.observe(root,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['hidden','aria-pressed','data-mode']});
+ observer.observe(root,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['hidden','aria-pressed','data-mode','data-filter-version']});
  observer.observe(document.body,{attributes:true,attributeFilter:['data-phase','data-screen-mode','data-ui-style']});
  const size=new ResizeObserver(()=>redraw());size.observe(root);
  list.addEventListener('scroll',queue,{passive:true});

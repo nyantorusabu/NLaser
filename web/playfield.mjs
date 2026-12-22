@@ -470,24 +470,32 @@ export function timingBarLayout(w, h, {mode = 'scratch', safe = {}} = {}) {
 // Colours: JUST green, EARLY/LATE yellow, MISS red. Recent inputs leave a
 // fading vertical tick; Long completion/target events are not recorded.
 export const TIMING_JUST_MS = 66;
+export const TIMING_NJUST_MS = TIMING_JUST_MS / 3; // centre third of Just: NJust
 export const TIMING_FAR_MS = 100;
 export const TIMING_TICK_LIFETIME_MS = 2000;
 export const TIMING_BAR_PREF_KEY = 'rustlaser-timing-bar-display';
-export const TIMING_COLORS = {just: '#4ade80', far: '#facc15', miss: '#ff5566'};
+export const TIMING_COLORS = {njust: '#c084fc', just: '#4ade80', far: '#facc15', miss: '#ff5566'};
 export function readTimingBarPreference(storage) {
   try { return storage?.getItem(TIMING_BAR_PREF_KEY) === '1'; } catch { return false; }
 }
 export function writeTimingBarPreference(storage, enabled) {
   try { storage?.setItem(TIMING_BAR_PREF_KEY, enabled ? '1' : '0'); } catch {}
 }
-export function timingZoneBands(missMs = TIMING_BAR_MISS_MS) {
+export function timingZoneBands(missMs = TIMING_BAR_MISS_MS, njust = false) {
   const at = ms => timingErrorFraction(ms, missMs);
-  const edges = [0, at(-TIMING_FAR_MS), at(-TIMING_JUST_MS), at(TIMING_JUST_MS), at(TIMING_FAR_MS), 1];
-  const colors = [TIMING_COLORS.miss, TIMING_COLORS.far, TIMING_COLORS.just, TIMING_COLORS.far, TIMING_COLORS.miss];
+  // The purple NJust centre third only appears while the independent NJust
+  // setting is enabled; otherwise the whole Just window stays green.
+  const edges = njust
+    ? [0, at(-TIMING_FAR_MS), at(-TIMING_JUST_MS), at(-TIMING_NJUST_MS), at(TIMING_NJUST_MS), at(TIMING_JUST_MS), at(TIMING_FAR_MS), 1]
+    : [0, at(-TIMING_FAR_MS), at(-TIMING_JUST_MS), at(TIMING_JUST_MS), at(TIMING_FAR_MS), 1];
+  const colors = njust
+    ? [TIMING_COLORS.miss, TIMING_COLORS.far, TIMING_COLORS.just, TIMING_COLORS.njust, TIMING_COLORS.just, TIMING_COLORS.far, TIMING_COLORS.miss]
+    : [TIMING_COLORS.miss, TIMING_COLORS.far, TIMING_COLORS.just, TIMING_COLORS.far, TIMING_COLORS.miss];
   return colors.map((color, i) => ({color, from: edges[i], to: edges[i + 1]}));
 }
-export function timingTickColor(kind) {
-  return kind === 1 ? TIMING_COLORS.just : kind === 4 ? TIMING_COLORS.miss : TIMING_COLORS.far;
+export function timingTickColor(kind, errorMs, njust = false) {
+  if (kind === 1) return njust && Number.isFinite(errorMs) && Math.abs(errorMs) <= TIMING_NJUST_MS ? TIMING_COLORS.njust : TIMING_COLORS.just;
+  return kind === 4 ? TIMING_COLORS.miss : TIMING_COLORS.far;
 }
 export function timingTickFraction(kind, errorMs) {
   if (kind === 4) return Number.isFinite(errorMs) ? timingErrorFraction(errorMs) ?? 1 : 1;
@@ -510,16 +518,16 @@ export function addTimingTick(ticks, {kind, errorMs, at, source}) {
   if (ticks.length > 64) ticks.splice(0, ticks.length - 64);
   return true;
 }
-export function drawTimingErrorBar(ctx, w, h, uiColor, mark, {ticks = [], nowMs = null, mode = 'scratch', safe = {}} = {}) {
+export function drawTimingErrorBar(ctx, w, h, uiColor, mark, {ticks = [], nowMs = null, mode = 'scratch', safe = {}, njust = false} = {}) {
   const { scale, left, width, cx, y, height } = timingBarLayout(w, h, {mode, safe});
   if (!(width > 0) || !(scale > 0)) return;
   ctx.save();
   // Track and authored judgment-window zones: red MISS edges, yellow
-  // EARLY/LATE, green JUST centre.
+  // EARLY/LATE, green EJust/LJust, purple NJust centre third.
   ctx.globalAlpha = .25; ctx.fillStyle = uiColor;
   ctx.fillRect(left, y - height / 2, width, height);
   ctx.globalAlpha = .5;
-  for (const zone of timingZoneBands()) {
+  for (const zone of timingZoneBands(TIMING_BAR_MISS_MS, njust)) {
     ctx.fillStyle = zone.color;
     ctx.fillRect(left + zone.from * width, y - height / 2, (zone.to - zone.from) * width, height);
   }
@@ -543,7 +551,7 @@ export function drawTimingErrorBar(ctx, w, h, uiColor, mark, {ticks = [], nowMs 
     const fraction = tick.fraction ?? timingTickFraction(tick.kind, tick.ms);
     if (fraction === null) continue;
     const x = left + fraction * width;
-    const color = timingTickColor(tick.kind);
+    const color = timingTickColor(tick.kind, tick.ms, njust);
     ctx.globalAlpha = alpha;
     ctx.strokeStyle = color; ctx.lineWidth = 2.5 * scale; ctx.lineCap = 'butt';
     ctx.beginPath(); ctx.moveTo(x, y - 9 * scale); ctx.lineTo(x, y + 9 * scale); ctx.stroke();

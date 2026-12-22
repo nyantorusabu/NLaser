@@ -7,17 +7,19 @@ const make=(id,title,sourceKind)=>({id,title,sourceKind,songs:[{title:'Same',cha
 const packs=new Map(['Z','A','standalone'].map(id=>[id,make(id,id,id==='standalone'?'standalone-map':undefined)]));
 test('ALL keeps each source and difficulty, including explicitly standalone maps',()=>{
  const rows=pickerAllMapRows(packs);
- assert.equal(rows.length,6);assert.equal(new Set(rows.map(r=>r.key)).size,6);
- assert.deepEqual(JSON.parse(rows[1].key),['Z',12,1]);
- assert.deepEqual(rows.map(r=>r.packageTitle),['Z','Z','A','A','Unpackaged','Unpackaged']);
- assert.deepEqual(pickerAllMapRows(packs,{sources:new Set([UNPACKAGED,'Z'])}).map(r=>r.packId),['Z','Z','standalone','standalone']);
+ assert.equal(rows.length,3);assert.equal(new Set(rows.map(r=>r.key)).size,3);
+ assert.deepEqual(JSON.parse(rows[1].key),['A',0]);
+ assert.deepEqual(rows.map(r=>r.packageTitle),['Z','A','Unpackaged']);
+ assert.deepEqual(pickerAllMapRows(packs,{sources:new Set([UNPACKAGED,'Z'])}).map(r=>r.packId),['Z','standalone']);
+ assert.equal(pickerAllMapRows(packs,{difficulties:new Set(['Hard']),levels:new Set(['3'])}).length,0);
+ assert.deepEqual(pickerAllMapRows(packs,{types:new Set(['standalone']),levels:new Set(['9'])})[0].charts.map(c=>c.difficulty),['Hard']);
  // Pack order keeps the stable Pack insertion order with each Pack's song
  // and difficulty order; reversing only flips that overall listing.
- assert.deepEqual(pickerAllMapRows(packs).map(r=>r.packId),['Z','Z','A','A','standalone','standalone']);
- assert.deepEqual(pickerAllMapRows(packs,{type:'pack'}).map(r=>r.packId),['Z','Z','A','A','standalone','standalone']);
- assert.deepEqual(pickerAllMapRows(packs,{type:'pack',order:'max'}).map(r=>r.packId),['standalone','standalone','A','A','Z','Z']);
- assert.deepEqual(pickerAllMapRows(packs,{type:'package'}).map(r=>r.packId),['Z','Z','A','A','standalone','standalone']);
- assert.deepEqual(pickerAllMapRows(packs,{type:'level',order:'max'}).map(r=>r.entry.level),['9','9','9','3','3','3']);
+ assert.deepEqual(pickerAllMapRows(packs).map(r=>r.packId),['Z','A','standalone']);
+ assert.deepEqual(pickerAllMapRows(packs,{type:'pack'}).map(r=>r.packId),['Z','A','standalone']);
+ assert.deepEqual(pickerAllMapRows(packs,{type:'pack',order:'max'}).map(r=>r.packId),['standalone','A','Z']);
+ assert.deepEqual(pickerAllMapRows(packs,{type:'package'}).map(r=>r.packId),['Z','A','standalone']);
+ assert.deepEqual(pickerAllMapRows(packs,{type:'level',order:'max'}).map(r=>r.charts.map(c=>c.level)),[['3','9'],['3','9'],['3','9']]);
 });
 test('sorting cycles keep song and difficulty order while ALL offers Pack order and the Pack filter',()=>{
  assert.equal(nextPickerSortType('songs','name'),'ID');
@@ -27,6 +29,6 @@ test('sorting cycles keep song and difficulty order while ALL offers Pack order 
  assert.equal(pickerLayout(390,760,'native','songs').controls['picker-packs'],undefined);
  const L=pickerLayout(390,760,'native','songs',true);
  assert.deepEqual(L.controls['picker-filter'],pickerLayout(480,360,'scratch','songs',true).controls['picker-filter']);
- assert.deepEqual(L.controls['picker-packs'],pickerLayout(480,360,'scratch','songs',true).controls['picker-packs']);
- assert.equal(L.controls['picker-packs'][0]+L.controls['picker-packs'][2]<L.controls['picker-sort-type'][0],true,'the Pack list tag stays clear of the sort wedge');
+ assert.equal(L.controls['picker-packs'],undefined);
+ assert.ok(L.controls['picker-filter'][0]+L.controls['picker-filter'][2]<L.controls['picker-sort-type'][0]);
 });

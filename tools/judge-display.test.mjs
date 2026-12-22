@@ -17,23 +17,23 @@ test('judgement display settings default to Just / colour off and persist locall
  assert.deepEqual([...Object.values(JUDGE_DISPLAY_LABELS)],['Just','E/LJust','Ms','Per']);
  let store={};
  const storage={getItem:k=>store[k]??null,setItem:(k,v)=>{store[k]=String(v);}};
- assert.deepEqual(readJudgeDisplayPrefs(storage),{mode:'just',color:false});
+ assert.deepEqual(readJudgeDisplayPrefs(storage),{mode:'just',color:false,njust:false});
  assert.equal(storage.getItem(JUDGE_DISPLAY_MODE_KEY),null);
  assert.equal(storage.getItem(JUDGE_DISPLAY_COLOR_KEY),null);
  assert.equal(nextJudgeDisplayMode('just'),'eljust');
  assert.equal(nextJudgeDisplayMode('eljust'),'ms');
  assert.equal(nextJudgeDisplayMode('ms'),'per');
  assert.equal(nextJudgeDisplayMode('per'),'just');
- assert.deepEqual(writeJudgeDisplayPrefs(storage,{mode:'eljust',color:true}),{mode:'eljust',color:true});
+ assert.deepEqual(writeJudgeDisplayPrefs(storage,{mode:'eljust',color:true,njust:true}),{mode:'eljust',color:true,njust:true});
  assert.equal(store[JUDGE_DISPLAY_MODE_KEY],'eljust');
  assert.equal(store[JUDGE_DISPLAY_COLOR_KEY],'1');
- assert.deepEqual(readJudgeDisplayPrefs(storage),{mode:'eljust',color:true});
+ assert.deepEqual(readJudgeDisplayPrefs(storage),{mode:'eljust',color:true,njust:true});
  // Unknown/corrupt values fall back; old Just% key stays unrelated.
  store={[JUDGE_DISPLAY_MODE_KEY]:'bogus',[JUDGE_DISPLAY_COLOR_KEY]:'yes',[JUST_PERCENT_PREF_KEY]:'1'};
- assert.deepEqual(readJudgeDisplayPrefs(storage),{mode:'just',color:false});
+ assert.deepEqual(readJudgeDisplayPrefs(storage),{mode:'just',color:false,njust:false});
  const broken={getItem(){throw Error('blocked');},setItem(){throw Error('blocked');}};
- assert.deepEqual(readJudgeDisplayPrefs(broken),{mode:'just',color:false});
- assert.deepEqual(writeJudgeDisplayPrefs(broken,{mode:'ms',color:true}),{mode:'ms',color:true});
+ assert.deepEqual(readJudgeDisplayPrefs(broken),{mode:'just',color:false,njust:false});
+ assert.deepEqual(writeJudgeDisplayPrefs(broken,{mode:'ms',color:true,njust:false}),{mode:'ms',color:true,njust:false});
 });
 
 test('Just / E-LJust / Ms / Per classify and label judgements as specified',()=>{
@@ -42,13 +42,18 @@ test('Just / E-LJust / Ms / Per classify and label judgements as specified',()=>
  assert.deepEqual(judgmentFeedback(2,-80,{mode:'just'}),{label:'Early',group:'far',color:'#000000'});
  assert.deepEqual(judgmentFeedback(3,80,{mode:'just'}),{label:'Late',group:'far',color:'#000000'});
  assert.deepEqual(judgmentFeedback(4,150,{mode:'just'}),{label:null,group:'miss',color:'#000000'});
- // E/LJust: centre third (±22 ms) is pure Just; outer thirds are EJust/LJust = NJust.
- assert.equal(isNJust(1,-22),false);assert.equal(isNJust(1,22),false);
- assert.equal(isNJust(1,-22.1),true);assert.equal(isNJust(1,22.1),true);
+ // E/LJust: centre third (±22 ms) is pure Just; outer thirds are EJust/LJust.
+ assert.equal(isNJust(1,-22),true);assert.equal(isNJust(1,22),true);
+ assert.equal(isNJust(1,-22.1),false);assert.equal(isNJust(1,22.1),false);
  assert.deepEqual(judgmentFeedback(1,0,{mode:'eljust'}),{label:'Just',group:'just',color:'#000000'});
  assert.deepEqual(judgmentFeedback(1,22,{mode:'eljust'}),{label:'Just',group:'just',color:'#000000'});
- assert.deepEqual(judgmentFeedback(1,-30,{mode:'eljust'}),{label:'EJust',group:'njust',color:'#000000'});
- assert.deepEqual(judgmentFeedback(1,40,{mode:'eljust'}),{label:'LJust',group:'njust',color:'#000000'});
+ assert.deepEqual(judgmentFeedback(1,-30,{mode:'eljust'}),{label:'EJust',group:'just',color:'#000000'});
+ assert.deepEqual(judgmentFeedback(1,40,{mode:'eljust'}),{label:'LJust',group:'just',color:'#000000'});
+ for(const mode of JUDGE_DISPLAY_MODES){
+  assert.equal(judgmentFeedback(1,22,{mode,color:true,njust:true}).color,JUDGE_COLORS.njust);
+  assert.equal(judgmentFeedback(1,22,{mode,color:true,njust:false}).color,JUDGE_COLORS.just);
+ }
+ assert.equal(judgmentFeedback(1,-23,{njust:true}).label,'EJust');
  // Outside the Just window FAR judgements keep Early/Late labels and are Far.
  assert.deepEqual(judgmentFeedback(2,-80,{mode:'eljust'}),{label:'Early',group:'far',color:'#000000'});
  assert.deepEqual(judgmentFeedback(3,80,{mode:'eljust'}),{label:'Late',group:'far',color:'#000000'});
@@ -66,12 +71,12 @@ test('Just / E-LJust / Ms / Per classify and label judgements as specified',()=>
  // Colour on: NJust purple, Just green, Far yellow, Miss red.
  assert.equal(JUDGE_COLORS.njust,'#c084fc');assert.equal(JUDGE_COLORS.just,'#4ade80');
  assert.equal(JUDGE_COLORS.far,'#facc15');assert.equal(JUDGE_COLORS.miss,'#ff5566');
- assert.equal(judgmentFeedback(1,-40,{mode:'eljust',color:true}).color,'#c084fc');
+ assert.equal(judgmentFeedback(1,-40,{mode:'eljust',color:true,njust:true}).color,'#4ade80');
  assert.equal(judgmentFeedback(1,0,{mode:'eljust',color:true}).color,'#4ade80');
  assert.equal(judgmentFeedback(2,80,{mode:'just',color:true}).color,'#facc15');
  assert.equal(judgmentFeedback(4,0,{mode:'just',color:true,baseColor:'#123456'}).color,'#ff5566');
  assert.equal(judgmentFeedback(1,-40,{mode:'eljust',color:false,baseColor:'#123456'}).color,'#123456');
- assert.equal(judgeGroup(1,-40,'eljust'),'njust');assert.equal(judgeGroup(1,-40,'ms'),'just');
+ assert.equal(judgeGroup(1,-40,'eljust',true),'just');assert.equal(judgeGroup(1,-40,'ms'),'just');
 });
 
 test('timing readout text follows the display mode while default stays JUST/EARLY/LATE with ms',()=>{

@@ -196,12 +196,18 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
  }
  function startImport(){
   if(root.hidden||importing)return null;
-  const token=generation,controller=new AbortController(),current=()=>token===generation&&!controller.signal.aborted;
+  const token=generation,controller=new AbortController(),current=()=>token===generation&&importJob?.controller===controller&&!controller.signal.aborted;
   importing=true;message='取り込み中…';
-  importJob={abort:()=>controller.abort(),value:null};
+  importJob={controller,abort:()=>controller.abort(),value:null};
   render();
   return {signal:controller.signal,current,
    progress(done,total){if(current()){importJob.value={done,total};render();}},
+   finish(warning=''){
+    if(!current())return;
+    importJob=null;importing=false;formFault=false;message=warning;
+    if(page==='id'&&!warning){typing='';input.value='';}
+    render();maybeLoad();
+   },
    fail(text){if(current()){cancelImport();importing=false;message=text;render();}},
   };
  }

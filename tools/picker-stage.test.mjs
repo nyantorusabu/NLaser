@@ -49,7 +49,7 @@ test('difficulty exit delays only the highlighted row by 0.15s',()=>{
  assert.deepEqual(difficultyExit(1500),end);
 });
 
-test('the song header is the Back target; packs have no header',()=>{
+test('only the arrow in the song header returns; packs have no header',()=>{
  for(const [w,h,mode] of [[480,360,'scratch'],[390,780,'full'],[844,390,'full']]){
   for(const phase of ['packs','songs','difficulty']){
    const layout=pickerLayout(w,h,mode,phase),ops=[],fills=[];
@@ -62,7 +62,7 @@ test('the song header is the Back target; packs have no header',()=>{
     assert.equal(layout.railTop,0);
    }else{
     assert.deepEqual(layout.header,[0,0,layout.width,95]);
-    assert.deepEqual(layout.controls['pick-back'],layout.header);
+    assert.deepEqual(layout.controls['pick-back'],[64,8,86,70]);
     assert.equal(layout.railTop,95);
    }
    const ctx=new Proxy({}, {get(t,key){return key==='drawImage'?undefined:t[key]??((...a)=>{
