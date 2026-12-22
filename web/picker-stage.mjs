@@ -747,7 +747,7 @@ export function mountPickerStage(root,canvas,getWasm,options={}){
   const searchEl=elements['picker-search'];
   if(searchEl){
    const show=Boolean(L.controls['picker-search']);
-   searchEl.hidden=!show;
+   if(searchEl.hidden!==!show)searchEl.hidden=!show;
    if(show){
     const query=options.search?.getQuery?.()??'';
     if(searchEl.value!==query)searchEl.value=query;
@@ -840,10 +840,10 @@ export function mountPickerStage(root,canvas,getWasm,options={}){
   if(exiting&&(exitElapsed>=1000||reduced.matches))exiting.resolve(true);
  }
  function queue(){if(!pending){pending=true;requestAnimationFrame(()=>{pending=false;redraw(true);});}}
- const observer=new MutationObserver(()=>{redraw();});
+ const observer=new MutationObserver(queue);
  observer.observe(root,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['hidden','aria-pressed','data-mode','data-filter-version']});
  observer.observe(document.body,{attributes:true,attributeFilter:['data-phase','data-screen-mode','data-ui-style']});
- const size=new ResizeObserver(()=>redraw());size.observe(root);
+ const size=new ResizeObserver(queue);size.observe(root);
  list.addEventListener('scroll',queue,{passive:true});
  function setHover(next){
   if(hover===next)return;

@@ -1109,3 +1109,97 @@
   fixture for the sample plugin; HEI/DIS exact meaning; D01 Full
   coordinates beyond settings rows; D04 hidden-note work; WPE WebKit /
   iOS / low-end Android.
+
+## URGENT FIX — freeze after the title on the published site (2026-12-23 05:39 JST)
+
+User report: after PRESS START on a real device the screen goes solid
+light blue and freezes. This confirms the earlier browser-task failure
+(PRESS START accepted, tab unreadable for 15-30+ s, Maps never appears)
+was a real bug, not a browser-environment issue.
+
+### Root cause (diagnosed from code, then reproduced in headless Chromium)
+
+`web/picker-stage.mjs` `mountPickerStage` installs a MutationObserver
+whose callback calls `redraw()` synchronously:
+
+```js
+const observer=new MutationObserver(()=>{redraw();});
+observer.observe(root,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['hidden','aria-pressed','data-mode','data-filter-version']});
+```
+
+`redraw()` itself writes, on every call and without a guard, to an
+attribute the observer watches — the NODENOTE search input (WS4):
+
+```js
+const searchEl=elements['picker-search'];
+if(searchEl){
+ const show=Boolean(L.controls['picker-search']);
+ searchEl.hidden=!show;
+```
+
+On the default style there is no `picker-search` control, so `show` is
+false and every `redraw()` assigns `searchEl.hidden=true` even though
+it is already true. Assigning `hidden` to its current value still
+queues a MutationObserver record (verified in headless Chromium: two
+redundant `el.hidden=true` assignments produce a mutation record).
+The observer callback runs as a microtask, calls `redraw()` again,
+which writes `hidden` again, which queues another record — an infinite
+microtask loop. Microtasks never yield to the task queue, so CDP
+evaluates, timers and rAF all starve, the main thread pegs one core at
+100%, and no rendering step ever runs: the compositor keeps presenting
+the last frame before the loop started, which is the title-exit disc
+(`#aaccff`) at full coverage — the solid light-blue screen.
+
+Evidence (headless Chromium, local web-dist, Scratch audio stubbed):
+- After clicking `#start`, `page.evaluate` returns `phase=title` at
+  +0.5 s, then times out from +1.0 s onward for 6 s. No pageerror, no
+  console error, no crash. Renderer CPU climbs steadily (one core
+  pegged). The click handler awaits the 800 ms title exit, then
+  `showAll()` runs the picker `redraw()` and the loop starts.
+- SharedArrayBuffer + worker watchdog: last marker before the stall is
+  inside `drawPicker` / `drawStageText` (letter loop, up to 20 letters
+  per text), and the marks keep changing for 27+ s — the picker draws
+  the full song list over and over and never yields.
+- With only the `searchEl.hidden` assignment guarded, the same run
+  reaches `phase=songs`, 19 rows, picker visible, main thread
+  responsive for the full 5 s probe. The guard alone confirms the
+  trigger; it is NOT the fix (see below).
+
+### Is this a root fix? YES — and why the one-line guard alone is not
+
+The structural defect is that the observers bypass the rAF coalescing
+queue: `redraw()` is re-entered synchronously from a MutationObserver
+microtask, so ANY write to a watched attribute inside `redraw()` (or
+anything it calls) re-creates this exact freeze. The one-line guard
+removes this one trigger and leaves the structure that produced it.
+Per the user's 2026-12-23 05:40 JST instruction ("最初から直せよ"),
+the fix rebuilds that part correctly instead:
+
+1. Route BOTH observers in `mountPickerStage` (MutationObserver and
+   ResizeObserver) through the existing `queue()` — the pending-flag +
+   rAF coalescer that every other redraw trigger already uses. A
+   mutation can then schedule at most one redraw per frame, and a
+   microtask loop is structurally impossible no matter what `redraw()`
+   writes.
+2. Guard the `searchEl.hidden` assignment to match this file's own
+   convention (`place()` and the `--pick-pitch` write already guard
+   DOM writes with a value check). This is required, not cosmetic:
+   with the observers routed through `queue()`, the unguarded write
+   would still schedule one redraw per frame forever (perpetual 60
+   fps redraw, CPU/battery burn). The guard removes the redundant
+   write itself.
+
+Audited and safe, unchanged: the title stage observer
+(`web/title-stage.mjs`, `MutationObserver(paint)` watching body
+`data-phase`/`data-screen-mode`/`data-ui-style`) — `paint()` writes no
+observed attribute (only canvas draws and `classList` on its own
+root), so it cannot self-trigger. `app.mjs`'s `data-phase` observer
+only aborts a controller. `finishTitleLanding` / `finishResultEntry` /
+`cancelAdjacent` write only `root.inert`, which is not in the
+observer's attributeFilter.
+
+Regression cover: `tools/picker-all-maps-browser.test.mjs` already
+taps PRESS START and awaits `phase('songs')` — it would have caught
+this freeze (21 s timeout) had it run before publish. It is run here
+as verification with RELASER_BROWSER_DEPS pointed at the local
+playwright install.
