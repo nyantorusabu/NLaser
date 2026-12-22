@@ -158,7 +158,8 @@ test('Re:013, Ne:013 and NODENOTE each drive distinct docks, palettes and distan
  assert.equal(ne.timingPanel,null);assert.ok(ne.clipboard);assert.equal(ne.dock.xGrid,undefined);
  assert.ok(graph.dock.xGrid);assert.ok(graph.dock.link);
  assert.equal(ne.grid.distance,EDIT_GRID.distance);
- assert.ok(Math.abs(graph.grid.distance-EDIT_GRID.pitch*4*180/350)<1e-9);
+ // NODENOTE fits its own ink edit area: about four beats are visible at zoom x1.
+ {const gridH=graph.editBottom-graph.editTop-22;assert.ok(Math.abs(graph.grid.distance-gridH/4*graph.unit)<1e-9);}
  for(const [style,original] of [['re013',re],['ne013',ne],['nodenote',graph]]){
   assert.deepEqual(editorViewport(480,360,'native',style).dock,original.dock,style);
   for(const [w,h] of [[412,915],[915,412],[1280,800]]){

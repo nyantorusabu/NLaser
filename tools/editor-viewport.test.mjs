@@ -45,8 +45,8 @@ test('wide Re:013 Full uses its added canvas for the real, non-distorted editor 
   }
  }
 });
-test('Full workspaces grow uniformly at the same ratio; Re:013, Ne:013 and NODENOTE share the authored 4:3 canvas',()=>{
- for(const style of ['re013','ne013','nodenote']){
+test('Full workspaces grow uniformly at the same ratio; Re:013 and Ne:013 share the authored 4:3 canvas',()=>{
+ for(const style of ['re013','ne013']){
   for(const [w,h] of [[393,851],[640,360],[480,360]]){
    const a=editorViewport(w,h,'native',style),b=editorViewport(w*2,h*2,'native',style);
    assert.equal(a.sx,a.sy);assert.equal(b.sx,2*a.sx);
@@ -64,7 +64,7 @@ test('Full workspaces grow uniformly at the same ratio; Re:013, Ne:013 and NODEN
  }
 });
 test('one pixel near 4:3 cannot reshuffle the Full toolbar or squeeze its staff',()=>{
- for(const style of ['re013','ne013','nodenote']){
+ for(const style of ['re013','ne013']){
   const source=editorViewport(480,360,'scratch',style);
   for(const [w,h] of [[479,360],[481,360],[480,359],[480,361],[960,721]]){
    const v=editorViewport(w,h,'native',style);assert.deepEqual(v.dock.back,source.dock.back);
@@ -105,4 +105,48 @@ test('classic Guide uses authored fractional lanes and never overlaps another to
  assert.deepEqual(classicGuideCell({inField:true,lane:3.72,beat:-1/3},3,3.6),{lane:3.725,beat:-.333});
  assert.deepEqual(classicGuideCell({inField:true,lane:4.499,beat:0},4,3.53),{lane:4.5,beat:0});
  assert.equal(classicGuideCell({inField:false,lane:2,beat:0},4),null);
+});
+
+
+test('NODENOTE style has its own structure: ink header, grid rows, bands, info bar, 7 slots and craft',()=>{
+ for(const [w,h,portrait] of [[412,915,true],[915,412,false],[480,360,false]]){
+  const v=editorViewport(w,h,'native','nodenote');
+  assert.equal(v.node,true);
+  assert.equal(v.portrait,portrait);
+  // header buttons (play / undo / redo / back) sit inside the top header
+  for(const id of ['back','undo','redo','playHere','playStart'])assert.ok(v.dock[id][1]<=1&&v.dock[id][3]>0,id);
+  // X grid and Y grid rows with their +/- controls
+  assert.ok(v.dock.xMinus[0]<v.dock.xGrid[0]&&v.dock.xGrid[0]<v.dock.xPlus[0]);
+  assert.ok(v.dock.xMinus[1]<v.dock.yMinus[1]);
+  assert.ok(v.dock.gridFit[0]>v.dock.xGrid[0]&&v.dock.gridReset[0]>v.dock.gridFit[0]);
+  // left bands exist left of the edit grid and do not overlap it
+  for(const id of ['bandTempo','bandSpeed','bandCamera','bandColors','bandGuides']){
+   const [bx,by,bw,bh]=v.dock[id],gx=v.dock.grid[0];
+   assert.ok(bx+bw<=gx+1e-6,id);
+   assert.ok(by>=v.dock.grid[1]-1e-6&&by+bh<=v.dock.grid[1]+v.dock.grid[3]+1e-6,id);
+  }
+  // 7 slots + craft
+  for(const id of ['note','move','selectNotes','copyNotes','pasteNotes','link','guide']){
+   const [x,y,sw,sh]=v.dock[id];
+   assert.ok(sw>0&&sh>0,id);
+  }
+  for(const id of ['craftResizeMinus','craftResizePlus','craftRotate','craftBend','craftSubdivide','craftIntersect','craftRandom','craftFlip']){
+   assert.ok(v.dock[id][2]>0&&v.dock[id][3]>0,id);
+  }
+  // A tap inside the edit grid maps to lane 1..4 / beat coordinates.
+  const [left,,span]=v.dock.grid;
+  for(let lane=1;lane<=4;lane++){
+   assert.deepEqual(editorViewportCell(v,left+span*(lane-.5)/4,v.grid.y-1.25*v.grid.distance,0),{beat:1.25,lane});
+  }
+  // Every tested tool stays inside the logical viewport, and a 44-unit target is >=44 CSS px on a phone.
+  for(const id of ['meta','inspect','events','playHere','playStart','save','back','undo','redo']){
+   const [x,y,bw,bh]=v.dock[id];
+   assert.ok(x>=0&&y>=0&&x+bw<=v.width+1e-6&&y+bh<=v.height+1e-6,id);
+  }
+ }
+ const phone=editorViewport(412,915,'native','nodenote');
+ for(const id of ['meta','inspect','events','playHere','playStart']){
+  const [,,bw,bh]=phone.dock[id];
+  assert.ok(bw*phone.sx>=44-1e-6&&bh*phone.sy>=44-1e-6,id+' touch target');
+ }
 });

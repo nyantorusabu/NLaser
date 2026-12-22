@@ -33,7 +33,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' moves a linked, rais
  await page.route('**/*',r=>{
   const url=r.request().url();if(url.startsWith(address+'/'))return r.continue();
   remote.push(url);
-  if(/^https:\/\/assets\.scratch\.mit\.edu\/internalapi\/asset\/[a-z0-9]{32}\.(?:wav|mp3)\/get$/.test(url))
+  if(/(?:^https:\/\/assets\.scratch\.mit\.edu\/internalapi\/asset\/[a-z0-9]{32}\.(?:wav|mp3)\/get$|^https:\/\/ne-api\.nyaitter\.jp\/api\/relay\/scratch\/projects\/\d+\/assets\/[a-z0-9]{32}\.(?:wav|mp3)$)/.test(url))
    return r.fulfill({body:wav,contentType:'audio/wav',headers:{'Access-Control-Allow-Origin':'*'}});
   return r.abort();
  });
@@ -172,7 +172,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' moves a linked, rais
  await page.setViewportSize({width:412,height:915});
  await page.waitForFunction(()=>document.querySelector('[data-tool=grid]').getBoundingClientRect().width<180);
  await btn('Mapを保存').tap();await shot('save');await btn('コピーを保存').tap();
- await page.locator('[data-editor-sheet]').waitFor({state:'hidden'});
+ await page.locator('[data-editor-panels]').waitFor({state:'hidden'});
  await page.waitForFunction(()=>!document.querySelector('[data-tool=save]').disabled);
  const stored=await page.evaluate(async()=>{
   const read=r=>new Promise((resolve,reject)=>{r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(r.error);});

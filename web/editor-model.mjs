@@ -103,6 +103,187 @@ export function cleanEventRow(type,row){
  return cells;
 }
 
+
+// ---------------------------------------------------------------------------
+// Typed event rows (Re:LASER chart.txt events) and colour helpers.
+// Raw rows stay the storage format; the editor UI only handles these objects.
+export function round3Value(value){
+ const n=Number(value);
+ return Number.isFinite(n)?Math.round(n*1000)/1000:NaN;
+}
+const cleanZero=value=>Object.is(value,-0)?0:value;
+export const COLOR_SPECIALS=Object.freeze(['null','clear','res']);
+const clampByte=value=>Math.max(0,Math.min(255,Math.round(Number(value)||0)));
+export function parseColorToken(token){
+ const text=String(token??'').trim().toLowerCase();
+ if(text===''||text==='null')return {kind:'null'};
+ if(text==='clear')return {kind:'clear'};
+ if(text==='res')return {kind:'res'};
+ if(/^\d+$/.test(text)){
+  const n=Number(text);
+  if(Number.isSafeInteger(n)&&n>=0&&n<=0xffffffff)return {kind:'int',value:n};
+ }
+ throw Error('色の値が不正です。');
+}
+export function serializeColorToken(color){
+ if(!color||typeof color!=='object')return 'null';
+ if(color.kind==='int'){
+  const n=Number(color.value);
+  if(!Number.isSafeInteger(n)||n<0||n>0xffffffff)throw Error('色の値が不正です。');
+  return String(n);
+ }
+ if(COLOR_SPECIALS.includes(color.kind)&&color.kind!=='null')return color.kind;
+ return 'null';
+}
+export function intToHexRgb(value,{alpha=false}={}){
+ const n=Number(value);
+ if(!Number.isInteger(n)||n<0||n>0xffffffff)return null;
+ const r=(n>>>16)&255,g=(n>>>8)&255,b=n&255,a=((n>>>24)&255)||255;
+ const parts=[r,g,b];
+ if(alpha||a!==255)parts.push(a);
+ return '#'+parts.map(v=>v.toString(16).padStart(2,'0')).join('');
+}
+export function hexToColorInt(text){
+ let hex=String(text??'').trim().toLowerCase().replace(/^#/,'');
+ if(/^[0-9a-f]{3}$/.test(hex))hex=hex.split('').map(c=>c+c).join('');
+ if(!/^[0-9a-f]{6}([0-9a-f]{2})?$/.test(hex))throw Error('色は #rrggbb で入力してください。');
+ const r=parseInt(hex.slice(0,2),16),g=parseInt(hex.slice(2,4),16),b=parseInt(hex.slice(4,6),16);
+ const a=hex.length===8?parseInt(hex.slice(6,8),16):255;
+ return (((a<<24)>>>0)|(r<<16)|(g<<8)|b)>>>0;
+}
+// HEX code or the special names null/clear/res -> colour token.
+export function parseColorInput(text){
+ const s=String(text??'').trim().toLowerCase();
+ if(s===''||s==='null')return {kind:'null'};
+ if(s==='clear'||s==='res')return {kind:s};
+ if(s.startsWith('#'))return {kind:'int',value:hexToColorInt(s)};
+ if(/^[0-9a-f]{6}([0-9a-f]{2})?$/.test(s)&&/[a-f]/.test(s))return {kind:'int',value:hexToColorInt(s)};
+ return parseColorToken(s);
+}
+// Re:LASER @COLOR: H 0..360, S/V 0..255 -> 0xAARRGGBB integer.
+export function hsvToInt(h,s,v,alpha=255){
+ const hue=((Number(h)%360)+360)%360/60;
+ const sat=Math.max(0,Math.min(255,Number(s)))/255,val=Math.max(0,Math.min(255,Number(v)))/255;
+ const c=val*sat,x=c*(1-Math.abs(hue%2-1)),m=val-c;
+ let r=0,g=0,b=0;
+ if(hue<1)[r,g,b]=[c,x,0];else if(hue<2)[r,g,b]=[x,c,0];else if(hue<3)[r,g,b]=[0,c,x];
+ else if(hue<4)[r,g,b]=[0,x,c];else if(hue<5)[r,g,b]=[x,0,c];else [r,g,b]=[c,0,x];
+ const byte=n=>clampByte((n+m)*255);
+ return (((clampByte(alpha)<<24)>>>0)|(byte(r)<<16)|(byte(g)<<8)|byte(b))>>>0;
+}
+export function intToHsv(value){
+ const n=Number(value);
+ if(!Number.isInteger(n)||n<0||n>0xffffffff)return {h:0,s:0,v:0,alpha:255};
+ const r=(n>>>16)&255,g=(n>>>8)&255,b=n&255,alpha=((n>>>24)&255)||255;
+ const max=Math.max(r,g,b),min=Math.min(r,g,b),d=max-min;
+ let h=0;
+ if(d!==0){
+  if(max===r)h=((g-b)/d)%6;else if(max===g)h=(b-r)/d+2;else h=(r-g)/d+4;
+  h*=60;if(h<0)h+=360;
+ }
+ return {h:Math.round(h*1000)/1000,s:max===0?0:Math.round(255*d/max),v:max,alpha};
+}
+const eventBeatText=value=>{
+ const r=round3Value(value);
+ if(!Number.isFinite(r))throw Error('イベントの拍は数値で入力してください。');
+ return String(cleanZero(r));
+};
+const cameraAxisText=value=>{
+ const n=Number(value);
+ if(!Number.isFinite(n))throw Error('カメラの値を数値で入力してください。');
+ const r=Math.abs(n-Math.round(n))<1e-9?Math.round(n):round3Value(n);
+ return String(cleanZero(r));
+};
+export function parseEventRow(type,row){
+ if(!EVENT_TYPES.includes(type))throw Error('不明なイベントの種類です。');
+ if(!Array.isArray(row))throw Error('イベントの値が不正です。');
+ if(type==='tempo'||type==='speed'){
+  if(row.length!==2)throw Error('イベントには拍と値が必要です。');
+  const beat=Number(row[0]),value=Number(row[1]);
+  if(!Number.isFinite(beat)||Math.abs(beat)>10000)throw Error('イベントの拍は -10000〜10000 で入力してください。');
+  if(!Number.isFinite(value))throw Error('イベントの値は数値で入力してください。');
+  if(type==='tempo'&&!(value>0&&value<=1000))throw Error('BPMは 0 より大きく 1000 以下にしてください。');
+  if(type==='speed'&&Math.abs(value)>1e100)throw Error('速度値が対応範囲を超えています。');
+  const cleanBeat=cleanZero(round3Value(beat)),cleanValue=cleanZero(round3Value(value));
+  return type==='tempo'?{kind:'tempo',beat:cleanBeat,bpm:cleanValue}:{kind:'speed',beat:cleanBeat,speed:cleanValue};
+ }
+ const cells=row.map(value=>{
+  if(typeof value==='number'&&Number.isFinite(value))value=String(value);
+  if(typeof value!=='string')throw Error('イベントの値が不正です。');
+  return value.trim();
+ });
+ if(cells.length<2)throw Error('イベントの内容が足りません。');
+ for(const cell of cells)if(cell.length>4096||/[/\r\n]/.test(cell))throw Error('イベントに使えない文字があります。');
+ const beat=Number(cells[0]),length=Number(cells[1]);
+ if(cells[0]===''||!Number.isFinite(beat)||Math.abs(beat)>10000)throw Error('イベントの拍は数値で入力してください。');
+ if(cells[1]===''||!Number.isFinite(length)||length<0||length>1e6)throw Error('イベントの長さは 0 以上の数値で入力してください。');
+ const cleanBeat=cleanZero(round3Value(beat)),cleanLength=cleanZero(round3Value(length));
+ if(type==='camera'){
+  const word=cells[2]?.toLowerCase(),mode=word==='abs'?'abs':word==='res'?'res':'move';
+  const axes=cells.slice(mode==='move'?2:3).slice(0,6).map(Number);
+  while(axes.length<6)axes.push(0);
+  if(axes.some(v=>!Number.isFinite(v)))throw Error('カメラの値を数値で入力してください。');
+  const values=axes.map(v=>Math.abs(v-Math.round(v))<1e-9?Math.round(v):round3Value(v));
+  return {kind:'camera',beat:cleanBeat,length:cleanLength,mode,values};
+ }
+ if(type==='colors'){
+  return {kind:'colors',beat:cleanBeat,length:cleanLength,
+   bg:parseColorToken(cells[2]??'null'),lane:parseColorToken(cells[3]??'null'),notes:parseColorToken(cells[4]??'null')};
+ }
+ const lane=Number(cells[1]),height=Number(cells[2]),rawLinks=cells[3]??'null';
+ if(cells[1]===''||!Number.isFinite(lane)||lane<0.5||lane>4.5)throw Error('ガイドのレーンは 0.5〜4.5 で入力してください。');
+ if(cells[2]===''||!Number.isFinite(height)||height<0||height>100)throw Error('ガイドの高さは 0〜100 で入力してください。');
+ const links=rawLinks.toLowerCase()==='null'||rawLinks===''?[]:rawLinks.split(',').map(token=>{
+  const n=Number(token.trim());
+  if(!Number.isSafeInteger(n)||n<1)throw Error('ガイドのリンクが不正です。');
+  return n;
+ });
+ return {kind:'guides',beat:cleanBeat,lane:cleanZero(round3Value(lane)),height:cleanZero(round3Value(height)),links};
+}
+export function serializeEventRow(type,obj){
+ if(!obj||typeof obj!=='object')throw Error('イベントの値が不正です。');
+ if(type==='tempo'){
+  if(!Number.isFinite(Number(obj.beat))||!Number.isFinite(Number(obj.bpm)))throw Error('BPMは数値で入力してください。');
+  return [cleanZero(round3Value(obj.beat)),cleanZero(round3Value(obj.bpm))];
+ }
+ if(type==='speed'){
+  if(!Number.isFinite(Number(obj.beat))||!Number.isFinite(Number(obj.speed)))throw Error('速度は数値で入力してください。');
+  return [cleanZero(round3Value(obj.beat)),cleanZero(round3Value(obj.speed))];
+ }
+ if(type==='camera'){
+  const mode=['abs','res'].includes(obj.mode)?obj.mode:'move';
+  const values=Array.from({length:6},(_,i)=>Number(obj.values?.[i]??0));
+  if(values.some(v=>!Number.isFinite(v)))throw Error('カメラの値を数値で入力してください。');
+  const texts=values.map(cameraAxisText);
+  if(mode!=='move')while(texts.length&&Number(texts.at(-1))===0)texts.pop();
+  return [eventBeatText(obj.beat),eventBeatText(obj.length),...(mode==='move'?[]:[mode]),...texts];
+ }
+ if(type==='colors'){
+  return [eventBeatText(obj.beat),eventBeatText(obj.length),
+   serializeColorToken(obj.bg),serializeColorToken(obj.lane),serializeColorToken(obj.notes)];
+ }
+ if(type==='guides'){
+  if(!Array.isArray(obj.links))throw Error('ガイドのリンクが不正です。');
+  const links=obj.links.map(token=>{
+   const n=Number(token);
+   if(!Number.isSafeInteger(n)||n<1)throw Error('ガイドのリンクが不正です。');
+   return String(n);
+  });
+  return [eventBeatText(obj.beat),cameraAxisText(obj.lane).replace(/-0$/,'0'),eventBeatText(obj.height),links.length?links.join(','):'null'];
+ }
+ throw Error('不明なイベントの種類です。');
+}
+export function validateEventRow(type,obj,{unlimited=false}={}){
+ const row=serializeEventRow(type,obj);
+ const parsed=parseEventRow(type,row);
+ if(type==='camera'){
+  if(parsed.length>9999)throw Error('カメラの長さは 0〜9999 で入力してください。');
+  if(!unlimited&&parsed.values.some(v=>Math.abs(v)>9999))throw Error('カメラの値は -9999〜9999 で入力してください。');
+ }else if(type==='colors'&&parsed.length>9999)throw Error('色の長さは 0〜9999 で入力してください。');
+ else if(type==='guides'&&(parsed.lane<0.5||parsed.lane>4.5))throw Error('ガイドのレーンは 0.5〜4.5 で入力してください。');
+ return parsed;
+}
+
 export function openChartEdit(source){
  const draft=structuredClone(source);
  if(!Array.isArray(draft.notes))throw Error('編集できるMapがありません。');
@@ -290,6 +471,21 @@ export function openChartEdit(source){
    const next=toggleGuideConnection(draft.guides,first,second);
    return next?mutate(()=>{draft.guides=next;return true;}):false;
   },
+  toggleNoteLink(a,b){return this.toggleClassicNoteLink(a,b);},
+  clearLinks(note){
+   if(!note||!draft.notes.includes(note))return false;
+   const affected=connections.filter(([x,y])=>x===note||y===note);
+   if(!affected.length)return false;
+   return mutate(()=>{
+    connections=connections.filter(([x,y])=>x!==note&&y!==note);
+    for(const n of draft.notes){
+     if(!Array.isArray(n.links))continue;
+     const kept=n.links.filter(id=>connections.some(([x,y])=>x===n&&y.id===id));
+     if(kept.length!==n.links.length)n.links=kept;
+    }
+    refreshLinked();return true;
+   });
+  },
   linkNotes(a,b){
    if(!a||!b||a===b||!draft.notes.includes(a)||!draft.notes.includes(b))return false;
    if(connections.some(([x,y])=>x===a&&y===b||x===b&&y===a))return false;
@@ -375,6 +571,41 @@ export function openChartEdit(source){
    }
    if(!updates.length)return false;
    return mutate(()=>{for(const [note,next] of updates){note.width=next.width;note.height=next.height;}return true;});
+  },
+  transformSelected(patchFn){
+   const targets=draft.notes.filter(note=>selected.has(note));
+   if(!targets.length)return false;
+   const updates=[];
+   for(const note of targets){
+    const source={beat:note.beat,lane:note.lane,width:note.width??1,height:note.height??0};
+    const patch=patchFn({...source})??{};
+    const target={beat:patch.beat??source.beat,lane:patch.lane??source.lane,width:patch.width??source.width,height:patch.height??source.height};
+    if(!valid(target.beat,target.lane))throw Error('変形後の位置が範囲外です。');
+    if(!Number.isFinite(target.width)||target.width<=0||target.width>1e6)throw Error('幅は 0 より大きく入力してください。');
+    if(!Number.isFinite(target.height)||Math.abs(target.height)>1e6)throw Error('高さが対応範囲を超えています。');
+    if(target.beat===source.beat&&target.lane===source.lane&&target.width===source.width&&target.height===source.height)continue;
+    updates.push([note,target]);
+   }
+   if(!updates.length)return false;
+   const planned=new Map(updates.map(([note,target])=>[note,target]));
+   for(const [note,target] of updates){
+    for(const other of draft.notes){
+     if(other===note)continue;
+     const ot=planned.get(other)??{beat:other.beat,lane:other.lane,width:other.width??1,height:other.height??0};
+     if(ot.beat===target.beat&&ot.lane===target.lane&&ot.height===target.height&&ot.width===target.width)
+      throw Error('同じ位置にノーツがあります。');
+    }
+   }
+   return mutate(()=>{
+    for(const [note,target] of updates){note.beat=target.beat;note.lane=target.lane;note.width=target.width;note.height=target.height;}
+    const moved=new Set(updates.map(([note])=>note));
+    const rest=draft.notes.filter(note=>!moved.has(note));
+    const ordered=updates.map(([note])=>note).sort((a,b)=>a.beat-b.beat);
+    // Stable insertion keeps unrelated authored order.
+    for(const note of ordered){const at=rest.findIndex(n=>n.beat>note.beat);if(at<0)rest.push(note);else rest.splice(at,0,note);}
+    draft.notes=rest;
+    return true;
+   });
   },
   select(note,options){
    if(!draft.notes.includes(note))return false;
@@ -523,6 +754,29 @@ export function openChartEdit(source){
    if(JSON.stringify(rows[index])===JSON.stringify(clean))return false;
    if(type==='guides')return mutate(()=>{draft.guides=editGuideRows(rows,index,clean);return true;});
    return mutate(()=>{rows[index]=clean;sortEvents(type);return true;});
+  },
+  setEvent(type,index,obj){return this.updateEvent(type,index,serializeEventRow(type,obj));},
+  addEventObj(type,obj){validateEventRow(type,obj);return this.addEvent(type,serializeEventRow(type,obj));},
+  moveEventBeat(type,index,beat){
+   const rows=eventRows(draft,type);
+   if(!Number.isInteger(index)||index<0||index>=rows.length)return false;
+   const obj=parseEventRow(type,rows[index]);obj.beat=round3Value(beat);
+   return this.updateEvent(type,index,serializeEventRow(type,obj));
+  },
+  setEventColor(type,index,channel,color){
+   const rows=eventRows(draft,type);
+   if(type!=='colors'||!Number.isInteger(index)||index<0||index>=rows.length)return false;
+   const obj=parseEventRow(type,rows[index]);
+   const key=channel===0||channel==='bg'||channel==='background'?'bg':channel===1||channel==='lane'?'lane':channel===2||channel==='notes'?'notes':null;
+   if(!key)return false;
+   obj[key]=color;return this.updateEvent(type,index,serializeEventRow(type,obj));
+  },
+  toggleTempoAt(beat,bpm=draft.bpm){
+   const target=round3Value(beat);
+   const rows=eventRows(draft,'tempo');
+   const match=rows.findIndex(row=>Number(row[0])===target);
+   if(match>=0)return this.removeEvent('tempo',match);
+   return this.addEventObj('tempo',{kind:'tempo',beat:target,bpm});
   },
   removeEvent(type,index){
    const rows=eventRows(draft,type);

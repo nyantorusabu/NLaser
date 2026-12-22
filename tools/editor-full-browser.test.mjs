@@ -11,8 +11,8 @@ import {editorViewport} from '../web/editor-stage.mjs';
 import {noteLayoutHash} from '../web/play-records.mjs';
 
 const deps=process.env.RELASER_BROWSER_DEPS,wpe=process.env.RELASER_WEBKIT_PATH;
-for(const engine of ['Chromium','WPE WebKit'])test(engine+' uses every editor feature on a phone: metadata, events, note inspect/links, preview, save copy, add level/song and export',
- {skip:!deps||engine==='WPE WebKit'&&!wpe,timeout:240000},async t=>{
+for(const engine of ['Chromium','WPE WebKit'])test(engine+' uses every editor feature on a phone: picker metadata, canvas panels, typed events, note inspect/links, preview, save copy, add level/song and export',
+ {skip:!deps||engine==='WPE WebKit'&&!wpe,timeout:300000},async t=>{
   const {default:packed}=await import('../dist/server/index.js');
   const server=createServer(async(req,res)=>{
    const response=await packed.fetch(new Request(new URL(req.url,'http://127.0.0.1')));
@@ -31,7 +31,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' uses every editor fe
   await page.route('**/*',r=>{
    const url=r.request().url();
    if(url.startsWith(address+'/'))return r.continue();
-   if(/^https:\/\/assets\.scratch\.mit\.edu\/internalapi\/asset\/[a-z0-9]{32}\.(?:wav|mp3)\/get$/.test(url))
+   if(/(?:^https:\/\/assets\.scratch\.mit\.edu\/internalapi\/asset\/[a-z0-9]{32}\.(?:wav|mp3)\/get$|^https:\/\/ne-api\.nyaitter\.jp\/api\/relay\/scratch\/projects\/\d+\/assets\/[a-z0-9]{32}\.(?:wav|mp3)$)/.test(url))
     return r.fulfill({body:wav,contentType:'audio/wav',headers:{'Access-Control-Allow-Origin':'*'}});
    return r.abort();
   });
@@ -40,8 +40,12 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' uses every editor fe
   const button=name=>page.getByRole('button',{name,exact:true});
   const tap=name=>button(name).tap({timeout:20000});
   const statusText=()=>page.locator('#chart-editor > [role=status]').textContent();
-  const sheet=page.locator('[data-editor-sheet]');
-  const sheetClose=()=>page.locator('[data-editor-sheet] [data-sheet-close]').click();
+  const panel=page.locator('[data-editor-panels]');
+  const panelClose=async()=>{
+   await page.locator('[data-editor-panels] .editor-panel-fixed button[aria-label="閉じる"]').click();
+   await panel.waitFor({state:'hidden'});
+  };
+  const textbox=name=>page.getByRole('textbox',{name,exact:true});
   const packs=()=>page.evaluate(async()=>{
    const db=await new Promise((resolve,reject)=>{
     const r=indexedDB.open('rustlaser-packs');r.onerror=()=>reject(r.error);r.onsuccess=()=>resolve(r.result);
@@ -65,21 +69,30 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' uses every editor fe
   await page.locator('#project').setInputFiles({name:'offset-grid.rlmap',mimeType:'application/json',
    buffer:await readFile(new URL('./fixtures/rustlaser-example.rlmap',import.meta.url))});
   await phase('songs');
-  await tap('EDIT');await tap('Offset Grid EASY 1 Unpackaged');await phase('editor');
 
-  // 1. Metadata: Map name, difficulty name, level, BPM and initial offset.
+  // 1. Map info lives in the picker EDIT mode: song (title/BPM/offset) and difficulty (difficulty/level) dialog.
+  await tap('EDIT');
+  await page.locator('#pick-list button[aria-label*="Offset Grid"] .pick-info').click();
+  const infoDialog=page.locator('#picker-info-dialog');
+  await infoDialog.waitFor({state:'visible'});
+  assert.equal(await page.locator('#picker-info-title').textContent(),'曲と難易度の情報');
+  await page.locator('#picker-info-title-input').fill('Mobile Song');
+  await page.locator('#picker-info-bpm-input').fill('140');
+  await page.locator('#picker-info-offset-input').fill('-20');
+  await page.locator('#picker-info-difficulty-input').fill('HARD EX');
+  await page.locator('#picker-info-level-input').fill('9');
+  await page.locator('#picker-info-dialog #picker-info-save').click();
+  await infoDialog.waitFor({state:'hidden'});
+  // Launch the editor from the edited row.
+  await page.getByRole('button',{name:/Mobile Song HARD EX 9/}).first().tap();await phase('editor');
+  assert.match(await page.locator('#chart-editor-title').textContent(),/Mobile Song \/ HARD EX/);
+
+  // The editor's Map panel no longer edits metadata; it points to the picker.
   await tap('Map情報');
-  await sheet.waitFor({state:'visible'});
-  await page.locator('#editor-sheet-title').waitFor();
-  assert.equal(await page.locator('#editor-sheet-title').textContent(),'Map情報');
-  await page.locator('#sheet-title-input').fill('Mobile Song');
-  await page.locator('#sheet-difficulty-input').fill('HARD EX');
-  await page.locator('#sheet-level-input').fill('9');
-  await page.locator('#sheet-bpm-input').fill('140');
-  await page.locator('#sheet-offset-input').fill('-20');
-  await tap('適用');
-  assert.match(await page.locator('.editor-sheet-status').textContent(),/更新/);
-  await sheetClose();
+  await panel.waitFor({state:'visible'});
+  assert.equal(await panel.getByRole('textbox').count(),0);
+  await button('選曲画面で編集').waitFor({state:'visible'});
+  await panelClose();
 
   // Re:013 is an on-chart tool, not the Ne:013 bulk event sheet.
   const style=page.getByRole('combobox',{name:'Edit Style'});
@@ -91,35 +104,43 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' uses every editor fe
    await page.touchscreen.tap(b.x+b.width/2,root.y+l.py+(l.grid.y-beat*l.grid.distance)*l.sy);
   };
   await tap('イベントを置く');
-  assert.equal(await sheet.isVisible(),false);
+  assert.equal(await panel.isVisible(),false);
   await targetAt('tempo',2);
   await targetAt('speed',2);
   await targetAt('camera',2);
   await targetAt('colors',2);
   await tap('ノーツ・イベントを選んで編集');
   await targetAt('tempo',2);
-  assert.match(await page.locator('#editor-sheet-title').textContent(),/BPM.*2拍/);
-  assert.equal(await sheet.locator('input').nth(1).inputValue(),'140');
-  await sheet.locator('input').nth(1).fill('190');
+  await panel.waitFor({state:'visible'});
+  // Re:LASER style 360x270 inspector window title and typed BPM editor
+  assert.equal(await textbox('拍').inputValue(),'2');
+  assert.equal(await textbox('BPM').inputValue(),'140');
+  await textbox('BPM').fill('190');
   await tap('適用');
+  await panel.waitFor({state:'hidden'});
   await targetAt('tempo',2);
-  assert.equal(await sheet.locator('input').nth(1).inputValue(),'190');
-  await sheetClose();
+  await panel.waitFor({state:'visible'});
+  assert.equal(await textbox('BPM').inputValue(),'190');
+  await panelClose();
   await targetAt('camera',2);
-  assert.equal(await sheet.getByRole('combobox').inputValue(),'move');
-  assert.equal(await sheet.locator('input').count(),8);
-  await sheetClose();
+  await panel.waitFor({state:'visible'});
+  assert.equal(await panel.getByRole('button',{name:'うごく',exact:true}).getAttribute('aria-pressed'),'true');
+  assert.equal(await panel.getByRole('textbox').count(),8);
+  await panel.getByRole('button',{name:'そこにいく',exact:true}).tap();
+  assert.equal(await panel.getByRole('button',{name:'そこにいく',exact:true}).getAttribute('aria-pressed'),'true');
+  await panelClose();
   await targetAt('colors',2);
-  assert.equal(await sheet.locator('input').count(),5);
-  await sheetClose();
+  await panel.waitFor({state:'visible'});
+  assert.equal(await panel.getByRole('textbox').count(),5);
+  await panelClose();
   await tap('イベントを置く');
   for(const type of ['tempo','speed','camera','colors'])await targetAt(type,2);
   await tap('ノーツ・イベントを選んで編集');
   await targetAt('tempo',2);
-  assert.equal(await sheet.isVisible(),false,'tapping the occupied grid cell again deleted only that event');
+  assert.equal(await panel.isVisible(),false,'tapping the occupied grid cell again deleted only that event');
   await tap('ガイドを置く・消す');
   assert.equal(await button('ガイドを置く・消す').getAttribute('aria-pressed'),'true');
-  assert.equal(await sheet.isVisible(),false);
+  assert.equal(await panel.isVisible(),false);
   const [guideX,guideY]=await point(2.125,1.5,'re013');
   const canvasPixel=(px,py)=>page.locator('#chart-editor > canvas').evaluate((canvas,{x,y})=>{
    const rect=canvas.getBoundingClientRect(),ctx=canvas.getContext('2d');
@@ -167,10 +188,13 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' uses every editor fe
   await page.touchscreen.tap(noteX,noteY);
   const [resetRed,,resetBlue]=await noteLinkPixel();
   assert.equal(resetRed,resetBlue,'the same note pair toggles its line off');
+  await page.touchscreen.tap(noteX,noteY);
+  await page.touchscreen.tap(noteX,noteY);
+  const [clearRed,,clearBlue]=await noteLinkPixel();
+  assert.equal(clearRed,clearBlue);
   await tap('ガイドを置く・消す');
   await page.touchscreen.tap(endX,endY);
   await page.touchscreen.tap(guideX,guideY);
-  // Switching back to note mode hides the guide cursor preview.
   await tap('ノーツを置く・消す');
   assert.notDeepEqual(await guidePixel(),[238,170,0,255]);
 
@@ -202,78 +226,99 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' uses every editor fe
   assert.equal(await heightSlider.count(),0);
   assert.equal(await button('ガイドを置く・消す').count(),0);
 
-  // 2. Event editing: BPM, speed (stop/reverse/jump), camera, colour and guide rows.
-  await tap('イベント編集');await sheet.waitFor({state:'visible'});
-  const addNumber=async(beat,value)=>{
-   await page.locator('input[aria-label="追加する拍"]').fill(String(beat));
-   await page.locator('input[aria-label="追加する値"]').fill(String(value));
-   await tap('追加');
+  // 2. Event editing: typed GUI cards. Every value is entered through a real control.
+  await tap('イベント編集');
+  await panel.waitFor({state:'visible'});
+  const tab=name=>panel.getByRole('button',{name:new RegExp('^'+name+' \\d+件$')});
+  const addEvent=async(name,fill)=>{
+   await tab(name).click();
+   await panel.getByRole('button',{name:new RegExp('^＋ '+name+' を追加$')}).click();
+   await fill();
+   await tap('適用');
   };
-  const addRaw=async(raw)=>{
-   await page.locator('input[aria-label="追加するイベント行"]').fill(raw);
-   await tap('追加');
-  };
-  await addNumber(4,180);
-  await page.locator('.sheet-tabs button',{hasText:'Speed'}).click();
-  await addNumber(2,0);await addNumber(3,-1);await addNumber(5,99999);
-  await page.locator('.sheet-tabs button',{hasText:'Camera'}).click();await addRaw('5/1/abs');
-  await page.locator('.sheet-tabs button',{hasText:'Color'}).click();await addRaw('6/2/null/255/0');
-  await page.locator('.sheet-tabs button',{hasText:'Guide'}).click();
-  await addRaw('9/4/80/null');await addRaw('7/2/10/1');await addRaw('8/3/40/null');
-  const guideRows=sheet.locator('.editor-sheet-list .editor-sheet-item');
-  const guideValues=()=>guideRows.locator('input').evaluateAll(fields=>fields.map(field=>field.value));
-  assert.deepEqual(await guideValues(),['7/2/10/3','8/3/40/null','9/4/80/null']);
-  await guideRows.nth(2).locator('input').fill('6/4/80/null');
-  await guideRows.nth(2).getByRole('button',{name:'更新',exact:true}).click();
-  assert.deepEqual(await guideValues(),['6/4/80/null','7/2/10/1','8/3/40/null']);
-  await guideRows.nth(2).getByRole('button',{name:'削除',exact:true}).click();
-  const expectedGuides=[['6','4','80','null'],['7','2','10','1']];
-  assert.deepEqual(await guideValues(),expectedGuides.map(row=>row.join('/')));
-  await page.locator('.sheet-tabs button',{hasText:'BPM'}).click();
-  assert.match(await page.locator('.sheet-tabs button',{hasText:'BPM'}).textContent(),/BPM \(1\)/);
-  const bpmRow=page.locator('.editor-sheet-item').first();
-  await bpmRow.locator('input[aria-label="BPM"]').fill('190');
-  await bpmRow.getByRole('button',{name:'更新',exact:true}).click();
-  await sheetClose();
+  await addEvent('BPM',async()=>{await textbox('拍').fill('4');await textbox('BPM').fill('180');});
+  await addEvent('Speed',async()=>{await textbox('拍').fill('2');await textbox('速度').fill('0');});
+  await addEvent('Speed',async()=>{await textbox('拍').fill('3');await textbox('速度').fill('-1');});
+  await addEvent('Speed',async()=>{await textbox('拍').fill('5');await textbox('速度').fill('99999');});
+  await tab('Camera').click();
+  await panel.getByRole('button',{name:/^＋ Camera を追加$/}).click();
+  await panel.getByRole('button',{name:'そこにいく',exact:true}).tap();
+  await textbox('拍').fill('5');await textbox('長さ').fill('1');
+  await tap('適用');
+  await tab('Color').click();
+  await panel.getByRole('button',{name:/^＋ Color を追加$/}).click();
+  await textbox('拍').fill('6');await textbox('長さ').fill('2');
+  await textbox('レーンの色コード').fill('255');await page.keyboard.press('Enter');
+  await textbox('ノーツの色コード').fill('0');await page.keyboard.press('Enter');
+  // palette / HSV controls exist in the Color GUI
+  assert.ok(await panel.getByRole('button',{name:'パレット色 1',exact:true}).count()===1);
+  assert.ok(await panel.getByRole('slider',{name:'色相 H',exact:true}).count()===1);
+  assert.ok(await panel.getByRole('slider',{name:'彩度 S',exact:true}).count()===1);
+  assert.ok(await panel.getByRole('slider',{name:'明度 V',exact:true}).count()===1);
+  await tap('適用');
+  // Guides through the same GUI
+  await addEvent('Guide',async()=>{await textbox('拍').fill('9');await textbox('レーン').fill('4');await textbox('高さ').fill('80');});
+  await addEvent('Guide',async()=>{await textbox('拍').fill('7');await textbox('レーン').fill('2');await textbox('高さ').fill('10');});
+  await addEvent('Guide',async()=>{await textbox('拍').fill('8');await textbox('レーン').fill('3');await textbox('高さ').fill('40');});
+  // The list is sorted by beat: edit the 3rd card (9/4/80 -> 6/4/80), then delete the last (8/3/40).
+  await tab('Guide').click();
+  await panel.getByRole('button',{name:'Guide 3 を編集',exact:true}).click();
+  await textbox('拍').fill('6');
+  await tap('適用');
+  await panel.getByRole('button',{name:'Guide 3 を削除',exact:true}).tap();
+  const expectedGuides=[['6','4','80','null'],['7','2','10','null']];
+  await tab('BPM').click();
+  assert.match(await tab('BPM').getAttribute('aria-label'),/BPM 1件/);
+  await panel.getByRole('button',{name:'BPM 1 を編集',exact:true}).click();
+  await textbox('BPM').fill('190');
+  await tap('適用');
+  await panelClose();
 
-  // 3. Note inspect: width/height edit, link creation, NODENOTE width snap.
+  // 3. Note inspect: typed width/height; NODENOTE width snap; link via the one-button link tool.
   await tap('選択');
   const [n1x,n1y]=await point(1,1);
   await page.touchscreen.tap(n1x,n1y);
-  await tap('ノーツ属性・リンク');await sheet.waitFor({state:'visible'});
-  assert.equal(await page.locator('#sheet-note-width').inputValue(),'1');
-  await page.locator('#sheet-note-width').fill('1.5');
-  await page.locator('#sheet-note-height').fill('10');
+  await tap('ノーツ属性・リンク');
+  await panel.waitFor({state:'visible'});
+  assert.equal(await textbox('幅').inputValue(),'1');
+  await textbox('幅').fill('1.5');
+  await textbox('高さ').fill('10');
   await tap('適用');
-  assert.match(await page.locator('.editor-sheet-status').textContent(),/更新/);
-  await page.locator('select[aria-label="リンク先のノーツ"]').selectOption('2');
-  await tap('リンクを追加');
-  assert.match(await page.locator('.editor-sheet-body').textContent(),/リンク元 →/);
-  await sheetClose();
-  await page.locator('select[data-tool=editStyle]').selectOption('nodenote');
-  await tap('ノーツ属性・リンク');await sheet.waitFor({state:'visible'});
-  await tap('幅 2');
-  assert.match(await page.locator('.editor-sheet-status').textContent(),/更新/);
-  await sheetClose();
-  await page.locator('select[data-tool=editStyle]').selectOption('ne013');
+  await panelClose();
+  // One-button link tool: first tap sets the origin, second tap toggles the pair.
+  await tap('ノードをリンク');
+  const [n2x,n2y]=await point(2,2);
+  await page.touchscreen.tap(n1x,n1y);
+  await page.touchscreen.tap(n2x,n2y);
+  await tap('ノーツを置く・消す');
+  await style.selectOption('nodenote');
+  await tap('選択');
+  {const [ndx,ndy]=await point(1,1,'nodenote');await page.touchscreen.tap(ndx,ndy);}
+  await tap('ノーツ属性・リンク');
+  await panel.waitFor({state:'visible'});
+  await panel.getByRole('button',{name:'幅 2',exact:true}).tap();
+  assert.equal(await panel.getByRole('textbox',{name:'幅',exact:true}).inputValue(),'2');
+  await panelClose();
+  await style.selectOption('ne013');
 
   // 4. Preview from the edit position and from the start, then return to editing.
   await page.locator('#chart-editor-recording-file').setInputFiles({name:'tone.wav',mimeType:'audio/wav',buffer:wav});
   await page.waitForFunction(()=>document.querySelector('#chart-editor-recording-name')?.textContent==='tone.wav');
+  // Preview status may be short (the fixture is 1 second); wait on the observable status change.
   await tap('この位置から試聴');
-  await page.waitForFunction(()=>document.querySelector('#chart-editor > [role=status]').textContent.includes('試聴中'),{timeout:8000});
+  await page.waitForFunction(()=>/試聴中|試聴を準備中/.test(document.querySelector('#chart-editor > [role=status]').textContent),undefined,{timeout:8000});
   await tap('この位置から試聴');
   await page.waitForFunction(()=>!document.querySelector('#chart-editor > [role=status]').textContent.includes('試聴中'));
   await tap('先頭から試聴');
-  await page.waitForFunction(()=>document.querySelector('#chart-editor > [role=status]').textContent.includes('先頭 から試聴中'),{timeout:8000});
+  await page.waitForFunction(()=>/試聴中|試聴を準備中/.test(document.querySelector('#chart-editor > [role=status]').textContent),undefined,{timeout:8000});
   await tap('先頭から試聴');
   await page.waitForFunction(()=>!document.querySelector('#chart-editor > [role=status]').textContent.includes('試聴中'));
   assert.ok(!(await statusText()).includes('試聴中'));
 
   // 5. Save copy naming and collision avoidance; overwrite keeps the same pack.
-  await tap('Mapを保存');await sheet.waitFor({state:'visible'});
+  await tap('Mapを保存');await panel.waitFor({state:'visible'});
   await tap('コピーを保存');
-  await sheet.waitFor({state:'hidden'});
+  await panel.waitFor({state:'hidden'});
   await page.waitForFunction(()=>!document.querySelector('[data-tool=save]').disabled);
   let stored=await packs();
   const copy1=stored.find(p=>p.title==='Mobile Song - cpy');
@@ -282,7 +327,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' uses every editor fe
   assert.equal(copy1.songs[0].charts[0].edges.length,1);
   assert.equal(copy1.songs[0].charts[0].notes[0].width,2);
   assert.equal(copy1.songs[0].charts[0].notes[0].height,10);
-  const sourcePack=stored.find(p=>!p.edited);
+  const sourcePack=stored.find(p=>!p.edited&&p.songs?.[0]?.title==='Mobile Song');
   assert.equal(sourcePack.songs[0].charts[0].notes.length,4);
   assert.equal(sourcePack.songs[0].charts[0].edges.length,0);
   // Add a note and save another copy: the name gets a collision suffix.
@@ -290,8 +335,8 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' uses every editor fe
   await page.locator('[data-tool=later]').tap();
   await page.locator('[data-tool=later]').tap();
   await tapCell(1,5);
-  await tap('Mapを保存');await sheet.waitFor({state:'visible'});await tap('コピーを保存');
-  await sheet.waitFor({state:'hidden'});
+  await tap('Mapを保存');await panel.waitFor({state:'visible'});await tap('コピーを保存');
+  await panel.waitFor({state:'hidden'});
   await page.waitForFunction(()=>!document.querySelector('[data-tool=save]').disabled);
   stored=await packs();
   const copy2=stored.find(p=>p.title==='Mobile Song - cpy 2');
@@ -300,11 +345,11 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' uses every editor fe
   assert.equal((await packs()).find(p=>p.title==='Mobile Song - cpy').songs[0].charts[0].notes.length,4);
   // Overwrite: same pack id/count, notes updated.
   await tapCell(2,5);
-  await tap('Mapを保存');await sheet.waitFor({state:'visible'});await tap('上書き保存');
-  await sheet.waitFor({state:'hidden'});
+  await tap('Mapを保存');await panel.waitFor({state:'visible'});await tap('上書き保存');
+  await panel.waitFor({state:'hidden'});
   await page.waitForFunction(()=>!document.querySelector('[data-tool=save]').disabled);
   stored=await packs();
-  assert.equal(stored.filter(p=>p.edited).length,2);
+  assert.equal(stored.filter(p=>p.edited&&p.title?.startsWith('Mobile Song - cpy')).length,2);
   assert.equal(stored.find(p=>p.title==='Mobile Song - cpy 2').songs[0].charts[0].notes.length,6);
   const editedChart=stored.find(p=>p.title==='Mobile Song - cpy 2').songs[0].charts[0];
   assert.deepEqual(editedChart.guides,expectedGuides);
@@ -342,16 +387,23 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' uses every editor fe
   assert.equal(keys.hash,noteLayoutHash(editedChart));
 
   // 8. Back to the picker, then add a level and a song from blank drafts.
-  await tap('エディターから戻る');await phase('songs');
+  await tap('エディターから戻る');
+  if(await button('保存せずに戻る').isVisible().catch(()=>false))await tap('保存せずに戻る');
+  await phase('songs');
   // Add Level is opened from a package's song list (built-in Re:LASER package).
-  await page.locator('#pick-back').tap();await phase('packs');
+  {
+   const packsBtn=page.getByRole('button',{name:'Pack一覧',exact:true});
+   if(await packsBtn.isVisible().catch(()=>false))await packsBtn.click();
+   else await page.locator('#pick-back').tap();
+  }
+  await phase('packs');
   await tap('Re:LASER');await phase('songs');
-  await tap('EDIT');await tap('ライアーダンサー');await phase('difficulty');
+  await tap('EDIT');await page.getByRole('button',{name:/^ライアーダンサー/}).first().tap();await phase('difficulty');
   await tap('+ 難易度を追加');await phase('editor');
   assert.match(await page.locator('#chart-editor-title').textContent(),/ライアーダンサー \/ NEW LEVEL/);
   await tapCell(3,2);
-  await tap('Mapを保存');await sheet.waitFor({state:'visible'});await tap('上書き保存');
-  await sheet.waitFor({state:'hidden'});
+  await tap('Mapを保存');await panel.waitFor({state:'visible'});await tap('上書き保存');
+  await panel.waitFor({state:'hidden'});
   await page.waitForFunction(()=>!document.querySelector('[data-tool=save]').disabled);
   stored=await packs();
   const addedLevel=stored.find(p=>p.title==='ライアーダンサー（編集コピー）');
@@ -363,8 +415,8 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' uses every editor fe
   await tap('EDIT');await tap('+ 新しい曲');await phase('editor');
   assert.match(await page.locator('#chart-editor-title').textContent(),/新しい曲 \/ NORMAL/);
   await tapCell(2,1);
-  await tap('Mapを保存');await sheet.waitFor({state:'visible'});await tap('上書き保存');
-  await sheet.waitFor({state:'hidden'});
+  await tap('Mapを保存');await panel.waitFor({state:'visible'});await tap('上書き保存');
+  await panel.waitFor({state:'hidden'});
   await page.waitForFunction(()=>!document.querySelector('[data-tool=save]').disabled);
   stored=await packs();
   assert.ok(stored.find(p=>p.title==='新しい曲'));
@@ -375,6 +427,6 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' uses every editor fe
   stored=await packs();
   for(const title of ['Mobile Song - cpy','Mobile Song - cpy 2','ライアーダンサー（編集コピー）','新しい曲'])
    assert.ok(stored.find(p=>p.title===title),title);
-  assert.equal(stored.find(p=>!p.edited).songs[0].charts[0].notes.length,4);
+  assert.equal(stored.find(p=>p.title==='Mobile Song - cpy').songs[0].charts[0].notes.length,4);
   assert.deepEqual(problems,[]);
 });

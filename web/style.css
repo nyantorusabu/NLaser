@@ -5,6 +5,7 @@
 *{box-sizing:border-box}
 body{margin:0}
 main{min-height:100dvh}
+html,body{overscroll-behavior-y:none}
 @keyframes ui-toast-in{from{opacity:0;translate:-50% 10px}to{opacity:1;translate:-50% 0}}
 @keyframes ui-boot-in{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:none}}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.001ms!important;animation-iteration-count:1!important;transition-duration:.001ms!important;scroll-behavior:auto!important}}
@@ -150,8 +151,10 @@ body[data-screen-mode=scratch]:is([data-picker-exit],:not([data-phase=playing],[
 body[data-screen-mode=scratch] :is(.entry,.song-picker,.result,.settings-stage){height:100%;min-height:0}
 
 body[data-phase=editor] :is(.entry,.field,.song-picker,#status,.keys){display:none}
-#chart-editor{position:relative;width:100%;height:100dvh;overflow:hidden;background:#fff}
-body[data-screen-mode=scratch] #chart-editor{height:100%;min-height:0}
+body[data-phase=editor]{position:fixed;inset:0;overflow:hidden}
+body[data-phase=editor] main{min-height:0}
+#chart-editor{position:fixed;inset:0;width:100%;height:100dvh;overflow:hidden;background:#fff;overscroll-behavior-y:none}
+body[data-screen-mode=scratch] #chart-editor{inset:auto;top:50%;left:50%;translate:-50% -50%;width:min(100vw,calc(100dvh * 4 / 3));height:min(100dvh,calc(100vw * 3 / 4))}
 #chart-editor canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;aspect-ratio:auto}
 /* Only the canvas tool layer and the two dialogs' own overlay buttons are
    absolutely positioned invisible inputs. Keeping the selector off dialog
@@ -168,34 +171,22 @@ body[data-screen-mode=scratch] #chart-editor{height:100%;min-height:0}
 #chart-editor [data-tool=grid]{touch-action:none}
 #chart-editor [role=dialog]{position:absolute;inset:0;z-index:1}
 
-#chart-editor .editor-sheet{position:absolute;inset:0;z-index:4;background:#17153b3d;display:grid;place-items:center;padding:14px;box-sizing:border-box}
-#chart-editor .editor-sheet[hidden]{display:none}
-#chart-editor .editor-sheet-card{width:min(460px,100%);max-height:100%;overflow:auto;overscroll-behavior:contain;background:var(--ed-bg,#fff);color:var(--ed-ink,#232064);border:2px solid var(--ed-accent,#6666ff);border-radius:16px;box-shadow:0 18px 44px #0006;padding:14px 16px 16px;display:grid;gap:12px;box-sizing:border-box}
-#chart-editor .editor-sheet-head{display:flex;align-items:center;justify-content:space-between;gap:10px}
-#chart-editor .editor-sheet-head h3{margin:0;font:600 1.05rem MenuPixel,MenuJapanese,system-ui,sans-serif;letter-spacing:.02em;color:var(--ed-accent,#6666ff)}
-#chart-editor .editor-sheet-head button{min-width:44px;min-height:44px;padding:0;border:1.5px solid var(--ed-line,#b8b8c8);border-radius:12px;background:transparent;color:inherit;font:600 1rem system-ui,sans-serif}
-#chart-editor .editor-sheet-head button:hover{background:var(--ed-accent,#6666ff);border-color:var(--ed-accent,#6666ff);color:#fff}
-#chart-editor .editor-sheet-body{display:grid;gap:10px}
-#chart-editor .editor-sheet label{display:grid;gap:4px;font-size:.82rem;font-weight:600}
-#chart-editor .editor-sheet input,#chart-editor .editor-sheet select{font:15px system-ui,sans-serif;min-height:44px;padding:8px 10px;border:1.5px solid var(--ed-line,#b8b8c8);border-radius:10px;background:#fff;color:var(--ed-ink,#232064);box-sizing:border-box;min-width:0;max-width:100%;transition:border-color var(--dur-fast) var(--ease-out),box-shadow var(--dur-fast) var(--ease-out)}
-#chart-editor .editor-sheet :is(input,select):focus-visible{outline:none;border-color:var(--ed-accent,#6666ff);box-shadow:0 0 0 3px var(--ed-panel,#e6efff)}
-#chart-editor .editor-sheet button{min-height:44px;padding:8px 14px;border:1.5px solid var(--ed-accent,#6666ff);border-radius:10px;background:var(--ed-panel,#e6efff);color:var(--ed-ink,#232064);font:600 .92rem system-ui,sans-serif;cursor:pointer;transition:background var(--dur-fast) var(--ease-out),color var(--dur-fast) var(--ease-out),border-color var(--dur-fast) var(--ease-out),transform var(--dur-fast) var(--ease-out)}
-#chart-editor .editor-sheet button:hover{background:var(--ed-accent,#6666ff);color:#fff}
-#chart-editor .editor-sheet button:active{transform:scale(.97)}
-#chart-editor .editor-sheet button.primary{background:var(--ed-accent,#6666ff);color:#fff}
-#chart-editor .editor-sheet button.primary:hover{filter:brightness(1.12)}
-#chart-editor .editor-sheet button.danger{border-color:#c0392b;color:#a52013}
-#chart-editor .editor-sheet button.danger:hover{background:#c0392b;color:#fff}
-#chart-editor .editor-sheet .sheet-row{display:flex;gap:8px;align-items:end;flex-wrap:wrap}
-#chart-editor .editor-sheet .sheet-row>*{flex:1 1 110px}
-#chart-editor .editor-sheet .sheet-row>button{flex:0 0 auto}
-#chart-editor .editor-sheet .sheet-tabs{display:flex;gap:6px;flex-wrap:wrap}
-#chart-editor .editor-sheet .sheet-tabs button{border-radius:999px;padding:8px 14px}
-#chart-editor .editor-sheet .sheet-tabs button[aria-pressed=true]{background:var(--ed-accent,#6666ff);color:#fff}
-#chart-editor .editor-sheet .sheet-note{font-size:.78rem;opacity:.78;margin:0;line-height:1.45}
-#chart-editor .editor-sheet-status{min-height:1.2em;margin:0;font-size:.85rem;font-weight:600;color:#c0392b}
-#chart-editor .editor-sheet-list{display:grid;gap:8px}
-#chart-editor .editor-sheet-item{border:1.5px solid var(--ed-line,#d0d4dc);border-radius:12px;padding:8px;display:grid;gap:8px}
+/* Canvas-drawn editor panels (editor-panels.mjs): visible pixels on Canvas,
+   invisible DOM input layer above it. Only the scrolling body accepts pan-y. */
+#chart-editor .editor-panels{position:absolute;inset:0;z-index:4;touch-action:pan-y;overscroll-behavior:contain}
+#chart-editor .editor-panels[hidden]{display:none}
+#chart-editor .editor-panels>canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;aspect-ratio:auto}
+#chart-editor .editor-panel-layer{position:absolute;inset:0;pointer-events:none}
+#chart-editor .editor-panel-backdrop{position:absolute;inset:0;width:100%;height:100%;opacity:0;padding:0;border:0;touch-action:none;pointer-events:auto}
+#chart-editor .editor-panel-scroll{position:absolute;overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;touch-action:pan-y;scrollbar-width:none;pointer-events:auto;background:transparent}
+#chart-editor .editor-panel-scroll::-webkit-scrollbar{display:none}
+#chart-editor .editor-panel-spacer{width:1px;pointer-events:none}
+#chart-editor .editor-panel-scroll :is(button,input,select){position:absolute;margin:0;padding:0;border:0;opacity:0;min-width:0;min-height:0;background:transparent;color:transparent;-webkit-tap-highlight-color:transparent;font-size:16px}
+#chart-editor .editor-panel-scroll button{touch-action:pan-y}
+#chart-editor .editor-panel-scroll input[type=range]{touch-action:none}
+#chart-editor .editor-panel-scroll input[type=text],#chart-editor .editor-panel-scroll input[type=number]{caret-color:transparent;touch-action:pan-y}
+#chart-editor .editor-panel-scroll input::selection{background:transparent}
+#chart-editor .editor-panel-scroll input::-webkit-outer-spin-button,#chart-editor .editor-panel-scroll input::-webkit-inner-spin-button{appearance:none;margin:0}
 
 #chart-editor .editor-mods{z-index:2}
 #chart-editor .editor-mods [data-mod-back]{left:0;top:0;width:100%;height:52px}
@@ -212,6 +203,28 @@ body[data-screen-mode=scratch] #chart-editor{height:100%;min-height:0}
 #chart-editor .editor-export-menu label{position:relative;display:block;padding:.3rem}
 #chart-editor .editor-export-menu input[type=file]{display:block;width:100%;min-width:0;color:inherit}
 #chart-editor .editor-export-menu input{accent-color:var(--editor-export-ink,#6666ff)}
+#pick-list>button{position:relative}
+.pick-info{position:absolute;right:4px;top:8px;width:56px;height:44px;border-radius:10px;cursor:pointer;touch-action:manipulation}
+#picker-info-dialog{border:0;border-radius:16px;padding:0;width:min(440px,calc(100vw - 28px));max-height:min(92dvh,650px);color:var(--relaser-ink);background:#fff;box-shadow:0 20px 50px #15113266;overflow:hidden}
+#picker-info-dialog::backdrop{background:#17153b3d}
+#picker-info-dialog form{display:flex;flex-direction:column;max-height:min(92dvh,650px);margin:0}
+#picker-info-title{display:block;padding:14px 18px;background:var(--relaser-light);color:#fff;font:16px MenuPixel,MenuJapanese,system-ui,sans-serif;letter-spacing:.04em}
+#picker-info-fields{overflow:auto;overscroll-behavior:contain;padding:10px 14px;display:grid;gap:10px}
+#picker-info-fields label{display:grid;gap:4px;font-size:.84rem;font-weight:700;color:var(--relaser-ink)}
+#picker-info-fields input{min-height:44px;padding:8px 10px;border:1.5px solid var(--relaser-line);border-radius:10px;background:#fff;color:var(--relaser-ink);font:15px system-ui,sans-serif;box-sizing:border-box;min-width:0}
+#picker-info-fields input:focus-visible{outline:none;border-color:var(--relaser-blue);box-shadow:0 0 0 3px var(--relaser-pale)}
+#picker-info-message{margin:0;padding:0 16px;min-height:1.2em;font-size:.85rem;font-weight:600;color:#c0392b}
+#picker-info-dialog footer{display:flex;justify-content:flex-end;gap:8px;padding:10px 14px;border-top:1px solid var(--relaser-line);flex-wrap:wrap}
+#picker-info-dialog footer button{position:static;opacity:1;min-width:64px;min-height:44px;border-radius:999px;color:var(--relaser-ink);background:var(--relaser-line);border:0;padding:0 16px;font:600 .92rem system-ui,sans-serif}
+#picker-info-dialog footer button:hover{background:var(--relaser-light);color:#fff}
+#picker-info-dialog footer button#picker-info-save{background:var(--relaser-blue);color:#fff}
+#picker-info-dialog footer button#picker-info-duplicate{margin-right:auto;background:transparent;border:1.5px solid var(--relaser-line)}
+body[data-ui-style=nodenote] #picker-info-dialog{border-radius:0;box-shadow:0 0 0 1.6px #262626,0 20px 50px #0008}
+body[data-ui-style=nodenote] #picker-info-title{background:#262626;color:#fff;font:700 15px system-ui,sans-serif}
+body[data-ui-style=nodenote] #picker-info-dialog footer button{border-radius:0;background:#e6ebee;color:#262626}
+body[data-ui-style=nodenote] #picker-info-dialog footer button#picker-info-save{background:#262626;color:#fff}
+body[data-ui-style=nodenote] #picker-info-fields input{border-radius:0;border-color:#bfbfbd}
+#chart-editor .editor-panel-fixed :is(button,input){position:absolute;margin:0;padding:0;border:0;opacity:0;min-width:0;min-height:0;background:transparent;color:transparent;pointer-events:auto;touch-action:manipulation}
 #picker-filter-dialog{border:0;border-radius:16px;padding:0;width:min(440px,calc(100vw - 28px));max-height:min(92dvh,650px);color:var(--relaser-ink);background:#fff;box-shadow:0 20px 50px #15113266;overflow:hidden}
 #picker-filter-dialog::backdrop{background:#17153b3d}
 #picker-filter-dialog form{display:flex;flex-direction:column;max-height:min(92dvh,650px);margin:0}
@@ -229,9 +242,6 @@ body[data-screen-mode=scratch] #chart-editor{height:100%;min-height:0}
 
 #chart-editor .editor-event-track{position:absolute;opacity:0;touch-action:pan-y;padding:0}
 #chart-editor .editor-event-track:focus-visible{outline:none}
-#chart-editor .editor-sheet[data-kind=event] .editor-sheet-card{width:min(360px,100%);border-radius:2px;box-shadow:none}
-.editor-event-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(95px,1fr));gap:8px;margin-bottom:12px}
-.editor-event-fields label{display:grid;gap:4px;min-width:0}
 
 /* Canvas draws the score/disclosure. Hit targets are separate, not a second submit button. */
 /* Online record is an adjunct to the result, not a second song picker.

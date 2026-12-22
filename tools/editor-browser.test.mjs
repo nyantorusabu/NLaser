@@ -30,7 +30,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' edits a real local c
    const url=r.request().url();
    if(url.startsWith(address+'/'))return r.continue();
    remoteRequests.push(url);
-   if(/^https:\/\/assets\.scratch\.mit\.edu\/internalapi\/asset\/[a-z0-9]{32}\.(?:wav|mp3)\/get$/.test(url))
+   if(/(?:^https:\/\/assets\.scratch\.mit\.edu\/internalapi\/asset\/[a-z0-9]{32}\.(?:wav|mp3)\/get$|^https:\/\/ne-api\.nyaitter\.jp\/api\/relay\/scratch\/projects\/\d+\/assets\/[a-z0-9]{32}\.(?:wav|mp3)$)/.test(url))
     return r.fulfill({body:wav,contentType:'audio/wav',headers:{'Access-Control-Allow-Origin':'*'}});
    return r.abort();
   });
@@ -83,7 +83,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' edits a real local c
   await title.waitFor();
   const [chooser]=await Promise.all([page.waitForEvent('filechooser',{timeout:8000}),tap('音源を追加・変更')]);
   await chooser.setFiles({name:'invalid-recording.wav',mimeType:'audio/wav',buffer:Buffer.from('invalid')});
-  await page.waitForFunction(()=>document.querySelector('#chart-editor [role=status]')?.textContent==='この音源を読み込めませんでした。');
+  await page.waitForFunction(()=>document.querySelector('#chart-editor > [role=status]')?.textContent==='この音源を読み込めませんでした。');
   assert.equal((await inspect('song-audio')).length,1);
   await page.locator('#chart-editor-recording-file').setInputFiles({name:'edited-recording.wav',mimeType:'audio/wav',buffer:halfWave});
   await page.waitForFunction(()=>document.querySelector('#chart-editor-recording-name')?.textContent==='edited-recording.wav');
@@ -127,7 +127,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' edits a real local c
    await page.locator('[data-export-template] input[type=file]').setInputFiles(process.env.RELASER_SCRATCH_TEMPLATE);
    await page.locator('[data-template-rights]').check();
    const [downloaded]=await Promise.all([page.waitForEvent('download',{timeout:60000}),tap('Scratch用に書き出す')]).catch(async e=>{
-    t.diagnostic(await page.locator('#chart-editor [role=status]').textContent());throw e;
+    t.diagnostic(await page.locator('#chart-editor > [role=status]').textContent());throw e;
    });
    const scratch=new File([await readFile(await downloaded.path())],downloaded.suggestedFilename());
    const project=JSON.parse(await projectText(scratch)),roundTrip=parseProject(project);
