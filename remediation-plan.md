@@ -485,8 +485,53 @@
   brain has been used yet in this remediation; use them only where they
   genuinely help design judgment, under the Untrusted boundary (no
   credentials, personal information, or internal information).
+- 2026-12-23 01:43 JST: Codex became available — `codex` CLI
+  0.164.0-alpha.9, logged in via ChatGPT (Plus subscription),
+  `codex login status` = "Logged in using ChatGPT" (verified by the
+  coordinator). Usable as an Astra-equivalent technical judgment
+  resource for NLaser. First use (completed 01:46 JST): read-only
+  review of the WS8 parser open point (TS-subset parser vs new JS
+  parser + bounded interpreter for direct Plugin execution).
+  Two sessions ran, both exit 0, model gpt-6.1-sol, ~5,300–5,800
+  tokens each; both recommend (b) — new JS parser + bounded
+  interpreter, staged, explicit supported-feature list — because
+  (a) contradicts the decided R1 ("direct execution, fairly freely").
+  Effort ranges: (a) ~1–3 engineer-weeks; (b) ~6–12 engineer-weeks
+  for a limited synchronous JS first version. Full review saved at
+  `local-evidence/codex-ws8-parser-review.md`. CAVEAT: both reviews
+  are PROVISIONAL — Codex could not read the checkout on this VM
+  (code-mode host binary missing), so they rest on the prompt
+  description, not verified source. Only public repo file names
+  were named in the prompt; no credentials, personal data, or
+  production information involved. The choice itself still needs
+  the user's word. Environment notes for future Codex use: needs
+  `< /dev/null` (else it waits on stdin) and
+  `approval_policy="never"` (else it stalls on approval prompts);
+  model-list refresh timeouts and one MCP failure are non-fatal.
 
 ## Status log
+- 2026-12-23 (WS5, unpushed): loader, browser gate and monitors landed;
+  the tutorial gate passes end to end in Node and Chromium. `web/mod-play.mjs`
+  owns the session (permissions ['draw'] only): start() runs the green flag
+  then broadcasts 'MOD' and 'how2play'; each animation frame clears the
+  easyRenderer rows once, pushes CHART.haku / merged 3D.camera /
+  PLAYER.keys.config, and sub-ticks (cap 32) until the forever loop completes
+  one frame; a sandbox error or an uncompleted frame disables the Mod for
+  the chart, never the page. app.mjs ticks the session on the judgment
+  clock, projects with its lens, paints its rows after the precomputed Mod
+  layer, and stops it in stops() and showResult(). MOD_PLAY_ENABLED=false;
+  the editor "再生未対応" label stays honest until the coordinator flips
+  it. Variable API (B5) pinned in web/mod-variable-api.mjs; the tutorial
+  sprite is bundled verbatim by tools/extract-mod-tutorial.mjs (419 blocks,
+  SHA-verified). Correction: the 0/0/1 lens reset sits behind
+  `if @frame == "false"` and only runs inside the tutorial span — outside
+  it the last lens persists. Monitors draw text-only at the original
+  `monitors`-array positions. Evidence: mod subset 69 tests, 63 pass,
+  0 fail, 6 skipped (browser gate skipped without RELASER_BROWSER_DEPS);
+  browser gate 1/1 in Chromium (013chan, arrow down,
+  text, empty frame, exact lens shift); full suite below. Remaining WS5:
+  HOW2 wiring (score/colour/key-state channels), STG via the variable API,
+  the enablement decision.
 - 2026-12-23 (WS5, unpushed): Step 5 renderer landed. `mod-renderer`
   decodes type 2 (text) and type 3 (image) — the type numbers in the plan
   and docs were swapped vs the original (2=text, 3=image, verified from
@@ -655,6 +700,14 @@
   bounded interpreter reusing mod-interpreter.mjs budget machinery.
   The contract does not decide this. WS3 has also landed its first
   commit (6f013c6, one-tap link test).
+- 2026-12-23 01:46 JST: Codex reviewed the parser open point (two
+  sessions, both recommend (b) — new JS parser + bounded interpreter,
+  staged, explicit supported-feature list; (a) only fits if Plugins
+  are redefined as a restricted language). Full review at
+  `local-evidence/codex-ws8-parser-review.md`. PROVISIONAL: Codex
+  could not read the checkout on this VM, so the review rests on the
+  prompt description, not verified source. The choice still needs
+  the user's word; Codex's recommendation is technical input only.
 - 2026-12-22 23:49 JST: WS1 done on branch `muse/remediation-1222`
   (unpushed). Header removed on every picker screen; rail redrawn as the
   original three strokes; sort at original positions; FILTER in the list
@@ -765,3 +818,47 @@
   removal), waveform, metronome, jump-to-beat, autosave indicator, and
   live-browser verification. HEI/DIS stays UNCONFIRMED. Tasks.md D05
   updated.
+- 2026-12-23 (WS3c, the WS3 remainder, commits 1c670a5, d4b6d5c,
+  788c1a7, 3e15594 on branch `muse/remediation-1222`, unpushed):
+  parameterised craft decided and wired in (1c670a5 — WS4's
+  `nodenote-craft.mjs` becomes the real craft: the seven toolbar craft
+  buttons open the `craft` panel with that type preselected, old
+  one-shot values survive only as starting parameters, Apply transforms
+  through undoable `transformSelected`; `craftIntersect` stays
+  one-shot, no Ne:Laser-equivalent parameters). Mod screen as an
+  in-screen Canvas panel (d4b6d5c — new `mods` panel kind, `MapのMod`,
+  add Sprite3/TSMod/API buttons with the 24-source count limit, remove
+  per source, WS5's `readModSource`/model wiring untouched;
+  `web/editor-mod-stage.mjs` and the `.editor-mods` section deleted).
+  Export and Hub posting as an in-screen Canvas panel (788c1a7 — new
+  `export` panel kind, `.rlmap` download, template + rights + `.sb3`
+  export, Hub prepare/submit/receipt in-panel; the transport state
+  machine moved from `web/editor-export-ui.mjs` (deleted) into
+  editor-stage.mjs; closing the panel aborts an in-flight Hub upload).
+  Waveform, metronome, jump-to-beat, autosave indicator (3e15594 —
+  new `editor-waveform.mjs`/`editor-metronome.mjs`/`editor-autosave.mjs`;
+  faint waveform strip down the grid from peaks decoded once per
+  recording file; metronome switch (M key / 試聴 panel / tool) with
+  clicks on the beat clock, accent every fourth beat (4/4 assumption,
+  a design choice); jump-to-beat field in the new `preview` panel (G
+  key / tool); debounced 2 s localStorage backup per chart identity,
+  save indicator shows the backup time while unsaved, save panel
+  offers restore while the backup differs). Evidence: node subsets
+  28/42/43/78 pass, 0 fail across the four commits; the new
+  `editor-preview-panel-browser.test.mjs` covers the panel flow
+  (waveform flag, metronome toggle, jump, autosave backup + reload +
+  restore + export) but skips here (no RELASER_BROWSER_DEPS), so the
+  panel behaviour is unexecuted, not verified. `node
+  tools/package.mjs`, `cargo test --locked`, `sh build.sh` still
+  cannot run here (see WS3b). HEI/DIS check done and left
+  UNCONFIRMED: the pinned original project.json (SHA 7eff6921…) is
+  not on this VM (RELASER_REFERENCE unset) and the NODENOTE 1.0.2
+  reference source has no standalone HEI/DIS identifiers; the only
+  trace is the editor-stage.mjs comment that original main/clc uses
+  HEI ×0.75 on guide heights, so HEI looks like a height multiplier
+  and DIS (distance/zoom) is covered by the zoom control — both
+  recorded as unconfirmed, not decided, and no HEI/DIS slider was
+  added on a guess. Tasks.md D05 updated. REMAINING for WS3: live-
+  browser verification of everything landed (all browser tests skip
+  here) and the HEI/DIS confirmation once the original project.json
+  is available.
