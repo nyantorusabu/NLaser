@@ -114,6 +114,7 @@ class TutorialModSession {
     try { this.sandbox.broadcast('stopPlayer'); } catch { /* teardown: the session is going away */ }
     try { this.sandbox.stop(); } catch { /* teardown */ }
     this.started = false;
+    this.drawRows = [];
     return true;
   }
 
