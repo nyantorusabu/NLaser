@@ -83,42 +83,57 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' keeps picker sort se
   const tap=name=>page.getByRole('button',{name,exact:typeof name==='string'}).tap();
   const type=page.locator('#picker-sort-type'),order=page.locator('#picker-sort-order');
   const labels=()=>page.locator('#pick-list button').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('aria-label')));
+  // A touchscreen tap resolves before the click handler re-sorts the list,
+  // so wait for the chips and the rows to settle instead of reading once.
+  // Also wait out the entry transition, or the next tap is dropped by the
+  // betweenBusy guard while the picker is still entering.
+  const unlocked=()=>page.waitForFunction(()=>{const r=document.querySelector('#song-picker');return r&&!r.inert&&!r.classList.contains('pick-entering')&&!r.classList.contains('pick-exiting');},null,{polling:25,timeout:20000});
   const expect=async (typeValue,orderValue,rows)=>{
-   assert.equal(await type.textContent(),typeValue);
-   assert.equal(await order.textContent(),orderValue);
-   assert.deepEqual(await labels(),rows);
+   await page.waitForFunction(([t,o,rows])=>
+    document.querySelector('#picker-sort-type').textContent===t
+    &&document.querySelector('#picker-sort-order').textContent===o
+    &&JSON.stringify([...document.querySelectorAll('#pick-list button')].map(n=>n.getAttribute('aria-label')))==JSON.stringify(rows),
+    [typeValue,orderValue,rows],{timeout:5000});
+   await unlocked();
   };
   await routeScratchFixtureAudio(page);
   await page.goto('http://127.0.0.1:'+server.address().port);
   await page.waitForFunction(()=>!document.querySelector('#start').disabled,null,{polling:25,timeout:20000});
-  await tap('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
-  assert.equal(await type.isVisible(),false);
-  assert.equal(await order.isVisible(),false);
-  await tap('Re:LASER');await phase('songs');
-  await expect('ID','↑',['Zulu','Alpha','Kappa']);
+  // WS1: PRESS START lands on the ALL Map list directly; there is no Pack
+  // list detour and no back plate. ALL rows are one per song, labelled
+  // with every chart and the Pack, and sort starts at Pack order.
+  await tap('PRESS START');await phase('songs');
+  assert.equal(await type.isVisible(),true);
+  assert.equal(await order.isVisible(),true);
+  const allRows=['Zulu Zenith 9 Beta 2 Re:LASER','Alpha Alpha 4 Re:LASER','Kappa Zero 1 Re:LASER'];
+  await expect('Pack','↑',allRows);
   const prepared=fetched.slice();
-  await tap('Zulu');await phase('difficulty');
+  await tap('Zulu Zenith 9 Beta 2 Re:LASER');await phase('difficulty');
   await expect('ID','↑',['Zenith 9','Beta 2']);
   await type.tap();await expect('name','↑',['Beta 2','Zenith 9']);
   await type.tap();await expect('Lv','↑',['Beta 2','Zenith 9']);
   await order.tap();await expect('Lv','↓',['Zenith 9','Beta 2']);
   assert.deepEqual(fetched,prepared,'sorting creates no score downloads');
-  await page.locator('#pick-back').tap();await phase('songs');
-  await expect('ID','↑',['Zulu','Alpha','Kappa']);
-  await type.tap();await expect('Lv','↑',['Kappa Zero 1','Zulu Beta 2','Alpha Alpha 4','Zulu Zenith 9']);
-  await order.tap();await expect('Lv','↓',['Zulu Zenith 9','Alpha Alpha 4','Zulu Beta 2','Kappa Zero 1']);
-  await type.tap();await expect('name','↓',['Zulu','Kappa','Alpha']);
-  await type.tap();await expect('ID','↓',['Kappa','Alpha','Zulu']);
-  await order.tap();await type.tap();await expect('Lv','↑',['Kappa Zero 1','Zulu Beta 2','Alpha Alpha 4','Zulu Zenith 9']);
+  await page.keyboard.press('Escape');await phase('songs');
+  await expect('Pack','↑',allRows);
+  await type.tap();await expect('ID','↑',allRows);
+  await type.tap();await expect('Lv','↑',['Kappa Zero 1 Re:LASER','Alpha Alpha 4 Re:LASER','Zulu Zenith 9 Beta 2 Re:LASER']);
+  await order.tap();await expect('Lv','↓',allRows);
+  await type.tap();await expect('name','↓',['Zulu Zenith 9 Beta 2 Re:LASER','Kappa Zero 1 Re:LASER','Alpha Alpha 4 Re:LASER']);
+  await type.tap();await expect('Pack','↓',[...allRows].reverse());
+  await order.tap();await expect('Pack','↑',allRows);
+  await type.tap();await expect('ID','↑',allRows);
   await page.evaluate(()=>{
    window.pickerPhases=[];
    new MutationObserver(()=>pickerPhases.push(document.body.dataset.phase))
      .observe(document.body,{attributes:true,attributeFilter:['data-phase']});
   });
-  await tap('Zulu Beta 2');await phase('playing');
+  await tap('Zulu Zenith 9 Beta 2 Re:LASER');await phase('difficulty');
+  await tap('Beta 2');await phase('playing');
   assert.equal(await page.locator('#play-title').textContent(),'Zulu / Beta');
   assert.deepEqual(fetched,['/api/original-catalogue'],'play uses its already prepared score');
-  assert.ok(!(await page.evaluate(()=>pickerPhases)).includes('difficulty'));
-  await page.locator('#stop').tap();await phase('difficulty');
-  await expect('Lv','↓',['Zenith 9','Beta 2']);
+  assert.deepEqual(await page.evaluate(()=>pickerPhases),['difficulty','starting','playing'],'a Level row launches directly from the Map list');
+  await page.locator('#stop').tap();await phase('songs');
+  // Launched from ALL, so stopping returns to the ALL list with its sort.
+  await expect('ID','↑',allRows);
  });

@@ -56,10 +56,9 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' draws both source-ti
    CanvasRenderingContext2D.prototype.fillRect=function(x,y,w,h){
     if(this.canvas.id==='picker-canvas'){
      const m=this.getTransform();
-     if(x===0&&y===0&&w>20&&h>150)window.pickerFrame={rows:[],top:null,right:null};
+     if(x===0&&y===0&&w>20&&h>150)window.pickerFrame={rows:[],right:null};
      else if(window.pickerFrame){
-      if(x===0&&y===0&&h===95)pickerFrame.top=m.f/m.d;
-      else if(w===20&&h>90)pickerFrame.right=m.e/m.a;
+      if(w===20&&h>90)pickerFrame.right=m.e/m.a;
       else if(h===50&&y>0)pickerFrame.rows.push({x:m.e/m.a,color:this.fillStyle});
      }
     }
@@ -91,93 +90,59 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' draws both source-ti
   // The title landing ring and Map list entrance finish before interaction.
   await move(620);
   assert.equal(await page.locator('#song-picker').evaluate(el=>el.inert),false);
-  // Open the secondary Pack list and a Pack's song list through the authored transitions.
-  await page.getByRole('button',{name:'Pack一覧',exact:true}).tap();
-  await move(600);
-  assert.equal(await page.locator('body').getAttribute('data-phase'),'songs');
-  await move(1);
-  assert.equal(await page.locator('body').getAttribute('data-phase'),'songs');
-  await move(33);await wait('packs');
-  assert.equal(await page.locator('#song-picker').evaluate(el=>el.inert),true);
-  await move(601);
-  assert.equal(await page.locator('#song-picker').evaluate(el=>el.inert),false);
-  await page.getByRole('button',{name:'Re:LASER',exact:true}).tap();
-  await move(600);
-  assert.equal(await page.locator('body').getAttribute('data-phase'),'packs');
-  await move(1);
-  assert.equal(await page.locator('body').getAttribute('data-phase'),'packs');
-  await move(33);await wait('songs');
-  assert.equal(await page.locator('#song-picker').evaluate(el=>el.inert),true);
-  assert.deepEqual(await stageOpacity('#song-picker'),noExtraFade,'row choreography is not multiplied by wrapper opacity');
-  assert.equal((await page.evaluate(()=>pickerFrame.rows[0])).x,360);
-  await move(601);
-  assert.equal(await page.locator('#song-picker').evaluate(el=>el.inert),false);
-  const song=page.getByRole('button',{name:'ライアーダンサー',exact:true});
-  const second=page.getByRole('button',{name:'Synthetic second song',exact:true});
-  const difficulty=page.getByRole('button',{name:/^easy/i});
+  // WS1: no Pack list detour — packs are not reachable from ALL via the UI
+  // any more, so the transition checks below cover songs↔difficulty only.
+  const song=page.getByRole('button',{name:'ライアーダンサー EASY 3 Re:LASER',exact:true});
   const locked=()=>page.locator('#song-picker').evaluate(el=>el.inert);
   const phase=()=>page.locator('body').getAttribute('data-phase');
   const frame=()=>page.evaluate(()=>pickerFrame);
   const same=(v,expected)=>assert.ok(Math.abs(v-expected)<1e-3,[v,expected]);
-  const {x,y,width,height}=await second.boundingBox();
+  // WS1: in ALL the song row opens the difficulty screen directly — the
+  // phase changes at once and the difficulty row enters from the right
+  // (pickerEntrance: 360 → 90 at 300ms → 0), without locking the picker.
+  // Escape starts the difficulty exit instead (difficultyExit: 180 at
+  // 300ms, 720 at 600ms) with the picker locked; the Map list enters once
+  // the exit finishes at 1000ms. The repeated-input checks of the old Pack
+  // flow do not apply here: ALL rows never went through the adjacent lock.
   await song.tap();
-  assert.equal(await phase(),'songs');
-  assert.equal(await locked(),true);
-  await page.touchscreen.tap(x+width/2,y+height/2);
-  await page.keyboard.press('Escape');
-  await move(300);
+  assert.equal(await phase(),'difficulty');
+  assert.equal(await locked(),false);
   let f=await frame();
-  assert.equal(f.rows.length,2);
-  same(f.rows[0].x,45);same(f.rows[1].x,180);same(f.right,0);
-  assert.equal(f.rows[0].color,'#6666ff');
-  same(f.top,-54);
-  await page.setViewportSize({width:800,height:420});
-  const wideTravel=(800/(420/360)-20-111)/349;
-  const sameWideRow=(v,x)=>same(v,x*wideTravel);
-  await move(299);
-  assert.equal(await phase(),'songs');
-  await move(350); // Delay the next frame past the nominal outgoing boundary.
-  assert.equal(await phase(),'songs');
-  await move(33);await wait('difficulty');
-  assert.equal(await locked(),true);
-  f=await frame();sameWideRow(f.rows[0].x,360);same(f.top,-216);same(f.right,0);
-  await page.keyboard.press('Escape');
-  // A queued activation of a hidden hit target must not start gameplay.
-  await difficulty.evaluate(el=>el.click());
+  assert.equal(f.rows.length,1);
+  same(f.rows[0].x,360);same(f.right,0);
   await move(300);
-  f=await frame();sameWideRow(f.rows[0].x,90);same(f.top,-54);same(f.right,0);
-  await move(299);assert.equal(await locked(),true);
-  await move(2);assert.equal(await locked(),false);
-  assert.equal(await page.locator('#pick-title').textContent(),'ライアーダンサー');
-
-  await page.locator('#pick-back').tap();
+  f=await frame();same(f.rows[0].x,90);same(f.right,0);
+  await move(301);
+  f=await frame();assert.ok(Math.abs(f.rows[0].x)<1e-2);
   assert.equal(await phase(),'difficulty');
   await page.keyboard.press('Escape');
-  await move(300);
-  f=await frame();sameWideRow(f.rows[0].x,180);same(f.top,-54);same(f.right,0);
-  await move(301);assert.equal(await phase(),'difficulty');
-  await move(33);await wait('songs');
-  f=await frame();sameWideRow(f.rows[0].x,360);same(f.right,0);
-  same(f.top,-216);
   assert.equal(await locked(),true);
   await move(300);
-  f=await frame();sameWideRow(f.rows[0].x,90);same(f.right,0);
-  await move(301);
-  assert.equal(await locked(),false);
-  assert.equal(await song.evaluate(el=>el===document.activeElement),true);
-  await page.locator('#pick-back').tap();
+  f=await frame();same(f.rows[0].x,180);same(f.right,0);
+  assert.equal(await phase(),'difficulty');
+  await move(300);
+  f=await frame();same(f.rows[0].x,720);same(f.right,0);
+  await move(401);await move(33);
   assert.equal(await phase(),'songs');
-  await move(601);assert.equal(await phase(),'songs');
-  await move(33);await wait('packs');
-  assert.equal(await phase(),'packs');
-  assert.equal(await page.locator('#pick-back').isVisible(),false);
-  f=await frame();sameWideRow(f.rows[0].x,360);same(f.right,0);
   assert.equal(await locked(),true);
-  await move(601);assert.equal(await locked(),false);
-  await page.getByRole('button',{name:'Re:LASER',exact:true}).tap();
-  await move(601);await move(33);await wait('songs');await move(601);
+  f=await frame();assert.equal(f.rows.length,2);same(f.rows[0].x,360);
+  assert.equal(await page.locator('#pick-title').textContent(),'ALL');
+  await move(601);
+  assert.equal(await locked(),false);
+  f=await frame();same(f.rows[0].x,0);
+  assert.equal(await song.evaluate(el=>el===document.activeElement),true);
+
+  // Second round repeats the same choreography.
+  await song.tap();
+  assert.equal(await phase(),'difficulty');
+  await move(601);
+  await page.keyboard.press('Escape');
+  await move(1001);await move(33);
+  assert.equal(await phase(),'songs');
+  await move(601);
+  assert.equal(await locked(),false);
   assert.deepEqual(await page.evaluate(()=>pickerPhases.filter(p=>p==='songs'||p==='difficulty')),
-   ['songs','songs','difficulty','songs','songs']);
+   ['songs','difficulty','songs','difficulty','songs']);
 
   // Motion reduction retains direct, keyboard-accessible navigation.
   await page.emulateMedia({reducedMotion:'reduce'});

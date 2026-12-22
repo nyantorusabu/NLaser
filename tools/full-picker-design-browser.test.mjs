@@ -58,12 +58,23 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' preserves original p
  };
  await page.goto('http://127.0.0.1:'+server.address().port);
  await page.locator('#boot-loader').waitFor({state:'hidden'});
- await btn('PRESS START').tap();await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');await btn('Re:LASER').tap();await phase('songs');
- await btn('ライアーダンサー').waitFor();
+ await btn('PRESS START').tap();await phase('songs');
+ await page.getByRole('button',{name:'ライアーダンサー EASY 3 Re:LASER',exact:true}).waitFor();
  assert.equal(await page.locator('#picker-account').count(),0,'no invisible Account shortcut either');
+ // WS1: no header and no back plate anywhere on the picker. The point that
+ // used to be the back plate (40,52) now hits no button at all.
+ assert.equal(await page.evaluate(([x,y])=>document.elementFromPoint(x,y)?.closest('button')?.id,[40,52]),undefined);
+ // FILTER lives in the list footer (B3): below the sort chip, at the bottom.
+ const sortBox=await page.locator('#picker-sort-type').boundingBox(),filterBox=await page.locator('#picker-filter').boundingBox(),canvasBox=await canvas.boundingBox();
+ assert.ok(filterBox&&sortBox&&canvasBox);
+ assert.ok(filterBox.y>sortBox.y+sortBox.height);
+ assert.ok(filterBox.y+filterBox.height<=canvasBox.y+canvasBox.height+1);
  // Samples are stage units. The original slopes into the vertical rail over
  // several pixels. The white sort face has gray backing above, below and left.
- const [outside,inside,vertical,grayLeft,grayBelow,face]=await rgb([[87,142],[79,142],[85,154],[422,24],[427,31],[426,26]]);
+ // The rail starts at the original's height: (2,111) is white under the
+ // original's round-capped strokes, blue under the old angular polygon.
+ const [outside,inside,vertical,grayLeft,grayBelow,face,railStart]=await rgb([[87,142],[79,142],[85,154],[422,24],[427,31],[426,26],[2,111]]);
+ assert.deepEqual(railStart,[255,255,255]);
  assert.deepEqual(outside,[255,255,255]);
  assert.deepEqual(inside,[170,204,255]);
  assert.deepEqual(vertical,[170,204,255]);
@@ -75,7 +86,6 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' preserves original p
  const edge=await canvas.evaluate(c=>{const b=c.getBoundingClientRect(),u=Math.min(b.width/480,b.height/360);
   return [b.x+58*u,b.y+12*u,b.x+40*u,b.y+52*u];});
  assert.equal(await page.evaluate(([x,y])=>document.elementFromPoint(x,y)?.closest('button')?.id,edge),'picker-settings');
- assert.equal(await page.evaluate(a=>document.elementFromPoint(a[2],a[3])?.closest('button')?.id,edge),'pick-back');
  await page.touchscreen.tap(edge[0],edge[1]);await phase('settings');await page.locator('#settings-close').tap();await phase('songs');
  await page.waitForFunction(()=>window.editAngle===0);
  const edit=btn('EDIT'),box=await edit.boundingBox();
@@ -97,7 +107,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' preserves original p
  await page.mouse.move(230,115);
  await shot('picker-full-portrait');
  await page.locator('#picker-sort-type').tap();
- assert.match(await page.locator('#picker-sort-type').textContent(),/Lv|LEVEL/i);
+ assert.equal(await page.locator('#picker-sort-type').textContent(),'ID');
  await page.locator('#picker-sort-order').tap();
  assert.match(await page.locator('#picker-sort-order').textContent(),/↓/);
 

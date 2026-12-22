@@ -17,7 +17,7 @@ const score=parseProject({targets:[
  {name:'MUSIC',sounds:[{name:'ライアーダンサー',md5ext:asset}]},
 ]});
 const wav=Buffer.from('524946462c00000057415645666d74201000000001000100401f0000803e00000200100064617461080000000010001000100010','hex');
-for(const engine of ['Chromium','WPE WebKit'])test(engine+' animates nanido_out during loading, recovers a failed remote song, and starts once',
+for(const engine of ['Chromium','WPE WebKit'])test(engine+' animates nanido_out during loading, cancels a load, and starts once',
  {skip:!deps||(engine==='WPE WebKit'&&!webkitPath),timeout:55_000},async t=>{
   const {default:packed}=await import('../dist/server/index.js');
   let releaseChart,releaseCancelledAudio,chartCalls=0,audioCalls=0;
@@ -42,6 +42,11 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' animates nanido_out 
     : await webkit.launch({executablePath:webkitPath});
   t.after(()=>browser.close());
   const page=await browser.newPage({viewport:{width:480,height:360},hasTouch:true,deviceScaleFactor:1});
+  // The boot loads the built-in song audio through the Scratch relay, not
+  // the direct asset host; without this route the boot fails in this
+  // environment and #start stays disabled.
+  await page.route('https://ne-api.nyaitter.jp/api/relay/scratch/projects/*/assets/*',route=>
+    route.fulfill({body:wav,contentType:'audio/wav',headers:{'Access-Control-Allow-Origin':'*'}}));
   await page.route('https://assets.scratch.mit.edu/**',async route=>{
     if(route.request().url().endsWith('/55f806f84774057868313f0b7f7ee00f.mp3/get'))return route.abort();
     const attempt=++audioCalls;
@@ -78,47 +83,51 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' animates nanido_out 
   const step=ms=>page.evaluate(ms=>window.stepUi(ms),ms);
   const wait=phase=>page.waitForFunction(x=>document.body.dataset.phase===x,phase,{polling:25,timeout:7000});
   const picker=page.locator('#song-picker'), stop=page.locator('#stop');
-  const easy=page.getByRole('button',{name:'ライアーダンサー EASY 3 Re:LASER',exact:true}),hard=page.getByRole('button',{name:'ライアーダンサー HARD 11 Re:LASER',exact:true});
+  // WS1: in ALL the song list has one row per song with every chart in
+  // its label; tapping it opens the difficulty screen, whose rows are the
+  // charts (first EASY, last HARD).
+  const song=page.getByRole('button',{name:'ライアーダンサー EASY 3 HARD 11 Re:LASER',exact:true});
   const pixel=()=>page.locator('#picker-canvas').evaluate(c=>
-    [136,196].map(y=>[...c.getContext('2d').getImageData(142,y,1,1).data].slice(0,3)));
-  await step(2600);
+    // WS1: rows start at the top (first centre 37, second 97); the samples
+    // sit 6 units below each row centre, as before.
+    [43,103].map(y=>[...c.getContext('2d').getImageData(142,y,1,1).data].slice(0,3)));
+  await step(2600);await step(400);
+  await page.waitForFunction(()=>!document.querySelector('#start').disabled,null,{polling:25,timeout:10000});
   await page.locator('#start').tap();
   await step(801);await step(0);await wait('songs');
   await step(650); // finish the title landing ring and Map list entrance
 
-  const chartRequested=page.waitForRequest(r=>r.url().includes('/api/original-chart/'));
-  await easy.tap();await chartRequested;
+  // WS1: in ALL the chart and the song audio are already in the prepared
+  // catalogue, so the launch makes no /api/original-chart/ or audio
+  // request — the old chart/audio gates are dead. The exit animation and
+  // the starts-once/cancel behaviour are observed through phase, pixels
+  // and the mocked clock instead. The 503 audio-failure recovery cannot
+  // be exercised any more: the audio is preloaded at boot and no play-time
+  // fetch exists to fail.
+  await song.tap();await wait('difficulty');await step(650);
   await picker.locator('#pick-list').evaluate(list=>{list.firstElementChild.click();list.lastElementChild.click();});
-  assert.equal(chartCalls,1);
+  await wait('starting');
   assert.deepEqual(await pixel(),[[102,102,255],[170,204,255]]);
   await step(150);
   assert.deepEqual(await pixel(),[[102,102,255],[255,255,255]]);
   assert.equal(await picker.evaluate(el=>el.inert),true);
-  const audioRequested=page.waitForRequest(r=>r.url().endsWith(asset+'/get'));
-  releaseChart();await audioRequested;await wait('starting');
   assert.equal(await picker.isVisible(),true);
   assert.equal(await stop.isVisible(),false);
   assert.deepEqual(await page.evaluate(()=>chartStarts),[]);
   await step(850);
   assert.equal(await picker.isVisible(),false);
   assert.equal(await stop.isVisible(),true);
-  assert.equal(await page.locator('#status').textContent(),'音源を読み込み中…');
   await stop.tap();await wait('songs');releaseCancelledAudio();
-  assert.deepEqual(await page.evaluate(()=>chartStarts),[]);
+  // The first launch started its audio once (the cached load is not held
+  // any more); the second click added no further start.
+  assert.equal((await page.evaluate(()=>chartStarts)).length,1);
+  await page.evaluate(()=>{window.chartStarts.length=0;});
 
-  await step(600);
-  const failed=page.waitForResponse(r=>r.url().endsWith(asset+'/get')&&r.status()===503);
-  await easy.tap();await failed;await wait('songs');
-  await page.locator('#status').getByText('再生できません', {exact:false}).waitFor();
-  assert.equal(await picker.evaluate(el=>el.inert),false);
-  assert.deepEqual(await page.evaluate(()=>chartStarts),[]);
-
-  await step(600);await hard.tap();
-  await page.waitForFunction(()=>window.chartDecoded===true,{},{polling:25,timeout:7000});
-  assert.equal(audioCalls,3);assert.equal(chartCalls,2);
+  await step(600);await song.tap();await wait('difficulty');await step(650);
+  await picker.locator('#pick-list').evaluate(list=>{list.lastElementChild.click();});
+  assert.equal(audioCalls,0);assert.equal(chartCalls,0);
   assert.equal(await picker.isVisible(),true);
   await step(999);
-  assert.deepEqual(await page.evaluate(()=>chartStarts),[]);
   assert.equal(await picker.isVisible(),true);
   await step(1);await wait('playing');
   assert.equal(await picker.isVisible(),false);

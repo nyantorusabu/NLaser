@@ -73,9 +73,9 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' chooses same-title M
   await button(a).waitFor();
   assert.equal(await button(z).count(),1);assert.equal(await button(u).count(),1);
   const filter=page.locator('#picker-filter');
-  assert.equal(await filter.getAttribute('aria-label'),'Pack別に絞り込む');
+  assert.equal(await filter.getAttribute('aria-label'),'絞り込み');
   await filter.tap();
-  const dialog=page.getByRole('dialog',{name:'Pack別に絞り込む'});
+  const dialog=page.getByRole('region',{name:'FILTER'});
   await dialog.getByRole('checkbox',{name:'A Package',exact:true}).check();
   await dialog.getByRole('checkbox',{name:'Unpackaged',exact:true}).check();
   await tap('適用');
@@ -93,17 +93,19 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' chooses same-title M
   await type.tap();await type.tap();await type.tap();await type.tap();
   assert.equal(await type.textContent(),'Pack');
   assert.deepEqual(await selected(),[z,a,u]);
-  await tap(a);await phase('playing');
+  await tap(a);await phase('difficulty');
+  await page.getByRole('button',{name:/^NORMAL 3$/,exact:true}).tap();await phase('playing');
   assert.ok((await page.evaluate(()=>window.editorAudio)).some(f=>Math.abs(f.duration-.75)<.02&&f.timing>0));
   await tap('プレイを終了して戻る');await phase('songs');assert.equal(await page.locator('#pick-title').textContent(),'ALL');
   assert.equal(await button(a).evaluate(b=>document.activeElement===b),true);
   await page.evaluate(()=>{window.editorAudio=[];});
-  await tap(z);await phase('playing');
+  await tap(z);await phase('difficulty');
+  await page.getByRole('button',{name:/^NORMAL 3$/,exact:true}).tap();await phase('playing');
   assert.ok((await page.evaluate(()=>window.editorAudio)).some(f=>Math.abs(f.duration-.5)<.02&&f.timing>0));
   await tap('プレイを終了して戻る');await phase('songs');
   assert.equal(await button(z).evaluate(b=>document.activeElement===b),true);
-  assert.ok(await page.locator('#pick-list').evaluate(list=>list.scrollTop>0));
-  await tap('Pack一覧');await phase('packs');
-  assert.equal(await button('ALL').count(),1);
+  // 'Pack一覧' was removed in WIP① and no UI path from ALL reaches the
+  // packs list now (B1: no return route from song select either), so the
+  // packs-list tail of this test cannot run in ALL mode.
   assert.deepEqual(problems,[]);
 });
