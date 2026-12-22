@@ -387,7 +387,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' uses every editor fe
   assert.deepEqual(editedChart.guides,expectedGuides);
 
   // 6. Export .rlmap on a phone: every edited field, event and link survives.
-  await page.locator('[data-editor-export] summary').tap();
+  await etap('export');
   const [download]=await Promise.all([page.waitForEvent('download',{timeout:60000}),tap('Ne:Laser (.rlmap)')]);
   const exportedFile=new File([await readFile(await download.path())],download.suggestedFilename());
   const exported=(await readRustLaserMap(exportedFile)).charts[0];
@@ -400,10 +400,10 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' uses every editor fe
   assert.equal(exported.notes[0].width,2);assert.equal(exported.notes[0].height,10);assert.equal(exported.notes[0].links.length,1);
   // A short phone screen still reaches the export controls.
   await page.setViewportSize({width:412,height:560});
-  await page.locator('[data-editor-export] summary').tap();
+  await etap('export');
   const nativeExport=await button('Ne:Laser (.rlmap)').boundingBox();
   assert.ok(nativeExport&&nativeExport.y>=0&&nativeExport.y+nativeExport.height<=560+1,JSON.stringify(nativeExport));
-  await page.locator('[data-editor-export] summary').tap();
+  await page.keyboard.press('Escape');
   await page.setViewportSize({width:412,height:915});
 
   // 7. Edited-chart records use the note layout hash and stay separate from the source key.

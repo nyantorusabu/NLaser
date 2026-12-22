@@ -7,6 +7,7 @@ import {pathToFileURL} from 'node:url';
 import {readFile} from 'node:fs/promises';
 import {wav} from './scratch-audio-fixture.mjs';
 import {parseProject,parseRows,projectText,readNativeModMember,readRustLaserMap,readScratchAudio} from '../web/charts.mjs';
+import {tapEditorTool} from './editor-test-route.mjs';
 import {writeNativeMap} from '../web/native-map.mjs';
 
 const deps=process.env.RELASER_BROWSER_DEPS,wpe=process.env.RELASER_WEBKIT_PATH,template=process.env.RELASER_SCRATCH_TEMPLATE;
@@ -46,7 +47,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' downloads portable a
   await phase('songs');
   await btn('EDIT').tap();await btn(title+' EASY 2 Unpackaged').tap();await phase('editor');
  };
- const exportMenu=()=>page.locator('[data-editor-export] summary').tap();
+ const exportMenu=()=>tapEditorTool(page,'export');
  const getDownload=async name=>{
   const [download]=await Promise.all([page.waitForEvent('download',{timeout:60000}),btn(name).tap()]).catch(async e=>{
    t.diagnostic(await page.locator('#chart-editor [role=status]').textContent());throw e;
@@ -54,10 +55,10 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' downloads portable a
   return new File([await readFile(await download.path())],download.suggestedFilename());
  };
  const scratchSetup=async()=>{
-  await exportMenu();await btn('Scratch (.sb3)').tap();
+  await exportMenu();
   if(template){
-   await page.locator('[data-export-template] input[type=file]').setInputFiles(template);
-   await page.locator('[data-template-rights]').check();
+   await page.locator('#chart-editor-export-template').setInputFiles(template);
+   await page.getByRole('checkbox',{name:'同梱素材の再配布権限がある'}).check();
   }
  };
  await open('Portable QA',await part('Portable QA'));

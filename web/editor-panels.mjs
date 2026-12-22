@@ -244,6 +244,7 @@ export function mountEditorPanels(root,api){
   if(s.kind==='note')return 'ノーツ属性・リンク';
   if(s.kind==='craft')return 'クラフト';
   if(s.kind==='mods')return 'MapのMod';
+  if(s.kind==='export')return '書き出し';
   if(s.kind==='events')return 'イベント編集';
   if(s.kind==='event'){
    const type=s.eventType;
@@ -309,7 +310,7 @@ export function mountEditorPanels(root,api){
     draws.push(g=>fitText(g,text,align==='center'?x:x,align==='center'?x:yy+size/2,size,max,align,color,weight));
    },
    // Field: small label above a drawn value box; the real input is invisible on top.
-   field({key,label,aria,value,type='text',inputmode='decimal',onInput,onChange,onEnter,x=0,width=contentW,labelSize=10.5,boxH=36}){
+   field({key,label,aria,value,type='text',inputmode='decimal',maxlength,onInput,onChange,onEnter,x=0,width=contentW,labelSize=10.5,boxH=36}){
     const yy=y,labelY=yy+labelSize/2+1;
     draws.push(g=>fitText(g,label,x,labelY,labelSize,width,'left',theme.sub,700));
     const boxY=yy+labelSize+5;
@@ -318,7 +319,7 @@ export function mountEditorPanels(root,api){
      g.strokeStyle=theme.line;g.lineWidth=1.2;g.stroke();
      fitText(g,value,x+10,boxY+boxH/2,15,width-20,'left',theme.ink,600);
     });
-    nodes.push({key:'input:'+(key),kind:'input',type,inputmode,aria,value,
+    nodes.push({key:'input:'+(key),kind:'input',type,inputmode,maxlength,aria,value,
      x,y:boxY,w:width,h:boxH,onInput,onChange,onEnter});
     y=boxY+boxH+8;
    },
@@ -362,6 +363,25 @@ export function mountEditorPanels(root,api){
      maxBottom=Math.max(maxBottom,y);y=keep;x+=w+gap;
     }
     y=maxBottom;
+   },
+   // Checkbox: drawn box + check + wrapped label; the real input is
+   // invisible over the whole row, so the row is the touch target.
+   checkbox({key,label,aria=label,checked=false,disabled=false,onChange,size=12}){
+    const yy=y,box=20,lines=wrapText(ctx,label,size,contentW-box-10,600);
+    const h=Math.max(44,lines.length*(size+4)+8);
+    const textStart=yy+(h-lines.length*(size+4))/2+size/2;
+    draws.push(g=>{
+     const boxY=textStart-size/2-box/2;
+     roundRect(g,0,boxY,box,box,4);g.fillStyle=theme.field;g.fill();
+     g.strokeStyle=disabled?theme.sub:theme.line;g.lineWidth=1.4;g.stroke();
+     if(checked){
+      g.strokeStyle=disabled?theme.sub:theme.accent;g.lineWidth=2.4;g.lineCap='round';g.lineJoin='round';
+      g.beginPath();g.moveTo(4,boxY+box/2);g.lineTo(9,boxY+box/2+5);g.lineTo(16,boxY+box/2-5);g.stroke();
+     }
+     lines.forEach((ln,i)=>fitText(g,ln,box+10,textStart+i*(size+4),size,contentW-box-10,'left',disabled?theme.sub:theme.ink,600));
+    });
+    if(!disabled)nodes.push({key:'checkbox:'+key,kind:'checkbox',aria,checked,x:0,y:yy,w:contentW,h,onChange});
+    y=yy+h+8;
    },
   };
   try{ buildContent(b,state,model,api); }
@@ -558,6 +578,56 @@ export function mountEditorPanels(root,api){
     }
    }
    if(s.message)b.note(s.message,{color:theme.danger});
+   b.button({key:'close',label:'閉じる',onClick:closePanel});
+   return;
+  }
+  if(s.kind==='export'){
+   // Export lives in the editor screen, as a dock panel — the Hub draft
+   // and the Scratch template stay reachable here, nothing takes over
+   // the screen. The transport state (busy, prepared draft, upload) is
+   // owned by the editor (api.getExportState / setExportState); this
+   // panel only shows it and calls back.
+   const ex=api.getExportState?.()??{};
+   const busy=Boolean(ex.busy);
+   const form=s.exportForm??(s.exportForm={title:'',version:'1.0',description:'',license:''});
+   b.heading('書き出し');
+   b.button({key:'exportRlmap',label:'Ne:Laser (.rlmap)',disabled:busy,
+    onClick:()=>api.exportSave?.('rlmap')});
+   b.button({key:'exportSb3Pick',label:'テンプレートを選ぶ',disabled:busy,
+    onClick:()=>api.exportPickTemplate?.()});
+   if(ex.templateName)b.note('テンプレート: '+ex.templateName);
+   b.checkbox({key:'exportTemplateRights',label:'同梱素材の再配布権限がある',
+    checked:ex.templateApproved,disabled:busy,
+    onChange:checked=>api.exportSetTemplateApproval?.(checked)});
+   b.button({key:'exportSb3',label:'Scratch用に書き出す',
+    disabled:busy||!ex.hasTemplate||!ex.templateApproved,
+    onClick:()=>api.exportSave?.('sb3')});
+   if(ex.canUpload){
+    b.heading('Ne:Hub に投稿');
+    b.button({key:'exportHub',label:'Ne:Hub に投稿',disabled:busy,
+     onClick:()=>api.exportStartHub?.()});
+    if(s.exportDraft){
+     const draft=s.exportDraft;
+     b.note(draft.user.displayName+' として投稿 ・ '+new Intl.NumberFormat('ja-JP').format(draft.fileBytes)+' B');
+     b.field({key:'hubTitle',label:'作品名',value:form.title,type:'text',inputmode:'text',maxlength:160,
+      onChange:value=>{form.title=value;api.repaint?.();}});
+     b.field({key:'hubVersion',label:'バージョン',value:form.version,type:'text',inputmode:'text',maxlength:64,
+      onChange:value=>{form.version=value;api.repaint?.();}});
+     b.field({key:'hubDescription',label:'説明',value:form.description,type:'text',inputmode:'text',maxlength:2000,
+      onChange:value=>{form.description=value;api.repaint?.();}});
+     b.field({key:'hubLicense',label:'ライセンス・配布条件',value:form.license,type:'text',inputmode:'text',maxlength:250,
+      onChange:value=>{form.license=value;api.repaint?.();}});
+     b.checkbox({key:'exportHubRights',label:'譜面・音源・素材の配布権限がある',
+      checked:ex.hubRights,disabled:busy,
+      onChange:checked=>api.exportSetHubRights?.(checked)});
+     b.button({key:'exportHubSubmit',label:'この内容で審査に送る',
+      disabled:busy||!ex.hubRights||!form.title.trim()||!form.version.trim()||!form.license.trim(),
+      onClick:()=>api.exportSubmit?.({...form})});
+    }
+   }
+   if(s.exportStatus)b.note(s.exportStatus);
+   if(s.exportReceipt)b.button({key:'exportReceipt',label:'Ne:Hubで提出した版を確認',
+    onClick:()=>api.exportOpenReceipt?.()});
    b.button({key:'close',label:'閉じる',onClick:closePanel});
    return;
   }
@@ -907,6 +977,12 @@ export function mountEditorPanels(root,api){
 
  // ---- DOM layer sync -------------------------------------------------------
  function createElement(node){
+  if(node.kind==='checkbox'){
+   const el=document.createElement('input');
+   el.type='checkbox';
+   el.addEventListener('change',()=>{const n=el.__node;n?.onChange?.(el.checked,el);});
+   return el;
+  }
   if(node.kind==='input'){
    const el=document.createElement('input');
    el.type=node.type??'text';
@@ -939,8 +1015,12 @@ export function mountEditorPanels(root,api){
    if(el.dataset.key!==node.key)el.dataset.key=node.key;
    if(node.kind==='button'&&node.active!==undefined)el.setAttribute('aria-pressed',String(Boolean(node.active)));
    const aria=node.aria??'';if(el.getAttribute('aria-label')!==aria)el.setAttribute('aria-label',aria);
+   if(node.kind==='checkbox'){
+    if(el.checked!==Boolean(node.checked))el.checked=Boolean(node.checked);
+   }
    if(node.kind==='input'){
     if(el.type!==(node.type??'text'))el.type=node.type??'text';
+    if(node.maxlength!=null&&el.maxLength!==node.maxlength)el.maxLength=node.maxlength;
     if(node.inputmode&&el.getAttribute('inputmode')!==node.inputmode)el.setAttribute('inputmode',node.inputmode);
     if(node.type==='range'){
      for(const attr of ['min','max','step'])if(node[attr]!=null&&el.getAttribute(attr)!==String(node[attr]))el.setAttribute(attr,String(node[attr]));
@@ -1031,6 +1111,10 @@ export function mountEditorPanels(root,api){
   paint,
   refresh(){if(open)paint();},
   setMessage(text){if(state){state.message=text;if(open)paint();}},
+  // The export panel's live state (prepared Hub draft, notice, receipt)
+  // is owned by the editor, not the panel; the editor pushes it here
+  // and the panel redraws. A no-op unless the export panel is open.
+  setExportState(next){if(state&&state.kind==='export'){Object.assign(state,next);if(open)paint();}},
  };
  return panels;
 }

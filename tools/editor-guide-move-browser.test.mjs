@@ -47,7 +47,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' moves a linked, rais
   await phase('songs');
   await btn('EDIT').tap();await btn(title+' EASY 2 Unpackaged').tap();await phase('editor');
  };
- const exportMenu=()=>page.locator('[data-editor-export] summary').tap();
+ const exportMenu=()=>tapEditorTool(page,'export');
  const getDownload=async name=>{
   const [download]=await Promise.all([page.waitForEvent('download',{timeout:60000}),btn(name).tap()]).catch(async e=>{
    t.diagnostic(await page.locator('#chart-editor > [role=status]').textContent());throw e;
@@ -55,10 +55,10 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' moves a linked, rais
   return new File([await readFile(await download.path())],download.suggestedFilename());
  };
  const scratchSetup=async()=>{
-  await exportMenu();await btn('Scratch (.sb3)').tap();
+  await exportMenu();
   if(template){
-   await page.locator('[data-export-template] input[type=file]').setInputFiles(template);
-   await page.locator('[data-template-rights]').check();
+   await page.locator('#chart-editor-export-template').setInputFiles(template);
+   await page.getByRole('checkbox',{name:'同梱素材の再配布権限がある'}).check();
   }
  };
  const mode=process.env.RELASER_SCREEN_MODE??'native';
@@ -196,7 +196,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' moves a linked, rais
  await shot('native-exported');
  if(template){
   await scratchSetup();await shot('scratch');
-  assert.ok(await page.locator('.editor-export-menu').evaluate(el=>el.scrollWidth<=el.clientWidth+1),
+  assert.ok(await page.locator('.editor-panel-scroll').evaluate(el=>el.scrollWidth<=el.clientWidth+1),
    'Scratch template and export actions must fit without horizontal scrolling');
   const sb3=await getDownload('Scratch用に書き出す');
   await verify(sb3,parseProject(JSON.parse(await projectText(sb3))));

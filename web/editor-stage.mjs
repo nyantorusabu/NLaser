@@ -1,5 +1,4 @@
 import {setStageTextMode} from './glyph-stage.mjs';
-import {mountEditorExport} from './editor-export-ui.mjs';
 import {mountEditorPanels} from './editor-panels.mjs';
 import {readModSource} from './mod-sources.mjs';
 import {openChartEdit,editorCell,EDIT_GRID,EDIT_DIVISIONS,snapBeat,parseNoteClipboard,serializeNoteClipboard,classicEventTracks,parseEventRow} from './editor-model.mjs';
@@ -321,6 +320,7 @@ export const EDITOR_TOOL_LABELS=Object.freeze({
  undo:'元に戻す',redo:'やり直す',selectNotes:'選択',copyNotes:'コピー',pasteNotes:'貼付',
  link:'ノードをリンク',meta:'Map情報',inspect:'ノーツ属性・リンク',guide:'ガイドを置く・消す',
  events:'イベント編集',playHere:'この位置から試聴',playStart:'先頭から試聴',mods:'MapのModを管理',
+ export:'書き出し',
  editStyle:'Edit Style',zoom:'拍の表示間隔',snap:'拍の分割',guideHeight:'ガイドの高さ',
  xGrid:'横方向のグリッド分割',seek:'シーク',bandTempo:'BPM帯',bandSpeed:'Speed帯',bandCamera:'Camera帯',
  bandColors:'Color帯',bandGuides:'Guide帯',xMinus:'横グリッドを粗く',xPlus:'横グリッドを細かく',
@@ -354,14 +354,16 @@ export function eventTrackRect(layout,track){
 // tools and sliders first, event tracks next, the chart grid last (the
 // grid rect overlaps the edge tools, so it must lose to them). A target
 // with a zero-size rect is not added. `state` carries the live model:
-// {style, mode, guideActive, previewing, confirming, saving, exportOpen,
-//  recordingBusy, canUndo, canRedo, selectedCount, recordingAvailable,
-//  eventCounts}. Sheets (meta, Mods, export, ...) are docks beside the
-// chart, not modals, so an open sheet does not disable the toolbar.
+// {style, mode, guideActive, previewing, confirming, saving,
+//  exportHidden, recordingBusy, canUndo, canRedo, selectedCount,
+//  recordingAvailable, eventCounts}. Sheets (meta, Mods, export, ...) are
+// docks beside the chart, not modals, so an open sheet does not disable
+// the toolbar. The export tool lives on layout.exportBox and is omitted
+// while no export callback is available (exportHidden).
 export function editorHitTargets(layout,state={}){
  const {dock}=layout;
  const style=state.style??'ne013',classic=style==='re013',graph=style==='nodenote';
- const busy=Boolean(state.confirming||state.saving||state.exportOpen);
+ const busy=Boolean(state.confirming||state.saving);
  const selected=state.selectedCount??0;
  const targets=[];
  const add=(id,kind,rect,disabled=false)=>{
@@ -377,6 +379,7 @@ export function editorHitTargets(layout,state={}){
  tool('playHere');tool('playStart');
  if(state.recordingAvailable)tool('recording');
  tool('mods');tool('editStyle');
+ if(!state.exportHidden)add('export','tool',layout.exportBox,busy);
  if(graph){
   tool('xMinus');tool('xPlus');tool('yMinus');tool('yPlus');tool('gridFit',selected<1);tool('gridReset');
   tool('craftResizeMinus',selected<1);tool('craftResizePlus',selected<1);tool('craftRotate',selected<1);
@@ -414,7 +417,7 @@ export function hitEditorTarget(targets,x,y){
 // tools in the order they used to appear in the document, then the sliders.
 // Disabled targets are skipped; the list is rebuilt from the live targets
 // on every key press, so it never goes stale.
-export const EDITOR_FOCUS_ORDER=Object.freeze(['grid','back','save','recording','move','note','earlier','later','undo','redo','selectNotes','copyNotes','pasteNotes','link','meta','inspect','guide','events','playHere','playStart','mods','editStyle','zoom','snap','guideHeight','xGrid','seek','bandTempo','bandSpeed','bandCamera','bandColors','bandGuides','xMinus','xPlus','yMinus','yPlus','gridFit','gridReset','craftResizeMinus','craftResizePlus','craftRotate','craftBend','craftSubdivide','craftIntersect','craftRandom','craftFlip','invSave','invLoad','invReset','craftParams','thumbnail']);
+export const EDITOR_FOCUS_ORDER=Object.freeze(['grid','back','save','recording','move','note','earlier','later','undo','redo','selectNotes','copyNotes','pasteNotes','link','meta','inspect','guide','events','playHere','playStart','mods','export','editStyle','zoom','snap','guideHeight','xGrid','seek','bandTempo','bandSpeed','bandCamera','bandColors','bandGuides','xMinus','xPlus','yMinus','yPlus','gridFit','gridReset','craftResizeMinus','craftResizePlus','craftRotate','craftBend','craftSubdivide','craftIntersect','craftRandom','craftFlip','invSave','invLoad','invReset','craftParams','thumbnail']);
 export function editorFocusList(targets){
  const byId=new Map(targets.map(t=>[t.id,t]));
  return EDITOR_FOCUS_ORDER.filter(id=>{const t=byId.get(id);return t&&!t.disabled;}).map(id=>byId.get(id));
@@ -556,7 +559,10 @@ const roundRectPath=(ctx,x,y,w,h,r=4)=>{
 export function mountChartEditor(root){
  const canvas=root.querySelector(':scope > canvas'),ctx=canvas.getContext('2d',{alpha:false});
  const heading=root.querySelector('h2'),live=root.querySelector(':scope > p[role=status]')??root.querySelector('[role=status]');
- const exportDetails=root.querySelector('[data-editor-export]'),exportTrigger=exportDetails.querySelector('summary');
+ // The Scratch template file input is browser-required UI (a canvas
+ // cannot open a file picker); it stays hidden and is only ever clicked
+ // from the export panel. Export itself is a dock panel now.
+ const templateInput=root.querySelector('#chart-editor-export-template');
  const recordingInput=root.querySelector('#chart-editor-recording-file'),recordingName=root.querySelector('#chart-editor-recording-name');
  // The Mod file input is browser-required UI (a canvas cannot open a
  // file picker); it stays hidden and is only ever clicked from the Mod
@@ -593,20 +599,67 @@ export function mountChartEditor(root){
  }
  const dirty=()=>Boolean(working?.dirty||selectedRecording);
  const setStatus=text=>{if(live.textContent!==text)live.textContent=text;};
- const exportUi=mountEditorExport(root,{
-  run(format,options){
-   if(!working||confirming||saving||recordingJob||modsOpen()||!settings?.export)
-    throw Error('いまは譜面を書き出せません。');
-   return settings.export(format,working.value(),{...options,recording:selectedRecording});
-  },
-  prepareUpload(signal){
-   if(!working||confirming||saving||recordingJob||modsOpen()||!settings?.prepareUpload)
-    throw Error('いまは譜面を投稿できません。');
-   return settings.prepareUpload(working.value(),{recording:selectedRecording,signal});
-  },
-  canUpload(){return typeof settings?.prepareUpload==='function';},
-  report(text){setStatus(text);paint();}
- });
+ // ---- Export transport state (the old editor-export-ui.mjs state
+ // machine, now owned by the editor; the export panel only shows it).
+ // generation drops a stale transport when the chart is re-opened.
+ let exportGeneration=0,exportBusy=false,exportUpload=null,exportDraft=null;
+ let exportTemplateApproved=false,exportHubRights=false,exportReceiptUrl=null;
+ const exportOpen=()=>sheetOpen()&&panels?.kind()==='export';
+ const refreshExport=()=>{if(panels?.kind()==='export')panels.refresh();};
+ function exportClearUpload(){
+  if(exportUpload){if(exportBusy)exportBusy=false;exportUpload.abort();exportUpload=null;}
+  exportDraft=null;exportHubRights=false;exportReceiptUrl=null;
+  panels?.setExportState?.({draft:null,receipt:null,status:''});
+ }
+ async function exportSave(format){
+  if(exportBusy)return;
+  if(!working||confirming||saving||recordingJob||modsOpen()||!settings?.export){
+   setStatus('いまは譜面を書き出せません。');return;
+  }
+  const token=exportGeneration;
+  try{
+   exportBusy=true;refreshExport();setStatus('書き出し中…');paint();
+   await settings.export(format,working.value(),{template:templateInput.files?.[0],approveTemplateArt:exportTemplateApproved,recording:selectedRecording});
+   if(token===exportGeneration){setStatus('');closeSheet();}
+  }catch(error){
+   if(token===exportGeneration){const message=error.message||'書き出せませんでした。';setStatus(message);panels?.setExportState?.({status:message});}
+  }finally{if(token===exportGeneration){exportBusy=false;refreshExport();paint();}}
+ }
+ async function exportStartHub(){
+  if(exportBusy||typeof settings?.prepareUpload!=='function')return;
+  if(!working||confirming||saving||recordingJob||modsOpen()){setStatus('いまは譜面を投稿できません。');return;}
+  exportClearUpload();const ctrl=new AbortController();exportUpload=ctrl;
+  exportBusy=true;refreshExport();panels?.setExportState?.({status:'アカウントと同梱ファイルを確認しています…'});
+  try{
+   const prepared=await settings.prepareUpload(working.value(),{recording:selectedRecording,signal:ctrl.signal});
+   if(exportUpload!==ctrl||!exportOpen())return;
+   exportDraft=prepared;
+   panels?.setExportState?.({draft:{user:prepared.user,fileBytes:prepared.fileBytes,title:prepared.title},
+    status:'この譜面と音源を審査に送ります。',
+    form:{title:prepared.title,version:'1.0',description:'',license:''}});
+  }catch(error){if(exportUpload===ctrl)panels?.setExportState?.({status:error.message||'投稿を開始できません。'});}
+  finally{if(exportUpload===ctrl){exportBusy=false;refreshExport();}}
+ }
+ async function exportSubmit(form){
+  if(exportBusy||!exportDraft||!exportUpload)return;
+  const ctrl=exportUpload,current=exportDraft;
+  exportBusy=true;refreshExport();panels?.setExportState?.({status:'審査に送信しています…'});
+  try{
+   const item=await current.submit({...form,rightsConfirmed:exportHubRights},ctrl.signal);
+   if(exportUpload!==ctrl)return;
+   exportDraft=null;
+   exportReceiptUrl='https://game.nyaitter.jp/#/maps/item/'+encodeURIComponent(item.id)+'/v/'+encodeURIComponent(item.version);
+   panels?.setExportState?.({draft:null,receipt:exportReceiptUrl,
+    status:'審査待ちです。まだ公開されていません。'});
+  }catch(error){
+   if(exportUpload!==ctrl)return;
+   panels?.setExportState?.({status:error.message||'提出結果を確認できません。Ne:Hubを確認してください。'});
+   if(['ACCOUNT_CHANGED','RECEIPT_UNCONFIRMED'].includes(error.code)){
+    exportDraft=null;panels?.setExportState?.({draft:null});
+   }
+  }finally{if(exportUpload===ctrl){exportBusy=false;refreshExport();}}
+ }
+ templateInput.addEventListener('change',()=>{refreshExport();paint();});
  let preview=null,previewing=false,eventHover=null;
  let panels=null;
  // The classic event tracks used to be invisible HTML buttons over the
@@ -617,7 +670,7 @@ export function mountChartEditor(root){
   return snapBeat(base+(geometry.grid.y-local)/geometry.grid.distance,divide);
  }
  function useEventTrack(type,beat){
-  if(!working||confirming||saving||previewing||modsOpen()||exportDetails.open||!Number.isFinite(beat)||Math.abs(beat)>10000)return;
+  if(!working||confirming||saving||previewing||modsOpen()||exportOpen()||!Number.isFinite(beat)||Math.abs(beat)>10000)return;
   if(mode==='addevent'){edit(()=>working.toggleClassicEvent(type,beat,divide));return;}
   if(mode!=='event-edit'&&mode!=='move')return;
   const tolerance=20/geometry.grid.distance;
@@ -629,7 +682,7 @@ export function mountChartEditor(root){
   if(nearest>=0)openSheet('event',{type,index:nearest});
  }
  const openSheet=(kind,details={})=>{
-  if(!working||saving||exportDetails.open)return;
+  if(!working||saving||exportOpen())return;
   if(confirming&&kind!=='confirm')return;
   cancelGuideMove();classicLinkStart=null;guideHeightGesture=null;
   if(kind==='inspect'){
@@ -670,13 +723,32 @@ export function mountChartEditor(root){
   confirmSave:()=>{void save(false);},
   discardAndClose:()=>{if(!saving)settings.close();},
   cancelConfirm:()=>{closeSheet();canvas.focus({preventScroll:true});},
-  focusAfterClose:()=>{try{canvas.focus({preventScroll:true});}catch{}},
+  focusAfterClose:(closedKind)=>{
+   // Closing the export panel aborts an in-flight Hub upload, like the
+   // old menu's toggle handler did.
+   if(closedKind==='export')exportClearUpload();
+   try{canvas.focus({preventScroll:true});}catch{}
+  },
   // Mod add/remove stays in the editor screen: the panel's add buttons
   // open the browser-required file picker, remove goes through the
   // model's undoable history. The bytes stay data-only, never executed.
   pickModFile(language){pickModFile(language);},
   removeMod(id){if(!working)return;if(edit(()=>working.removeMod(id)))panels?.refresh();},
   isModBusy:()=>modBusy,
+  // Export: the panel shows the transport state owned above and calls
+  // back into it.
+  getExportState:()=>({busy:exportBusy,
+   canUpload:typeof settings?.prepareUpload==='function',
+   hasTemplate:!!templateInput.files?.length,
+   templateName:templateInput.files?.[0]?.name??'',
+   templateApproved:exportTemplateApproved,hubRights:exportHubRights}),
+  exportSave(format){void exportSave(format);},
+  exportPickTemplate(){if(!exportBusy)templateInput.click();},
+  exportSetTemplateApproval(checked){exportTemplateApproved=checked;refreshExport();},
+  exportSetHubRights(checked){exportHubRights=checked;refreshExport();},
+  exportStartHub(){void exportStartHub();},
+  exportSubmit(form){void exportSubmit(form);},
+  exportOpenReceipt(){if(exportReceiptUrl)globalThis.open?.(exportReceiptUrl,'_blank','noopener');},
  });
  // The Mod panel's add buttons open this file picker; the read runs
  // through the same validation as the old dialog (readModSource), and a
@@ -752,10 +824,6 @@ export function mountChartEditor(root){
   if(previewing){stopPreview();return;}
   void startPreview(fromStart);
  }
- const position=(el,[x,y,w,h])=>{
-  const {px,py,sx,sy}=geometry;
-  Object.assign(el.style,{left:px+x*sx+'px',top:py+y*sy+'px',width:w*sx+'px',height:h*sy+'px'});
- };
  const limit=()=>Math.min(9998,working.notes.reduce((peak,n)=>Math.max(peak,n.beat),0)+16);
  function shift(beats){
   if(!working||confirming||saving)return;
@@ -808,12 +876,6 @@ export function mountChartEditor(root){
   const {px,py,sx,sy,dock}=geometry;
   ctx.setTransform(dw/w,0,0,dh/h,0,0);ctx.fillStyle=palette.graph&&geometry.node?'#f7f9fa':palette.background;ctx.fillRect(0,0,w,h);
   ctx.translate(px,py);ctx.scale(sx,sy);
-  // Visibility now lives in the hit targets (editorHitTargets); layout
-  // only positions the export details, which keeps its own DOM trigger
-  // until the export panel lands.
-  position(exportDetails,geometry.exportBox);
-  exportDetails.style.setProperty('--export-right-space',w-px-geometry.exportBox[0]*sx-4+'px');
-  exportDetails.style.setProperty('--export-below-space',Math.max(44,h-py-(geometry.exportBox[1]+geometry.exportBox[3])*sy-4)+'px');
  }
  function drawNodeBands(ctx,yAt){
   if(!geometry?.node||!working)return;
@@ -1011,8 +1073,9 @@ export function mountChartEditor(root){
    ctx.strokeStyle='#a3a3a1';ctx.lineWidth=1*S;ctx.stroke();
    uiText(ctx,label,x+w/2,y+h/2,id==='recording'?8*S:9.5*S,w-4*S,id==='save'&&dirty()?'#ffffff':'#262626','center',700);
   }
-  // export glyph button
-  {
+  // export glyph button (only while an export callback is available;
+  // the tool itself is omitted from the hit targets otherwise).
+  if(settings?.export){
    const [x,y,w,h]=geometry.exportBox,cx=x+w/2,cy=y+h/2;
    ctx.beginPath();ctx.roundRect(x,y,w,h,2*S);ctx.fillStyle='#e6ebee';ctx.fill();ctx.strokeStyle='#a3a3a1';ctx.lineWidth=1*S;ctx.stroke();
    ctx.strokeStyle='#262626';ctx.lineWidth=1.6*S;ctx.lineJoin='round';ctx.lineCap='round';
@@ -1034,10 +1097,10 @@ export function mountChartEditor(root){
   canvas.dataset.scrollBeat=String(Number(base.toFixed(4)));
   canvas.dataset.selectedCount=String(working?.selected?.size??0);
   syncConfirming();
-  const hideExport=confirming||saving||Boolean(recordingJob)||!settings.export;
-  if(hideExport&&!exportDetails.hidden)exportDetails.open=false;
-  exportDetails.hidden=hideExport;
-  const exportOpen=exportDetails.open;
+  // The export tool only exists while an export callback is available.
+  // An open export panel is a dock beside the chart, not a modal, so it
+  // does not disable the toolbar (unlike the old details menu).
+  const exportHidden=confirming||saving||Boolean(recordingJob)||!settings.export;
   // One source of truth for what the canvas draws and what it hits:
   // the hit targets are rebuilt from the live state on every paint.
   // Craft buttons used to look enabled with nothing selected and answer
@@ -1046,7 +1109,7 @@ export function mountChartEditor(root){
   // applied inside editorHitTargets).
   hitTargets=editorHitTargets(geometry,{
    style:prefs.edit,mode,guideActive:mode==='guide'||Boolean(guideMove),
-   previewing,confirming,saving,exportOpen,
+   previewing,confirming,saving,exportHidden,
    recordingBusy:Boolean(recordingJob),canUndo:working.canUndo,canRedo:working.canRedo,
    selectedCount:working.selected.size,recordingAvailable:!recordingHidden,
    inventoryEmpty:!readEditorInventory(),
@@ -1065,7 +1128,6 @@ export function mountChartEditor(root){
   canvas.dataset.zoom=String(Math.sqrt(distance));
   canvas.dataset.visibleTools=hitTargets.filter(t=>t.kind!=='grid').map(t=>t.id).join(',');
   syncCanvasLabel();
-  exportUi.paint(palette);
   const styleNow=prefs.edit,classic=styleNow==='re013';
   const guideHeightVisible=mode==='guide'||Boolean(guideMove);
   const {width,height,grid:fieldGrid,dock,title,difficulty,status,tools,history,clipboard,timingPanel,noteBox,dialog}=geometry;
@@ -1338,15 +1400,15 @@ export function mountChartEditor(root){
    const [x,y,w,h]=dock.mods;
    color(ctx,'Mod',x+w/2,y+h/2,10,w,hitFocused('mods')?panelInk:panelSoft,'center');
   }
-  if(!hideExport){
+  if(!exportHidden){
    const [x,y,w,h]=geometry.exportBox,cx=x+w/2,cy=y+h/2;
-   const active=exportOpen||exportTrigger.matches(':hover,:focus-visible');
+   const active=exportOpen()||hitFocused('export')||hitHovered('export');
    ctx.fillStyle=active?panelInk:palette.panel;roundRectPath(ctx,x+1,y+1,w-2,h-2,4);ctx.fill();
    ctx.strokeStyle=active?'#fff':panelInk;ctx.lineWidth=1.7;ctx.lineJoin='round';ctx.lineCap='round';
    ctx.beginPath();ctx.moveTo(cx-7,cy+2);ctx.lineTo(cx-7,cy+6);ctx.lineTo(cx+7,cy+6);
    ctx.lineTo(cx+7,cy+2);ctx.moveTo(cx,cy+2);ctx.lineTo(cx,cy-7);ctx.moveTo(cx-3.5,cy-3.5);
    ctx.lineTo(cx,cy-7);ctx.lineTo(cx+3.5,cy-3.5);ctx.stroke();
-   if(exportTrigger.matches(':focus-visible')){ctx.strokeStyle=panelInk;ctx.strokeRect(x+.5,y+.5,w-1,h-1);}
+   if(hitFocused('export')){ctx.strokeStyle=panelInk;ctx.strokeRect(x+.5,y+.5,w-1,h-1);}
   }
   for(const id of ['undo','redo']){
    const [x,y,w,h]=dock[id],hovered=!hitDisabled(id)&&hitHovered(id);
@@ -1496,7 +1558,7 @@ export function mountChartEditor(root){
   finally{saving=false;paint();try{canvas.focus({preventScroll:true});}catch{}}
  }
  function historyAction(kind){
-  if(!working||confirming||saving||modsOpen()||exportDetails.open)return;
+  if(!working||confirming||saving||modsOpen()||exportOpen())return;
   cancelGuideMove();
   const ok=kind==='undo'?working.undo():working.redo();
   dragging=null;keyboardMove=null;touchMove=null;selectionDrag=null;selectionRect=null;linkStart=null;classicLinkStart=null;
@@ -1588,7 +1650,7 @@ export function mountChartEditor(root){
   setStatus('');paint();return true;
  }
  async function pasteFromClipboard(system=true){
-  if(!working||confirming||saving||modsOpen()||exportDetails.open)return false;
+  if(!working||confirming||saving||modsOpen()||exportOpen())return false;
   const chart=working;
   let clip=null;
   if(system&&globalThis.navigator?.clipboard?.readText){
@@ -1634,7 +1696,7 @@ export function mountChartEditor(root){
   return next;
  }
  function selectClassicLink(point){
-  if(!working||previewing||sheetOpen()||modsOpen()||exportDetails.open)return;
+  if(!working||previewing||sheetOpen()||modsOpen()||exportOpen())return;
   const first=classicLinkStart,next=classicTarget(point,first);
   if(!first||!next){classicLinkStart=next;paint();return;}
   classicLinkStart=null;
@@ -1651,7 +1713,7 @@ export function mountChartEditor(root){
  // Keep the picked row in the draft until the second tap or drag release.
  // Links can then follow the preview without renumbering or recording history.
  function pickGuide(point){
-  if(mode!=='move'||prefs.edit!=='re013'||keyboardMove||touchMove||previewing||sheetOpen()||modsOpen()||exportDetails.open)return false;
+  if(mode!=='move'||prefs.edit!=='re013'||keyboardMove||touchMove||previewing||sheetOpen()||modsOpen()||exportOpen())return false;
   const target=classicTarget(point);
   if(target?.type!=='guide')return false;
   const {index,guide}=target;
@@ -1663,7 +1725,7 @@ export function mountChartEditor(root){
  function dropGuide(cell){
   const {index,height}=guideMove;
   cancelGuideMove();
-  if(!cell||previewing||sheetOpen()||modsOpen()||exportDetails.open){paint();return;}
+  if(!cell||previewing||sheetOpen()||modsOpen()||exportOpen()){paint();return;}
   const lane=Math.round(cell.lane*1000)/1000;
   edit(()=>working.moveClassicGuide(index,guideBeat(cell.beat,divide),lane,height));
  }
@@ -1776,6 +1838,7 @@ export function mountChartEditor(root){
    case 'copyNotes':void copySelection(true);break;
    case 'pasteNotes':void pasteFromClipboard(true);break;
    case 'mods':cancelGuideMove();openSheet('mods');break;
+   case 'export':cancelGuideMove();openSheet('export');break;
    case 'earlier':shift(-1);break;
    case 'later':shift(1);break;
    case 'editStyle':cycleEditStyle();break;
@@ -1825,7 +1888,7 @@ export function mountChartEditor(root){
  const field=canvas;
  const placementCell=e=>guideHeightGesture?.cell?guideHeightGesture.cell:xy(e);
  function toggleGuideAt(cell){
-  if(cell&&!previewing&&!sheetOpen()&&!modsOpen()&&!exportDetails.open)
+  if(cell&&!previewing&&!sheetOpen()&&!modsOpen()&&!exportOpen())
    edit(()=>working.toggleGuide(cell.beat,cell.lane,guideHeight));
  }
 
@@ -1896,7 +1959,7 @@ export function mountChartEditor(root){
     paint();return;
    }
   }
-  if(!working||!e.isPrimary||e.button!==0||saving||confirming||((mode==='guide'||mode==='classic-link')&&(previewing||modsOpen()||exportDetails.open)))return;
+  if(!working||!e.isPrimary||e.button!==0||saving||confirming||((mode==='guide'||mode==='classic-link')&&(previewing||modsOpen()||exportOpen())))return;
   keyboardFocus=false;
   // The canvas is the hit layer: a toolbar tool, a slider, an event
   // track, or the chart itself, decided by the drawn rects.
@@ -2012,7 +2075,7 @@ export function mountChartEditor(root){
   }
   if((mode==='guide'||guideMove)&&e.pointerType==='mouse'){
    const previous=lastGuidePointerY;lastGuidePointerY=e.clientY;
-   if(guideHeightGesture&&!previewing&&!modsOpen()&&!exportDetails.open){
+   if(guideHeightGesture&&!previewing&&!modsOpen()&&!exportOpen()){
     guideHeightGesture.pointer=xy(e);
     guideHeightGesture.cell??=guideHeightGesture.pointer;
     current=guideHeightGesture.cell;
@@ -2240,14 +2303,14 @@ export function mountChartEditor(root){
  root.addEventListener('wheel',e=>{
   // Wheel inside the inspector dock scrolls the dock, not the timeline.
   if(e.target.closest?.('[data-editor-panels]'))return;
-  if(working&&!confirming&&!modsOpen()&&!exportDetails.open&&!exportDetails.contains(e.target)){e.preventDefault();shift(Math.sign(e.deltaY));}
+  if(working&&!confirming&&!modsOpen()&&!exportOpen()){e.preventDefault();shift(Math.sign(e.deltaY));}
  },{passive:false});
  root.addEventListener('keydown',e=>{
   // The dock owns keys typed into its fields (Escape/Tab are handled there).
   if(e.target.closest?.('[data-editor-panels]'))return;
   if(guideMove&&e.key==='Escape'){e.preventDefault();e.stopPropagation();cancelGuideMove();paint();return;}
-  if(!working||e.isComposing||exportDetails.contains(e.target))return;
-  if(e.key==='Escape'){e.preventDefault();e.stopPropagation();if(exportDetails.open)exportUi.close();else if(sheetOpen())closeSheet();else askBack();return;}
+  if(!working||e.isComposing)return;
+  if(e.key==='Escape'){e.preventDefault();e.stopPropagation();if(sheetOpen())closeSheet();else askBack();return;}
   // The canvas carries one tab stop; Tab cycles the focused control
   // inside it, and lets the browser move focus out at either end.
   if(e.key==='Tab'&&e.target===canvas){
@@ -2341,15 +2404,14 @@ export function mountChartEditor(root){
   guideHeightGesture=null;paint();
  });
  window.addEventListener('blur',()=>{guideHeightGesture=null;lastGuidePointerY=null;if(guideMove){cancelGuideMove();paint();}});
- exportDetails.addEventListener('toggle',()=>{if(exportDetails.open){cancelGuideMove();closeSheet();}paint();});
- for(const e of ['focus','blur','pointerenter','pointerleave'])exportTrigger.addEventListener(e,()=>queueMicrotask(paint));
  for(const event of ['focusin','focusout'])root.addEventListener(event,paint);
  new ResizeObserver(paint).observe(root);
  return {
   open(chart,callbacks){
    stopPreview();closeSheet();
    delete canvas.dataset.previewBeat;
-   exportUi.reset();working=openChartEdit(chart);view=chart;settings=callbacks;changed=false;
+   exportGeneration++;exportClearUpload();exportBusy=false;templateInput.value='';exportTemplateApproved=false;
+   working=openChartEdit(chart);view=chart;settings=callbacks;changed=false;
    base=0;divide=grid.divide;distance=grid.distance;xDivision=4;mode='note';
    cancelGuideMove();setGuideHeight(0);guideHeightGesture=null;lastGuidePointerY=null;
    const style=prefs.edit;palette=stylePalette(style);blue=palette.accent;grey=palette.soft;disabledInk=palette.graph?'#a8b2bc':'#aaa';
@@ -2365,6 +2427,6 @@ export function mountChartEditor(root){
    if(!recordingHidden)loadOptionArt().then(paint);
    paint();heading.focus({preventScroll:true});
   },
-  hide(){stopPreview();closeSheet();exportUi.reset();working=null;settings=null;selectedRecording=null;recordingJob=null;root.hidden=true;},
+  hide(){stopPreview();closeSheet();exportGeneration++;exportClearUpload();exportBusy=false;working=null;settings=null;selectedRecording=null;recordingJob=null;root.hidden=true;},
  };
 }

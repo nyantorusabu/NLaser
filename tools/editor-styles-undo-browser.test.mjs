@@ -66,7 +66,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' edits with Edit Styl
    });}finally{db.close();}
   });
   const exportNative=async()=>{
-   await page.locator('[data-editor-export] summary').tap();
+   await etap('export');
    const [download]=await Promise.all([page.waitForEvent('download',{timeout:60000}),tap('Ne:Laser (.rlmap)')]);
    const file=new File([await readFile(await download.path())],download.suggestedFilename());
    assert.match(file.name,/\.rlmap$/);

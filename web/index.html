@@ -78,33 +78,9 @@
   <h2 id="chart-editor-title" class="sr-only" tabindex="-1"></h2>
   <input type="file" id="chart-editor-recording-file" accept="audio/*" hidden>
   <input type="file" id="chart-editor-mod-file" hidden>
+  <input type="file" id="chart-editor-export-template" accept=".sb3" hidden>
   <p class="sr-only" id="chart-editor-recording-name"></p>
   <section class="editor-panels" data-editor-panels role="dialog" aria-modal="false" aria-label="編集パネル" hidden></section>
-  <details data-editor-export>
-   <summary title="書き出し">書き出し</summary>
-   <div class="editor-export-menu">
-    <canvas aria-hidden="true"></canvas>
-    <button type="button" data-export-native>Ne:Laser (.rlmap)</button>
-    <button type="button" data-export-scratch>Scratch (.sb3)</button>
-    <button type="button" data-export-hub hidden>Ne:Hub に投稿</button>
-    <section data-hub-draft hidden aria-label="Ne:Hub 投稿">
-     <p data-hub-actor></p>
-     <label>作品名<input type="text" data-hub-field="title" maxlength="160" required></label>
-     <label>バージョン<input type="text" data-hub-field="version" maxlength="64" required value="1.0"></label>
-     <label>説明（任意）<textarea data-hub-field="description" maxlength="2000" rows="2"></textarea></label>
-     <label>ライセンス・配布条件<input type="text" data-hub-field="license" maxlength="250" required></label>
-     <label class="editor-upload-rights"><input type="checkbox" data-hub-rights>譜面・音源・素材の配布権限がある</label>
-     <button type="button" data-hub-submit>この内容で審査に送る</button>
-    </section>
-    <p data-hub-status role="status" hidden></p>
-    <a href="https://game.nyaitter.jp/#/maps" data-hub-receipt target="_blank" rel="noopener noreferrer" hidden>Ne:Hubで提出した版を確認</a>
-    <div data-export-template hidden>
-     <label>対応する原作の.sb3<input type="file" accept=".sb3"></label>
-     <label><input type="checkbox" data-template-rights>同梱素材の再配布権限がある</label>
-     <button type="button" data-export-download disabled>Scratch用に書き出す</button>
-    </div>
-   </div>
-  </details>
   <p class="sr-only" role="status"></p>
  </section>
  <div class="keys" aria-label="タップ操作"><button data-lane="0">D</button><button data-lane="1">F</button><button data-lane="2">J</button><button data-lane="3">K</button></div>

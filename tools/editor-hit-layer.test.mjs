@@ -17,7 +17,7 @@ const centre=rect=>[rect[0]+rect[2]/2,rect[1]+rect[3]/2];
 test('hit layer: toolbar tools and the grid are hit by their drawn rects',()=>{
  const g=layout(),targets=editorHitTargets(g,state());
  const byId=new Map(targets.map(t=>[t.id,t]));
- for(const id of ['back','save','move','note','undo','redo','selectNotes','copyNotes','pasteNotes','link','meta','inspect','guide','events','playHere','playStart','mods','recording','editStyle'])
+ for(const id of ['back','save','move','note','undo','redo','selectNotes','copyNotes','pasteNotes','link','meta','inspect','guide','events','playHere','playStart','mods','export','recording','editStyle'])
   assert.ok(byId.has(id),id);
  assert.equal(byId.get('grid').kind,'grid');
  assert.equal(targets.at(-1).id,'grid');
@@ -51,6 +51,19 @@ test('hit layer: guide height slider exists only while placing guides',()=>{
  assert.equal(editorHitTargets(g,state({guideActive:true})).some(t=>t.id==='guideHeight'),true);
  const node=layout(480,360,'scratch','nodenote');
  assert.equal(editorHitTargets(node,state({style:'nodenote',guideActive:true})).some(t=>t.id==='guideHeight'),true);
+});
+
+test('hit layer: the export tool lives on layout.exportBox and is omitted while hidden',()=>{
+ const g=layout(),targets=editorHitTargets(g,state());
+ const found=targets.find(t=>t.id==='export');
+ assert.ok(found);
+ assert.deepEqual(found.rect,g.exportBox);
+ // No export callback available (or the editor is busy): no export tool.
+ assert.equal(editorHitTargets(g,state({exportHidden:true})).some(t=>t.id==='export'),false);
+ // An open export panel is a dock beside the chart, not a modal: the
+ // toolbar stays live while it is open.
+ const open=editorHitTargets(g,state({exportOpen:true}));
+ for(const id of ['undo','note','save','export'])assert.equal(open.find(t=>t.id===id).disabled,false,id);
 });
 
 test('hit layer: an open Mod sheet does not disable the toolbar',()=>{

@@ -108,7 +108,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' edits a real local c
   assert.equal(copiedAudio.size,halfWave.length);
   assert.equal((await inspect('song-audio')).find(r=>JSON.parse(r.id)[0]!==copy.id).name,'local-editor-fixture.wav');
   assert.ok(copy.songs[0].charts[0].notes.some(n=>n.beat===1.25&&n.lane===2));
-  await page.locator('#chart-editor summary').tap();
+  await etap('export');
   const portableDownload=page.waitForEvent('download');
   await tap('Ne:Laser (.rlmap)');
   const portableResult=await portableDownload;
@@ -126,9 +126,9 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' edits a real local c
   },Array.from(halfWave));
   assert.deepEqual(decoded,{rate:48000,samples:24000,duration:.5});
   if(process.env.RELASER_SCRATCH_TEMPLATE){
-   await page.locator('#chart-editor summary').tap();await tap('Scratch (.sb3)');
-   await page.locator('[data-export-template] input[type=file]').setInputFiles(process.env.RELASER_SCRATCH_TEMPLATE);
-   await page.locator('[data-template-rights]').check();
+   await etap('export');
+   await page.locator('#chart-editor-export-template').setInputFiles(process.env.RELASER_SCRATCH_TEMPLATE);
+   await page.getByRole('checkbox',{name:'同梱素材の再配布権限がある'}).check();
    const [downloaded]=await Promise.all([page.waitForEvent('download',{timeout:60000}),tap('Scratch用に書き出す')]).catch(async e=>{
     t.diagnostic(await page.locator('#chart-editor > [role=status]').textContent());throw e;
    });
