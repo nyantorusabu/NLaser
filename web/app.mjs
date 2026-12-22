@@ -2791,8 +2791,10 @@ async function launchChartEditor(song,entry,origin,options={}){
     if(offsetSec<0){when+=-offsetSec;offsetSec=0;}
     if(offsetSec>=buffer.duration)throw Error('この位置には音源がありません。');
     node.onended=()=>{if(stopped)return;stopped=true;try{node.disconnect();}catch{}handlers?.onEnd?.();};
+    const clock=node.context;
     node.start(when,offsetSec);
-    return {stop(){if(stopped)return;stopped=true;try{node.onended=null;node.stop();}catch{}try{node.disconnect();}catch{}}};
+    // Recording position in seconds, including silence before a negative offset.
+    return {getTime:()=>Math.min(buffer.duration,offsetSec+clock.currentTime-when),stop(){if(stopped)return;stopped=true;try{node.onended=null;node.stop();}catch{}try{node.disconnect();}catch{}}};
    },
    newDraft(kind,current){
     let nextSource;

@@ -396,3 +396,11 @@ Open before EA: confirm **this exact combination** of Game, Hub, dedicated OAuth
 
 ### EA07 · Original title version layer
 The runtime Ne version is present from the first title frame: Re:LASER 2.17 TITLE.draw/aJ puts it at (-230,170), 75%, gray, before the rotating art at layer 0. Keep it under the overlay rather than making it disappear on press or drawing it over the wipe. Full uses the playable viewport corner, independent of absolute device size. Ne:Laser and NODENOTE UI share this Ne-native launch screen, not the extension's YouTube lifecycle. Original full-VM, physical-device and deployed EA acceptance are still open.
+
+## 2026-12-22  Editor follow-up from 4b83f2c
+- AudioContext の再生時刻を offset と変速表で拍に戻し、グリッドとヘッドを同期。停止位置を保持。
+- 選択ノートは拍順、同拍はレーン順で連結。不足分を追加し、全てつながっている場合は隣接ペアだけを解除。Undo は一操作。ne013 は link-add を使用。
+- 選択ピルと NODENOTE 下部情報欄を撤去。re013 のイベント4列でドラッグとクリックを区別。
+- node --test tools/{playback-clock,editor-model,editor-follow}.test.mjs は14成功、WASM照合1スキップ。模擬時計で途中再開・停止・自然終了を確認。
+- 未検証の tools/editor-follow-browser.test.mjs は RELASER_BROWSER_DEPS と Chromium が必要。縦画面の選択・移動・ピンチ、実音源、WPE、実画面比較、全体ビルドは未確認。
+- 残作業はインポート後の管理画面維持、Map情報とModのドック整理、別WIPの選曲・NJust・リプレイ統合。

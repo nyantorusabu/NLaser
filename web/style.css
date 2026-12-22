@@ -246,7 +246,7 @@ body[data-ui-style=nodenote] #picker-info-fields input{border-radius:0;border-co
 .song-picker #picker-filter-dialog button[value=apply]{background:var(--relaser-blue);color:#fff}
 .song-picker #picker-filter-dialog button[value=apply]:hover{filter:brightness(1.1)}
 
-#chart-editor .editor-event-track{position:absolute;opacity:0;touch-action:manipulation;padding:0}
+#chart-editor > button.editor-event-track[data-event-track]{position:absolute;opacity:0;touch-action:none;padding:0}
 #chart-editor .editor-event-track:focus-visible{outline:none}
 
 /* Canvas draws the score/disclosure. Hit targets are separate, not a second submit button. */

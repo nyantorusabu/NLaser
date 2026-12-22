@@ -72,19 +72,34 @@ export function tempoBeatSpanMs(bpm, tempo = [], fromBeat = 0, beats = LEAD_IN_B
   return total;
 }
 
-// Inverse of tempoBeatSpanMs: the chart beat reached after `ms` milliseconds
-// from chart beat 0, integrating the authored tempo map (used by the editor
-// playhead while previewing a recording).
-export function beatAtTempoMs(bpm, tempo = [], ms = 0, {min = -10000, max = 10000} = {}) {
- const target = Number(ms);
- if (!Number.isFinite(target)) return 0;
- let lo = min, hi = max;
- for (let i = 0; i < 52; i++) {
-  const mid = (lo + hi) / 2;
-  const span = tempoBeatSpanMs(bpm, tempo, Math.min(0, mid), Math.abs(mid));
-  if (span < target) lo = mid; else hi = mid;
+// Precompute marker times once per preview. Chart time zero is beat zero,
+// including when the first BPM change precedes the recording.
+export function createBeatClock(bpm,tempo=[]){
+ const events=tempoEvents(tempo);
+ const initial=finiteBpm(bpm)??FALLBACK_BPM;
+ let beat=Math.min(0,events[0]?.[0]??0),time=0,rate=initial;
+ const segments=[{beat,time,rate}];
+ for(const [at,next] of events){
+  time+=(at-beat)*60000/rate;
+  beat=at;rate=next;
+  segments.push({beat,time,rate});
  }
- return (lo + hi) / 2;
+ const zero=segments.findLast(s=>s.beat<=0);
+ const origin=zero.time-zero.beat*60000/zero.rate;
+ return (ms,{min=-10000,max=10000}={})=>{
+  if(!Number.isFinite(Number(ms)))return 0;
+  const target=origin+Number(ms);
+  let lo=0,hi=segments.length;
+  while(lo+1<hi){
+   const mid=Math.floor((lo+hi)/2);
+   if(segments[mid].time<=target)lo=mid;else hi=mid;
+  }
+  const s=segments[lo];
+  return Math.max(min,Math.min(max,s.beat+(target-s.time)*s.rate/60000));
+ };
+}
+export function beatAtTempoMs(bpm,tempo=[],ms=0,bounds){
+ return createBeatClock(bpm,tempo)(ms,bounds);
 }
 
 // Duration of `beats` chart beats ending at beat 0 (kept for the tempo-clock

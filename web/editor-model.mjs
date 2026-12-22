@@ -486,6 +486,32 @@ export function openChartEdit(source){
     refreshLinked();return true;
    });
   },
+  toggleSelectionLinks(){
+   const order=[...selected].sort((a,b)=>a.beat-b.beat||a.lane-b.lane);
+   if(order.length<2)return false;
+   const position=new Map(order.map((note,i)=>[note,i]));
+   const existing=new Set();
+   for(const [a,b] of connections){
+    const i=position.get(a),j=position.get(b);
+    if(Math.abs(i-j)===1)existing.add(Math.min(i,j));
+   }
+   return mutate(()=>{
+    if(existing.size===order.length-1){
+     connections=connections.filter(([a,b])=>{
+      if(Math.abs(position.get(a)-position.get(b))!==1)return true;
+      if(Array.isArray(a.links))a.links=a.links.filter(id=>id!==b.id);
+      return false;
+     });
+    }else for(let i=0;i<order.length-1;i++){
+     if(existing.has(i))continue;
+     const a=order[i],b=order[i+1];
+     if(!Array.isArray(a.links))a.links=[];
+     if(!a.links.includes(b.id))a.links.push(b.id);
+     connections.push([a,b]);
+    }
+    refreshLinked();return true;
+   });
+  },
   linkNotes(a,b){
    if(!a||!b||a===b||!draft.notes.includes(a)||!draft.notes.includes(b))return false;
    if(connections.some(([x,y])=>x===a&&y===b||x===b&&y===a))return false;

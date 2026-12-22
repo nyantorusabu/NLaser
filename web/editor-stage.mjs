@@ -7,7 +7,7 @@ import {createStylePreferences} from './style-preferences.mjs';
 import {drawOriginalArt,loadEditorArt,loadOptionArt} from './original-art.mjs';
 import {glyph,uiStageViewport} from './picker-stage.mjs';
 import {guideLinkIndex,guideLinkTokens} from './guide-links.mjs';
-import {beatAtTempoMs} from './playback-clock.mjs';
+import {createBeatClock} from './playback-clock.mjs';
 
 const grid=EDIT_GRID;
 // Original left panel (main/apF): distance slider m@ is sqrt(10)..sqrt(1000),
@@ -155,7 +155,7 @@ function fullWorkspace(stage,zoom,graph){
 }
 
 // NODENOTE 1.0.2 structure: ink header, X/Y grid rows, left BPM gradient band +
-// thin Speed/Camera/Color/Guide bands, ink edit area, info bar, 7 slots, craft
+// thin Speed/Camera/Color/Guide bands, ink edit area, 7 slots, craft
 // panel and the operation diagram. Coordinates are stage units; the layout is
 // computed on a 390-unit short side so the structure is identical at any scale.
 function nodenoteLayout(stage,zoom){
@@ -175,7 +175,7 @@ function nodenoteLayout(stage,zoom){
  dock.snap=rx(42,yRow,86,rowH);
  dock.yPlus=rx(132,yRow,20,rowH);
  let editTop=118,editBottom,toolsTop,craftTop,slotsTop,infoTop;
- const toolsH=44,infoH=42,slotsH=44,craftRowH=32,craftGap=4;
+ const toolsH=44,infoH=0,slotsH=44,craftRowH=32,craftGap=4;
  let rightCol=0;
  if(portrait){
   const craftH=craftRowH*2+craftGap;
@@ -370,24 +370,6 @@ const uiFitSize=(ctx,text,size,max,weight=700,min=4)=>{
  }
  ctx.restore();return s;
 };
-const splitHintLines=(ctx,text,size,max,weight=600)=>{
- const value=String(text??'');
- if(!ctx||!value||max<=0)return value?[value]:[];
- const sep=' ・ ';
- const parts=value.split(/\s*・\s*/).filter(Boolean);
- if(parts.length<2)return [value];
- ctx.save();ctx.font=`${weight} ${size}px system-ui,-apple-system,"Noto Sans JP",sans-serif`;
- const width=part=>ctx.measureText(part).width;
- const total=width(parts.join(sep));
- if(total<=max){ctx.restore();return [parts.join(sep)];}
- let best=null;
- for(let i=1;i<parts.length;i++){
-  const a=parts.slice(0,i).join(sep),b=parts.slice(i).join(sep),wa=width(a),wb=width(b);
-  if(wa<=max&&wb<=max&&(!best||Math.abs(wa-wb)<best.diff))best={a,b,diff:Math.abs(wa-wb)};
- }
- ctx.restore();
- return best?[best.a,best.b]:[value];
-};
 const roundRectPath=(ctx,x,y,w,h,r=4)=>{
  const radius=Math.max(0,Math.min(r,w/2,h/2));
  ctx.beginPath();ctx.moveTo(x+radius,y);ctx.arcTo(x+w,y,x+w,y+h,radius);ctx.arcTo(x+w,y+h,x,y+h,radius);
@@ -462,7 +444,27 @@ export function mountChartEditor(root){
    if(eventHover?.type!==track.type||eventHover.beat!==beat){eventHover={type:track.type,beat};paint();}
   });
   el.addEventListener('pointerleave',()=>{eventHover=null;paint();});
-  el.addEventListener('click',event=>useEventTrack(track.type,event.detail===0?(current?.beat??base):eventBeatAt(event.clientY)));
+  let drag=null,suppressClick=false;
+  el.addEventListener('pointerdown',e=>{
+   suppressClick=false;
+   if(!e.isPrimary||e.button!==0||!geometry)return;
+   stopPanMomentum();
+   drag={id:e.pointerId,y:e.clientY,base};
+   el.setPointerCapture(e.pointerId);
+  });
+  el.addEventListener('pointermove',e=>{
+   if(drag?.id!==e.pointerId)return;
+   const dy=e.clientY-drag.y;
+   if(!suppressClick&&Math.abs(dy)<6)return;
+   suppressClick=true;eventHover=null;
+   base=Math.min(limit(),Math.max(0,drag.base-dy/geometry.sy/geometry.grid.distance));
+   paint();
+  });
+  el.addEventListener('lostpointercapture',e=>{if(drag?.id===e.pointerId)drag=null;});
+  el.addEventListener('click',event=>{
+   if(event.detail&&suppressClick)return;
+   useEventTrack(track.type,event.detail===0?(current?.beat??base):eventBeatAt(event.clientY));
+  });
  }
  function eventBeatAt(clientY){
   const local=(clientY-root.getBoundingClientRect().top-geometry.py)/geometry.sy;
@@ -521,8 +523,17 @@ export function mountChartEditor(root){
   cancelConfirm:()=>{closeSheet();buttons.back.focus({preventScroll:true});},
   focusAfterClose:(kind)=>{try{(kind==='confirm'?buttons.back:buttons.grid).focus({preventScroll:true});}catch{}},
  });
+ function syncPreview(ticket){
+  if(!ticket.control?.getTime)return;
+  const beat=ticket.clock(ticket.control.getTime()*1000-ticket.offset);
+  ticket.beat=beat;
+  base=Math.max(0,beat);
+  field.dataset.previewBeat=String(Number(beat.toFixed(5)));
+ }
  function stopPreview(){
   if(!preview)return;
+  cancelAnimationFrame(preview.frame);
+  syncPreview(preview);
   const control=preview.control;preview=null;previewing=false;
   try{control?.stop?.();}catch{}
   setStatus('');paint();
@@ -530,20 +541,29 @@ export function mountChartEditor(root){
  async function startPreview(fromStart){
   if(!working||!settings?.preview)return;
   cancelGuideMove();stopPreview();guideHeightGesture=null;
-  const ticket={};preview=ticket;previewing=true;
+  stopPanMomentum();
+  const chart=working.value();
+  const ticket={clock:createBeatClock(chart.bpm,chart.tempo),offset:Number(chart.offset)||0};
+  preview=ticket;previewing=true;
   const beat=fromStart?0:snapBeat(Math.min(limit(),Math.max(0,base)),divide);
   // Re:LASER's EDITOR.setupPlayer starts the recording at zero for either
   // PLAY control when its selected beat is zero, independently of Map offset.
   const fromRecordingStart=fromStart||(prefs.edit==='re013'&&beat===0);
   setStatus(fromStart?'先頭から試聴を準備中…':'この位置から試聴を準備中…');paint();
   try{
-   const control=await settings.preview({beat,fromRecordingStart,chart:working.value(),recording:selectedRecording},{
-    onEnd(){if(preview===ticket){preview=null;previewing=false;setStatus('');paint();}},
+   const control=await settings.preview({beat,fromRecordingStart,chart,recording:selectedRecording},{
+    onEnd(){if(preview===ticket)stopPreview();},
    });
    if(preview!==ticket){try{control?.stop?.();}catch{}
     return;}
    ticket.control=control;
-   setStatus((fromStart?'先頭':'拍 '+beat)+' から試聴中 — 停止するには試聴ボタン');paint();
+   setStatus('');
+   const follow=()=>{
+    if(preview!==ticket)return;
+    syncPreview(ticket);paint();
+    ticket.frame=requestAnimationFrame(follow);
+   };
+   follow();
   }catch(error){if(preview===ticket){preview=null;previewing=false;setStatus(error.message||'試聴できません。');paint();}}
  }
  function togglePreview(fromStart){
@@ -771,45 +791,6 @@ export function mountChartEditor(root){
    const maxBeat=Math.max(1,limit()),frac=Math.max(0,Math.min(1,base/maxBeat));
    ctx.fillStyle='#ff4d55';ctx.fillRect(sx,cy-1.5*S,sw*frac,3*S);
    ctx.beginPath();ctx.arc(sx+sw*frac,cy,4.5*S,0,Math.PI*2);ctx.fill();
-  }
-  // ---- Info bar (NODE/LINK/TAP/LONG, selection BEAT/LANE, status) + operation diagram
-  const [ix,iy,iw,ih]=[4*S,geometry.infoTop*S,(geometry.rightCol?lw-geometry.rightCol-8:lw-8)*S,42*S];
-  ctx.fillStyle='#1f1f1f';ctx.fillRect(ix,iy,iw,ih);
-  ctx.fillStyle='#323232';ctx.fillRect(ix,iy,iw,1*S);
-  const notes=working.notes,selected=working.selected;
-  let line1;
-  if(selected.size===1){
-   const note=[...selected][0],index=notes.indexOf(note);
-   line1=`NODE ${index+1}/${notes.length}    BEAT ${note.beat}    LANE ${note.lane}`;
-  }else if(selected.size>1)line1=`NODE ${selected.size} 選択 / ${notes.length}    LINK ${working.connections.length}`;
-  else{
-   const linked=new Set(working.connections.flat());
-   const isLong=n=>Math.abs(n.height??0)>0||linked.has(n);
-   const long=notes.filter(isLong).length;
-   line1=`NODE ${notes.length}/${notes.length}   LINK ${working.connections.length}/${working.connections.length}   TAP ${notes.length-long}   LONG ${long}`;
-  }
-  const diagramW=104*S,hintMax=iw-diagramW-16*S;
-  const modeHint={note:'タップ: 置く／消す ・ ドラッグ: 移動 ・ 長押し: 削除 ・ 2本指: ロング切替',move:'ドラッグ/2回タップ: 移動 ・ 長押し: 削除',select:'ドラッグ: 範囲選択 ・ タップ: 選択',link:'リンク: 起点→相手（同じ対象で全解除）',guide:'タップ: ガイドを置く／消す'}[mode]??'';
-  const hintText=live.textContent||modeHint,hintColor=live.textContent?'#ffdd88':'#b9bdbf';
-  const hintLines=splitHintLines(ctx,hintText,8.5*S,hintMax,600);
-  if(hintLines.length<=1){
-   uiText(ctx,line1,ix+8*S,iy+13*S,10*S,iw-diagramW-16*S,'#ffffff','left',700);
-   if(hintLines.length)uiText(ctx,hintLines[0],ix+8*S,iy+30*S,8.5*S,hintMax,hintColor,'left',600);
-  }else{
-   uiText(ctx,line1,ix+8*S,iy+11.5*S,10*S,iw-diagramW-16*S,'#ffffff','left',700);
-   uiText(ctx,hintLines[0],ix+8*S,iy+24.5*S,8.2*S,hintMax,hintColor,'left',600);
-   uiText(ctx,hintLines[1],ix+8*S,iy+36*S,8.2*S,hintMax,hintColor,'left',600);
-  }
-  // operation diagram (mouse + dynamic action + touch translation)
-  {
-   const dx=ix+iw-diagramW+8*S,dy=iy+5*S;
-   ctx.strokeStyle='#9a9a9a';ctx.lineWidth=1.2*S;
-   ctx.beginPath();ctx.roundRect(dx,dy,18*S,32*S,9*S);ctx.stroke();
-   ctx.beginPath();ctx.moveTo(dx,dy+12*S);ctx.lineTo(dx+9*S,dy+12*S);ctx.moveTo(dx+9*S,dy);ctx.lineTo(dx+9*S,dy+12*S);ctx.stroke();
-   ctx.fillStyle='#ff4d55';ctx.fillRect(dx+2*S,dy+2*S,7*S,4*S);
-   const glyphAct={note:'置く/選択',move:'移動',select:'範囲選択',link:'リンク',guide:'ガイド'}[mode]??'—';
-   uiText(ctx,glyphAct,dx+24*S,dy+9*S,9.5*S,diagramW-28*S,'#ffffff','left',700);
-   uiText(ctx,'長押し=削除',dx+24*S,dy+22*S,8*S,diagramW-24*S,'#a3a3a1','left',600);
   }
   // ---- 7 slots
   const slotDefs=[['note','●','単発'],['move','✥','移動'],['selectNotes','▢','選択'],['copyNotes','CP','コピー'],['pasteNotes','PS','貼付'],['link','∞','リンク'],['guide','◆','ガイド']];
@@ -1077,13 +1058,6 @@ export function mountChartEditor(root){
    }
    ctx.lineWidth=1.5;ctx.setLineDash([4,3]);ctx.strokeRect(rx+.5,ry+.5,rw,rh);ctx.restore();
   }
-  if(styleNow==='ne013'&&selected.size){
-   const first=[...selected][0];
-   const label=`選択 ${selected.size}件 · #${first.id} 拍${first.beat} L${first.lane} W${first.width??1} H${first.height??0}`;
-   ctx.save();ctx.fillStyle='#ffffffe6';roundRectPath(ctx,left+4,height-28,pitch*4-8,21,4);ctx.fill();
-   ctx.strokeStyle=palette.accent;ctx.lineWidth=1;ctx.stroke();
-   color(ctx,label,left+10,height-17,8,pitch*4-20,panelInk);ctx.restore();
-  }
   if(palette.graph||classic){
    const guideColor=classic?'#eeaa00':'#99d9f9';
    const drawGuideMark=(x,y,tint=guideColor)=>{ctx.fillStyle=tint;ctx.beginPath();
@@ -1142,6 +1116,12 @@ export function mountChartEditor(root){
     if(moving)drawPoint(moving);
     if(cursor){ctx.globalAlpha=.6;drawPoint(cursor);}
     ctx.restore();
+   }
+  }
+  if(Number.isFinite(preview?.beat)){
+   const y=yAt(preview.beat);
+   if(y>=top&&y<=height){
+    ctx.save();ctx.fillStyle='#ff405d';ctx.fillRect(left,y-1,pitch*4,2);ctx.restore();
    }
   }
   if(palette.graph){
@@ -1212,13 +1192,7 @@ export function mountChartEditor(root){
    }else color(ctx,label,x+w/2,y+h/2,w<38?7:9,w-2,ink,'center');
    if(el.matches(':focus-visible')){ctx.strokeStyle=panelInk;ctx.lineWidth=2;ctx.strokeRect(x+1,y+1,w-2,h-2);}
   }
-  if(!classic&&!palette.graph&&dock.link){
-   const rect=dock.link,el=buttons.link,active=mode==='link',hovered=!el.disabled&&el.matches(':hover');
-   if(active||hovered)chip(rect,active?'active':'hover');
-   const ink=el.disabled?disabledInk:active||hovered||el.matches(':focus-visible')?palette.chosen:panelInk;
-   color(ctx,'リンク',rect[0]+rect[2]/2,rect[1]+rect[3]/2,8,rect[2]-2,ink,'center');
-   if(el.matches(':focus-visible')){ctx.strokeStyle=panelInk;ctx.lineWidth=2;ctx.strokeRect(rect[0]+1,rect[1]+1,rect[2]-2,rect[3]-2);}
-  }
+  if(!classic&&!palette.graph)ico('link','link-add',mode==='link');
   if(classic)ico('link','link-add',mode==='classic-link');
   if(palette.graph&&dock.link){
    const [x,y,w,h]=dock.link,active=mode==='link',hovered=!linkButton.disabled&&linkButton.matches(':hover');
@@ -1497,7 +1471,12 @@ export function mountChartEditor(root){
  });
  buttons.move.onclick=()=>selectMode('move');buttons.note.onclick=()=>selectMode('note');
  buttons.selectNotes.onclick=()=>selectMode(mode==='select'?'note':'select');
- buttons.link.onclick=()=>{const next=prefs.edit==='re013'?'classic-link':'link';selectMode(mode===next?'note':next);};
+ buttons.link.onclick=()=>{
+  if(working?.selected.size>=2){
+   linkStart=classicLinkStart=null;
+   edit(()=>working.toggleSelectionLinks());return;
+  }
+  const next=prefs.edit==='re013'?'classic-link':'link';selectMode(mode===next?'note':next);};
  buttons.undo.onclick=()=>historyAction('undo');buttons.redo.onclick=()=>historyAction('redo');
  buttons.copyNotes.onclick=()=>void copySelection(true);
  buttons.pasteNotes.onclick=()=>void pasteFromClipboard(true);
@@ -1956,6 +1935,7 @@ export function mountChartEditor(root){
  return {
   open(chart,callbacks){
    stopPreview();closeSheet();
+   delete field.dataset.previewBeat;
    exportUi.reset();working=openChartEdit(chart);view=chart;settings=callbacks;changed=false;
    base=0;divide=grid.divide;distance=grid.distance;xDivision=4;mode='note';
    cancelGuideMove();setGuideHeight(0);guideHeightGesture=null;lastGuidePointerY=null;
