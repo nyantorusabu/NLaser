@@ -28,7 +28,7 @@ const ROW=60, RADIUS=25, LEFT=111, RAIL_START=59, RAIL_END_PAD=21;
 // MENU.sortSong/aT] and MENU.sortDifficults/a%x. Stable strict Scratch
 // comparisons preserve the authored order for ties in either direction.
 export const UNPACKAGED=Symbol('Unpackaged');
-const typeCycles={all:['ID','level','name','package'],songs:['ID','level','name'],difficulty:['ID','name','level']};
+const typeCycles={all:['ID','level','name','pack'],songs:['ID','level','name'],difficulty:['ID','name','level']};
 export function nextPickerSortType(phase,type){
  const cycle=typeCycles[phase];
  return cycle[(cycle.indexOf(type)+1)%cycle.length];
@@ -46,7 +46,7 @@ export function pickerSongRows(songs,{type,order}){
  return rows.sort((a,b)=>comparePickerSort(a.key,b.key)*(order==='max'?-1:1));
 }
 export const packageKey=pack=>pack.sourceKind==='standalone-map'?UNPACKAGED:pack.id;
-export function pickerAllMapRows(packs,{type='ID',order='min',sources=new Set()}={}){
+export function pickerAllMapRows(packs,{type='pack',order='min',sources=new Set()}={}){
  const rows=[];
  for(const pack of packs.values()){
   const source=packageKey(pack);
@@ -59,8 +59,11 @@ export function pickerAllMapRows(packs,{type='ID',order='min',sources=new Set()}
    rows.push({key,packId:pack.id,songIndex,song,entry,packageTitle,sourceLabel});
   }
  }
- if(type==='ID')return order==='max'?rows.reverse():rows;
- const key=row=>type==='package'?row.packageTitle:type==='level'?row.entry.level:(row.song.sortTitle??row.song.title);
+ // Pack order is the stable Pack insertion order (the original Re:LASER first,
+ // then saved Packs in storage order) followed by each Pack's song and
+ // difficulty order. ID keeps the same authored order inside that listing.
+ if(type==='pack'||type==='package'||type==='ID')return order==='max'?rows.reverse():rows;
+ const key=row=>type==='level'?row.entry.level:(row.song.sortTitle??row.song.title);
  return rows.sort((a,b)=>comparePickerSort(key(a),key(b))*(order==='max'?-1:1));
 }
 export function pickerDifficultyRows(song,{type,order}){
@@ -103,8 +106,11 @@ export function pickerLayout(w,h,mode,phase,isAll=false,uiStyle='nelaser'){
    ...(header?{'pick-back':header,
     'picker-sort-type':[right-35,10,30,20],'picker-sort-order':[right-5,10,20,20]}:{}),
    ...(isAll?(()=>{const fw=92,fh=30;
-    return {'picker-filter':[right-fw,95-fh-6,fw,fh]};})():{}),
-   ...(isDifficulty||isSongs?{'picker-edit':[0,Math.max(0,height-90),110,90]}:{}),
+    return {'picker-filter':[right-fw,95-fh-6,fw,fh],
+     // Header tag for the secondary Pack list; a separate rounded tag rather
+     // than reusing the filter pill or the sort wedge.
+     'picker-packs':[right-42-104-8,12,104,28]};})():{}),
+   'picker-edit':[0,Math.max(0,height-90),110,90],
    // 2.17 MENU.draw.leftBar/o|: centre (30,25), size 60×50. The flat skin owns its full rectangular plate.
    'picker-settings':uiStyle==='nodenote'?[0,0,62,58]:[0,0,60,50],
    // MENU.draw.leftBar pg/ph, pm/Ji and po/Jm: the classic skin places
@@ -112,9 +118,9 @@ export function pickerLayout(w,h,mode,phase,isAll=false,uiStyle='nelaser'){
    // keep their own control sizes. These same boxes paint and receive input.
    ...(uiStyle==='nodenote'?{'offset-minus':[0,153,27,42],'offset-plus':[63,153,26,42]}:
     {'offset-minus':[0,152,20,20],'offset-plus':[70,152,20,20]}),
-   ...(isDifficulty||isSongs?(uiStyle==='nodenote'?
+   ...(uiStyle==='nodenote'?
     {'picker-skip-intro':[4,197,80,32],'picker-practice':[4,233,80,34]}:
-    {'picker-skip-intro':[5,201.5,50,15],'picker-practice':[5,246.5,75,15]}):{}),
+    {'picker-skip-intro':[5,201.5,50,15],'picker-practice':[5,246.5,75,15]}),
   }};
 }
 // Polygon relative to a row's semantic button, in stage units. Painting
@@ -190,8 +196,10 @@ export function drawPicker(ctx,L,state){
  const {width,height,edge,top,right,first,isDifficulty,isSongs}=L;
  const motion=state.motion??{rows:0,top:0,left:0,right:0};
  ctx.fillStyle=white;ctx.fillRect(0,0,width,height);
+ // The scrolling header (back, title, sort and view controls) follows the
+ // authored top motion; the left operation panel and right scroll rail stay
+ // fixed so neither disappears during a selection transition.
  ctx.save();ctx.translate(0,motion.top);
- // TopBar's back glyph and label use the original stage-local anchors.
  if(L.header){
   ctx.fillStyle=flat?nodeInk:blue;ctx.fillRect(...L.header);
   // The gear is painted and hit-tested above the bar. Keep the enlarged
@@ -201,74 +209,86 @@ export function drawPicker(ctx,L,state){
   drawOriginalArt(ctx,'back',backX,45,isSongs?800:650,{color:'#fff'});
   const filterChip=L.controls['picker-filter'];
   text(ctx,state.title,titleX,isSongs?54:60,isSongs?23:18,right-titleX-48-(filterChip?filterChip[2]+8:0),'left','#fff');
+  if(L.controls['picker-filter']){
+   // The filter chip lives in the top bar beside the title, clear of the
+   // left-rail OFFSET / SKIP INTRO / PRACTICE controls.
+   const [x,y,w,h]=L.controls['picker-filter'];
+   const on=Boolean(state.filterCount)||state.hover==='picker-filter'||state.focus==='picker-filter';
+   const radius=Math.min(10,h/2);
+   ctx.beginPath();ctx.moveTo(x+radius,y);ctx.arcTo(x+w,y,x+w,y+h,radius);
+   ctx.arcTo(x+w,y+h,x,y+h,radius);ctx.arcTo(x,y+h,x,y,radius);ctx.arcTo(x,y,x+w,y,radius);ctx.closePath();
+   ctx.fillStyle=on?active:white;if(flat)ctx.fillRect(x,y,w,h);else ctx.fill();
+   text(ctx,state.filterCount?'Pack別 '+state.filterCount:'Pack別',x+w/2,y+h/2,10,w-8,'center',flat?nodeInk:on?white:side);
+   if(state.focus==='picker-filter')focus(ctx,x,y,w,h);
+  }
+  if(L.controls['picker-packs']){
+   // Secondary Pack list: a compact header tag with a smaller corner radius
+   // than the filter pill, so the two controls stay visually distinct.
+   const [x,y,w,h]=L.controls['picker-packs'];
+   const hot=state.hover==='picker-packs'||state.focus==='picker-packs',radius=6;
+   if(flat){ctx.fillStyle=hot?active:white;ctx.fillRect(x,y,w,h);}
+   else{
+    ctx.beginPath();ctx.moveTo(x+radius,y);ctx.arcTo(x+w,y,x+w,y+h,radius);
+    ctx.arcTo(x+w,y+h,x,y+h,radius);ctx.arcTo(x,y+h,x,y,radius);ctx.arcTo(x,y,x+w,y,radius);ctx.closePath();
+    ctx.fillStyle=hot?active:white;ctx.fill();
+   }
+   text(ctx,'Pack一覧',x+w/2,y+h/2,10,w-10,'center',flat?nodeInk:hot?white:ink);
+   if(state.focus==='picker-packs')focus(ctx,x,y,w,h);
+  }
   if(state.focus==='pick-back')focus(ctx,...L.controls['pick-back']);
  }
  ctx.restore();
- ctx.save();ctx.translate(motion.left,0);
- if(isDifficulty||isSongs){
-  // MENU.draw.leftBar's short rounded strokes join the slope to the rail.
-  if(flat){ctx.fillStyle=side;ctx.fillRect(edge,110,88,height-110);}
-  else{
-   ctx.fillStyle=blue;ctx.beginPath();
-   ctx.moveTo(edge,110);ctx.lineTo(edge+80,140);
-   ctx.quadraticCurveTo(edge+88,143,edge+88,150);
-   ctx.lineTo(edge+88,height);ctx.lineTo(edge,height);ctx.closePath();ctx.fill();
-  }
-  const field=L.controls['picker-skip-intro'],practiceBox=L.controls['picker-practice'];
-  const [sx,sy,sw,sh]=field,[px,py,pw,ph]=practiceBox;
-  const practice=state.practice??'off',pLabel=state.practiceLabel||({off:'-',fc:'FC',aj:'AJ'}[practice]??'-');
-  if(flat)text(ctx,'OFFSET',edge+5,151,7.5,78);
-  else drawScratchText(ctx,'offset',edge+7,150,50,78);
-  const [minus,plus]=['offset-minus','offset-plus'].map(k=>L.controls[k]);
-  const offsetY=flat?178:minus[1]+minus[3]/2;
-  if(flat)text(ctx,state.offset,edge+44,offsetY,10,36,'center');
-  else drawScratchText(ctx,state.offset,edge+45,offsetY,75,58,'center');
-  for(const [key,box,angular] of [['offset-minus',minus,-90],['offset-plus',plus,90]]){
-   const x=flat?(angular<0?10:75):box[0]+box[2]/2,col=state.hover===key?active:white;
-   if(flat)text(ctx,angular<0?'‹':'›',edge+x,offsetY,10,22,'center');
-   else drawOriginalArt(ctx,'sort-up',edge+x,offsetY,250,{color:col,angle:angular});
-   if(state.focus===key)focus(ctx,...box);
-  }
-  ctx.fillStyle=white;ctx.fillRect(...field);
-  if(flat){
-   text(ctx,'SKIP INTRO',sx+4,sy+8,5.2,sw-8,'left',ink);
-   text(ctx,state.skipIntro||'0',sx+sw-18,sy+21,11,sw-26,'right',ink);
-   text(ctx,'s',sx+sw-4,sy+22,6,10,'right',ink);
-  }else{
-   drawScratchText(ctx,'skip intro',edge+7,195,50,81);
-   drawScratchText(ctx,state.skipIntro||'0',sx+sw/2,sy+sh/2,75,sw-2,'center',side);
-   drawScratchText(ctx,'sec',edge+62,214,50,26);
-  }
-  if(state.focus==='picker-skip-intro')focus(ctx,...field);
-  ctx.fillStyle=flat&&practice!=='off'?active:white;ctx.fillRect(...practiceBox);
-  if(flat){
-   text(ctx,'PRACTICE',px+4,py+8,5.2,pw-8,'left',nodeInk);
-   text(ctx,pLabel,px+pw/2,py+22,12,pw-12,'center',nodeInk);
-  }else{
-   drawScratchText(ctx,'practice',edge+7,240,50,81);
-   drawScratchText(ctx,pLabel,px+pw/2,py+ph/2,75,pw-4,'center',state.hover==='picker-practice'?active:side);
-  }
-  if(state.focus==='picker-practice')focus(ctx,...practiceBox);
+ // Fixed left operation panel: OFFSET, SKIP INTRO, PRACTICE and the EDIT disk
+ // ignore the row/rail transition motion and stay painted on every selection
+ // screen, including the Paint/Pack list.
+ if(flat){ctx.fillStyle=side;ctx.fillRect(edge,110,88,height-110);}
+ else{
+  ctx.fillStyle=blue;ctx.beginPath();
+  ctx.moveTo(edge,110);ctx.lineTo(edge+80,140);
+  ctx.quadraticCurveTo(edge+88,143,edge+88,150);
+  ctx.lineTo(edge+88,height);ctx.lineTo(edge,height);ctx.closePath();ctx.fill();
  }
+ const field=L.controls['picker-skip-intro'],practiceBox=L.controls['picker-practice'];
+ const [sx,sy,sw,sh]=field,[px,py,pw,ph]=practiceBox;
+ const practice=state.practice??'off',pLabel=state.practiceLabel||({off:'-',fc:'FC',aj:'AJ'}[practice]??'-');
+ if(flat)text(ctx,'OFFSET',edge+5,151,7.5,78);
+ else drawScratchText(ctx,'offset',edge+7,150,50,78);
+ const [minus,plus]=['offset-minus','offset-plus'].map(k=>L.controls[k]);
+ const offsetY=flat?178:minus[1]+minus[3]/2;
+ if(flat)text(ctx,state.offset,edge+44,offsetY,10,36,'center');
+ else drawScratchText(ctx,state.offset,edge+45,offsetY,75,58,'center');
+ for(const [key,box,angular] of [['offset-minus',minus,-90],['offset-plus',plus,90]]){
+  const x=flat?(angular<0?10:75):box[0]+box[2]/2,col=state.hover===key?active:white;
+  if(flat)text(ctx,angular<0?'‹':'›',edge+x,offsetY,10,22,'center');
+  else drawOriginalArt(ctx,'sort-up',edge+x,offsetY,250,{color:col,angle:angular});
+  if(state.focus===key)focus(ctx,...box);
+ }
+ ctx.fillStyle=white;ctx.fillRect(...field);
+ if(flat){
+  text(ctx,'SKIP INTRO',sx+4,sy+8,5.2,sw-8,'left',ink);
+  text(ctx,state.skipIntro||'0',sx+sw-18,sy+21,11,sw-26,'right',ink);
+  text(ctx,'s',sx+sw-4,sy+22,6,10,'right',ink);
+ }else{
+  drawScratchText(ctx,'skip intro',edge+7,195,50,81);
+  drawScratchText(ctx,state.skipIntro||'0',sx+sw/2,sy+sh/2,75,sw-2,'center',side);
+  drawScratchText(ctx,'sec',edge+62,214,50,26);
+ }
+ if(state.focus==='picker-skip-intro')focus(ctx,...field);
+ ctx.fillStyle=flat&&practice!=='off'?active:white;ctx.fillRect(...practiceBox);
+ if(flat){
+  text(ctx,'PRACTICE',px+4,py+8,5.2,pw-8,'left',nodeInk);
+  text(ctx,pLabel,px+pw/2,py+22,12,pw-12,'center',nodeInk);
+ }else{
+  drawScratchText(ctx,'practice',edge+7,240,50,81);
+  drawScratchText(ctx,pLabel,px+pw/2,py+ph/2,75,pw-4,'center',state.hover==='picker-practice'?active:side);
+ }
+ if(state.focus==='picker-practice')focus(ctx,...practiceBox);
  const gear=state.hover==='picker-settings'?active:side;
  if(flat){ctx.fillStyle=gear;ctx.fillRect(...L.controls['picker-settings']);}
  else poly(ctx,gear,[[0,0],[edge+62,0],[edge+62,34],[0,58]]);
  drawOriginalArt(ctx,'settings',edge+30,22,400,{color:nodeInk});
  if(state.focus==='picker-settings')focus(ctx,...L.controls['picker-settings']);
- if(L.controls['picker-filter']){
-  // The filter chip lives in the top bar beside the title, clear of the
-  // left-rail OFFSET / SKIP INTRO / PRACTICE controls.
-  const [x,y,w,h]=L.controls['picker-filter'];
-  const on=Boolean(state.filterCount)||state.hover==='picker-filter'||state.focus==='picker-filter';
-  const radius=Math.min(10,h/2);
-  ctx.beginPath();ctx.moveTo(x+radius,y);ctx.arcTo(x+w,y,x+w,y+h,radius);
-  ctx.arcTo(x+w,y+h,x,y+h,radius);ctx.arcTo(x,y+h,x,y,radius);ctx.arcTo(x,y,x+w,y,radius);ctx.closePath();
-  ctx.fillStyle=on?active:white;if(flat)ctx.fillRect(x,y,w,h);else ctx.fill();
-  text(ctx,state.filterCount?'FILTER '+state.filterCount:'FILTER',x+w/2,y+h/2,10,w-8,'center',flat?nodeInk:on?white:side);
-  if(state.focus==='picker-filter')focus(ctx,x,y,w,h);
- }
-
- if((isDifficulty||isSongs)&&typeof state.editMode==='boolean'){
+ if(typeof state.editMode==='boolean'&&L.controls['picker-edit']){
   const hover=state.hover==='picker-edit',radius=hover?70:67.5;
   // Original layered EDIT disk, separate state text and the labeled costume.
   if(flat){ctx.fillStyle=state.editMode?active:blue;ctx.fillRect(...L.controls['picker-edit']);}
@@ -281,7 +301,6 @@ export function drawPicker(ctx,L,state){
   text(ctx,state.editMode?'ON':'OFF',44,height-10,14,60,'center',nodeInk);
   if(state.focus==='picker-edit')focus(ctx,...L.controls['picker-edit']);
  }
- ctx.restore();
  ctx.save();ctx.beginPath();ctx.rect(0,top,right,height-top);ctx.clip();
  // A wider capsule travels farther to leave the same clip. Keep the
  // authored clock and easing, but normalize travel to the actual list width.
@@ -344,7 +363,9 @@ export function drawPicker(ctx,L,state){
   ctx.restore();
  }
  ctx.restore();
- ctx.save();ctx.translate(motion.right,0);
+ // The right scroll rail (sort chip and scrollbar) stays fixed during
+ // transitions so the scrollbar never leaves the screen edge.
+ ctx.save();
  ctx.fillStyle=side;ctx.fillRect(right,L.railTop,20,height-L.railTop);
  if(isSongs||isDifficulty){
   // MENU.draw.rightBar aZO/aZ[ draws a single square white chip containing
@@ -426,7 +447,7 @@ export function mountPickerStage(root,canvas,getWasm){
    }
   }
   const phase=exiting?.phase??document.body.dataset.phase;
-  if(phase!=='packs')finishTitleLanding();
+  if(titleLanding&&phase!==titleLanding.phase)finishTitleLanding();
   if(!['songs','difficulty','packs'].includes(phase))return;
   if(phase!=='packs'&&!editorArtRequested){editorArtRequested=true;loadEditorArt().then(queue);}
   const L=layout=pickerLayout(w,h,document.body.dataset.screenMode,phase,root.dataset.all==='true',document.body.dataset.uiStyle);
@@ -556,7 +577,9 @@ export function mountPickerStage(root,canvas,getWasm){
   const focusTarget=adjacent.focusTarget;
   adjacent=null;
   root.inert=false;
-  if(restoreFocus)focusTarget?.focus();
+  // Focus restoration runs after the list scroll offset has been restored;
+  // default focus scrolling would jump the new view back to the target.
+  if(restoreFocus)focusTarget?.focus({preventScroll:true});
  }
  function finishResultEntry(restoreFocus=false){
   if(entered?.from!=='result')return;
@@ -573,11 +596,11 @@ export function mountPickerStage(root,canvas,getWasm){
  const enter=(phase,from)=>{
   if(adjacent)return;
   finishResultEntry();
-  if(phase==='packs'&&from==='title'&&!hasLandedFromTitle){
+  if(from==='title'&&!hasLandedFromTitle){
    hasLandedFromTitle=true;
    const wasm=getWasm?.();
    if(!reduced.matches&&wasm?.pack_title_landing_frame){
-    titleLanding={wasm,at:performance.now(),focusTarget:null};
+    titleLanding={wasm,at:performance.now(),phase,focusTarget:null};
     root.inert=true;
    }
   }
@@ -588,6 +611,7 @@ export function mountPickerStage(root,canvas,getWasm){
   if(from==='result'&&!reduced.matches)root.inert=true;
   redraw();
  };
+ enter.resetTitleLanding=()=>{hasLandedFromTitle=false;};
  enter.between=(to,chosen,switchView)=>{
   if(adjacent||exiting||titleLanding||entered?.from==='result')return true;
   const wasm=getWasm?.();

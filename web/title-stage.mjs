@@ -45,13 +45,16 @@ export function mountTitleStage(root,canvas,wasm,onMusic=()=>{}){
  function queue(){if(!pending){pending=true;requestAnimationFrame(()=>{pending=false;paint();});}}
  const audioPanel=mountTitleAudio(root,queue);
  function paint(){
-  if(departed||document.body.dataset.phase!=='title'){
+  if(document.body.dataset.phase!=='title'){
    showVersion(false);
    onMusic('stop',0);
    audioPanel.layout(0,0,0,0,false);
    if(exiting){exiting.resolve(false);exiting=null;}
    return;
   }
+  // Returning from the picker after an earlier START shows the ready title
+  // again (no replay of the splash introduction).
+  if(departed){departed=false;exiting=null;initial=performance.now()-titleIntroMs-400;}
   if(exiting?.terminalPainted)return;
   const w=root.clientWidth,h=root.clientHeight;if(!w||!h)return;
   const mode=document.body.dataset.screenMode;
