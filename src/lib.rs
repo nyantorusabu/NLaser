@@ -297,7 +297,10 @@ impl Engine {
         self.active.truncate(written);
     }
     fn touch_candidate(&self,i:usize)->bool {
-        self.notes.get(i).is_some_and(|n| !n.handled && self.incoming_open.get(i)==Some(&0))
+        // A linked note is tappable while its incoming link is still open:
+        // the tap resolves the chain at the note (see judge_inputs). Only
+        // handled notes are never candidates.
+        self.notes.get(i).is_some_and(|n| !n.handled && (self.incoming_open.get(i)==Some(&0) || !self.links.incoming[i].is_empty()))
     }
     fn manual_hit(&mut self,i:usize,t:f64,on_moving_link:bool,touch:bool) {
         let n=self.notes[i];
@@ -340,21 +343,52 @@ impl Engine {
             let i=self.order[j]; let n=self.notes[i];
             if n.time>t+MISS {break}
             if n.time<t-MISS {self.cursor=j+1;}
-            if n.handled || self.incoming_open[i]>0 {continue}
+            if n.handled {continue}
             let dt=t-n.time;
             if dt>MISS {
-                self.miss_note(i,t);
+                // A note whose incoming link is still open is not missed
+                // directly: its judgement arrives through the link (a held
+                // completion, a break, or the head's miss). Only a note
+                // with no open incoming link times out here.
+                if self.incoming_open[i]==0 {self.miss_note(i,t);}
                 continue;
             }
             let exact=exact_notes.binary_search(&i).is_ok();
             if !self.links.incoming[i].is_empty()&&!self.detached.get(i).copied().unwrap_or(false) {
-                if n.time-t<half_frame && (exact && dt.abs()<=FAR || Self::lane_hits(held,n.lane,n.width)) {
+                if exact && dt.abs()<=FAR {
+                    // A direct tap on a linked note resolves the chain here.
+                    // The old half-frame gate below only fits inputs that
+                    // persist across frames (a held lane key); a tap is one
+                    // frame, so an early tap inside the window was dropped
+                    // and the note could never be pressed. One tap scores
+                    // the note once: when an incoming edge already resolved
+                    // (its judgement stands, e.g. a broken link's MISS),
+                    // restart the chain without scoring again; otherwise
+                    // close the open incoming edges silently and score the
+                    // tap itself like a link head, so the note is never
+                    // judged twice and a later edge finish cannot re-score it.
+                    let incoming=self.links.incoming[i].clone();
+                    if incoming.iter().any(|&e| self.progress[e]==Progress::Done) {
+                        self.notes[i].handled=true;
+                        self.notes[i].state=1;
+                        self.start_links(i,t,true);
+                    } else {
+                        for &e in &incoming {
+                            if self.progress[e]!=Progress::Done {
+                                self.progress[e]=Progress::Done;
+                                self.incoming_open[i]=self.incoming_open[i].saturating_sub(1);
+                            }
+                        }
+                        self.manual_hit(i,t,false,true);
+                    }
+                } else if self.incoming_open[i]==0 && n.time-t<half_frame && Self::lane_hits(held,n.lane,n.width) {
                     self.notes[i].handled=true;
                     self.notes[i].state=1;
-                    self.start_links(i,t,exact);
+                    self.start_links(i,t,false);
                 }
                 continue;
             }
+            if self.incoming_open[i]>0 {continue}
             if exact {self.manual_hit(i,t,false,true);continue;}
             for (k,limit) in ceiling.iter_mut().enumerate() {
                 let bit=1<<k;
@@ -697,6 +731,81 @@ mod tests {
         }
         assert_eq!((e.just,e.far,e.miss,e.combo),(3,0,1,2));
         assert_eq!(e.judgments[0].4,2);
+    }
+
+    #[test] fn exact_tap_scores_a_held_link_joint_early_and_only_once() {
+        let mut e=held_chain();
+        e.judge_frame(500.,1,1); // head hit by lane key; link 0 active
+        for ms in (520..=880).step_by(20) { e.judge_frame(f64::from(ms),1,0); }
+        assert_eq!(e.notes[1].state,0);
+        e.touch_notes.extend([1,1]); // duplicate exact ids still score once
+        e.judge_touch_frame(900.,0,0); // joint time 1000, 100 ms early
+        assert_eq!(e.notes[1].state,1);
+        assert_eq!((e.just,e.far,e.miss),(2,0,0));
+        assert_eq!(e.judgments.len(),1);
+        assert_eq!((e.judgments[0].1,e.judgments[0].4),(1,1));
+        assert!(e.progress[0]==Progress::Done);
+        // Hold the restarted link to the end of the chain by exact coverage.
+        // The completing edge must still be covered in its own finish frame.
+        for ms in (920..=2000).step_by(20) {
+            if ms<=1500 {e.touch_links.push(1);} else {e.touch_links.push(2);}
+            e.judge_touch_frame(f64::from(ms),0,0);
+        }
+        assert_eq!((e.just,e.far,e.miss),(4,0,0));
+    }
+
+    #[test] fn exact_tap_restarts_after_a_missed_head_without_rescoring() {
+        let mut e=held_chain();
+        for ms in (0..=880).step_by(20) { e.judge_frame(f64::from(ms),0,0); }
+        // Head missed, and the joint already carries that MISS (source 3).
+        assert_eq!((e.just,e.far,e.miss),(0,0,2));
+        assert_eq!(e.notes[1].state,0);
+        e.touch_notes.push(1);
+        e.judge_touch_frame(900.,0,0); // 100 ms early restart tap
+        assert_eq!(e.notes[1].state,1);
+        assert_eq!((e.just,e.far,e.miss),(0,0,2));
+        assert!(e.judgments.is_empty(),"a restart tap adds no judgement");
+        for ms in (920..=2000).step_by(20) {
+            if ms<=1500 {e.touch_links.push(1);} else {e.touch_links.push(2);}
+            e.judge_touch_frame(f64::from(ms),0,0);
+        }
+        assert_eq!((e.just,e.far,e.miss),(2,0,2));
+    }
+
+    #[test] fn exact_tap_scores_a_reverse_link_target_before_its_head() {
+        let mut e=Engine::default();
+        e.configure(120.,0.);
+        // A beat 4 -> B beat 3 -> C beat 5: B is the joint, earlier than A.
+        for (beat,lane) in [(4.,2.),(3.,2.),(5.,2.)] {
+            e.notes.push(Note{beat,time:0.,z:0.,lane,width:1.,head:false,state:0,handled:false});
+        }
+        e.pairs.extend([(0,1),(1,2)]);e.compile();
+        assert!(e.touch_candidate(1));
+        e.touch_notes.push(1);
+        e.judge_touch_frame(1467.,0,0); // B time 1500, 33 ms early
+        assert_eq!(e.notes[1].state,1);
+        assert_eq!((e.just,e.far,e.miss),(1,0,0));
+        assert_eq!(e.judgments.len(),1);
+        assert!(e.progress[0]==Progress::Done);
+        assert_eq!(e.notes[0].state,0,"the later head stays playable");
+        // Hit A on its own time while covering the B->C link the tap started.
+        for ms in (1480..=2500).step_by(20) {
+            if ms==2000 {e.touch_notes.push(0);}
+            e.touch_links.push(1);
+            e.judge_touch_frame(f64::from(ms),0,0);
+        }
+        assert_eq!((e.just,e.far,e.miss),(3,0,0));
+    }
+
+    #[test] fn lane_hold_still_waits_for_the_half_frame_window_on_a_joint() {
+        let mut e=held_chain();
+        e.judge_frame(500.,1,1);
+        for ms in (520..=900).step_by(20) { e.judge_frame(f64::from(ms),1,0); }
+        assert_eq!(e.notes[1].state,0,"a held lane must not pick the joint up 100 ms early");
+        assert_eq!((e.just,e.far,e.miss),(1,0,0));
+        for ms in (920..=1000).step_by(20) { e.judge_frame(f64::from(ms),1,0); }
+        assert_eq!(e.notes[1].state,1);
+        assert_eq!((e.just,e.far,e.miss),(2,0,0));
     }
 
     #[test] fn skip_before_passes_notes_without_judgement_and_detaches_crossing_links() {
