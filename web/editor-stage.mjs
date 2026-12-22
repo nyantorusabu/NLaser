@@ -1,7 +1,8 @@
 import {setStageTextMode} from './glyph-stage.mjs';
 import {mountEditorExport} from './editor-export-ui.mjs';
 import {mountEditorMods} from './editor-mod-stage.mjs';
-import {openChartEdit,editorCell,EDIT_GRID,EDIT_DIVISIONS,snapBeat,parseNoteClipboard,serializeNoteClipboard,classicEventTracks} from './editor-model.mjs';
+import {mountEditorPanels} from './editor-panels.mjs';
+import {openChartEdit,editorCell,EDIT_GRID,EDIT_DIVISIONS,snapBeat,parseNoteClipboard,serializeNoteClipboard,classicEventTracks,round3Value,parseEventRow} from './editor-model.mjs';
 import {createStylePreferences} from './style-preferences.mjs';
 import {drawOriginalArt,loadEditorArt,loadOptionArt} from './original-art.mjs';
 import {glyph,uiStageViewport} from './picker-stage.mjs';
@@ -18,7 +19,7 @@ const authored=Object.freeze({background:'#fff',panel:'#eee',accent:'#6666ff',so
 const node=Object.freeze({background:'#262626',panel:'#f7f9fa',accent:'#88ddff',soft:'#a3a3a1',subgrid:'#333333',head:'#ffdd88',chosen:'#ff4d55',ghost:'#88ddff33',graph:true,ink:'#262626',line:'#555555'});
 export const stylePalette=style=>style==='nodenote'?node:authored;
 const originalDock={back:[10,10,40,40],save:[50,10,40,40],move:[90,10,40,40],recording:[132,10,34,40],mods:[168,10,30,40],
- undo:[10,145,40,40],redo:[50,145,40,40],selectNotes:[10,190,44,40],copyNotes:[54,190,48,40],pasteNotes:[102,190,48,40],
+ undo:[10,145,40,40],redo:[50,145,40,40],selectNotes:[10,190,44,40],copyNotes:[54,190,48,40],pasteNotes:[102,190,48,40],link:[150,190,42,40],
  zoom:[40,230,120,28],snap:[40,258,120,28],editStyle:[165,234,68,40],
  note:[10,315,40,40],meta:[54,315,40,40],inspect:[96,315,40,40],events:[138,315,40,40],playHere:[180,315,40,40],more:[54,315,40,40],
  playStart:[445,246,34,34],earlier:[445,284,34,34],later:[445,322,34,34],
@@ -55,13 +56,13 @@ function fullWorkspace(stage,zoom,graph){
  const unit=Math.min(stage.width,stage.height)/390;
  const width=stage.width/unit,height=stage.height/unit,sx=stage.sx*unit;
  const portrait=stage.height>360+1e-6,pad=8,touch=44,rail=52;
- const primaryCount=graph?14:13,sliderCount=graph?3:2;
+ const primaryCount=14,sliderCount=graph?3:2;
  const usableColumns=Math.max(1,Math.floor((width-pad*2)/touch));
  const dialogW=Math.min(260,width-pad*2),dialogX=(width-dialogW)/2,dialogY=(height-160)/2;
  const commonDock=(slot,slider,left,top,pitch)=>({
   back:slot(0),save:slot(1),move:slot(2),note:slot(3),recording:slot(4),mods:slot(5),
   editStyle:slot(7),meta:slot(8),inspect:slot(9),events:slot(10),playHere:slot(11),playStart:slot(12),more:slot(8),
-  ...(graph?{xGrid:slider(2),link:slot(13)}:{}),zoom:slider(0),snap:slider(1),
+  ...(graph?{xGrid:slider(2)}:{}),link:slot(13),zoom:slider(0),snap:slider(1),
   earlier:[width-touch-pad,height-touch*2-pad,touch,touch],later:[width-touch-pad,height-touch-pad,touch,touch],
   grid:[left,top,pitch*4,Math.max(1,height-top)],outside:[0,0,width,height],
   discard:[width/2-80,dialogY+52,70,70],confirm:[width/2+10,dialogY+52,70,70],
@@ -137,11 +138,102 @@ function fullWorkspace(stage,zoom,graph){
  };
 }
 
+// NODENOTE 1.0.2 structure: ink header, X/Y grid rows, left BPM gradient band +
+// thin Speed/Camera/Color/Guide bands, ink edit area, info bar, 7 slots, craft
+// panel and the operation diagram. Coordinates are stage units; the layout is
+// computed on a 390-unit short side so the structure is identical at any scale.
+function nodenoteLayout(stage,zoom){
+ const u=Math.min(stage.width,stage.height)/390;
+ const W=stage.width/u,H=stage.height/u,portrait=H>=W;
+ const S=u;
+ const rx=(x,y,w,h)=>[x*S,y*S,w*S,h*S];
+ const dock={};
+ const headerH=44;
+ for(const [i,id] of ['back','undo','redo','playHere','playStart'].entries())dock[id]=rx(W-220+i*44,0,44,44);
+ // X / Y grid rows
+ const xRow=50,yRow=84,rowH=26;
+ dock.xMinus=rx(18,xRow,20,rowH);
+ dock.xGrid=rx(42,xRow,86,rowH);
+ dock.xPlus=rx(132,xRow,20,rowH);
+ dock.yMinus=rx(18,yRow,20,rowH);
+ dock.snap=rx(42,yRow,86,rowH);
+ dock.yPlus=rx(132,yRow,20,rowH);
+ let editTop=118,editBottom,toolsTop,craftTop,slotsTop,infoTop;
+ const toolsH=44,infoH=42,slotsH=44,craftRowH=32,craftGap=4;
+ let rightCol=0;
+ if(portrait){
+  const craftH=craftRowH*2+craftGap;
+  toolsTop=H-4-toolsH;
+  craftTop=toolsTop-6-craftH;
+  slotsTop=craftTop-6-slotsH;
+  infoTop=slotsTop-6-infoH;
+  editBottom=infoTop-6;
+ }else{
+  rightCol=158;
+  toolsTop=H-4-toolsH;
+  infoTop=toolsTop-6-infoH;
+  editBottom=infoTop-6;
+ }
+ const editX=44,editW=W-editX-6-rightCol,editH=editBottom-editTop;
+ const gridH=editH-22;
+ dock.bandTempo=rx(0,editTop,16,gridH);
+ dock.bandSpeed=rx(16,editTop,4,gridH);
+ dock.bandCamera=rx(20,editTop,4,gridH);
+ dock.bandColors=rx(24,editTop,4,gridH);
+ dock.bandGuides=rx(28,editTop,4,gridH);
+ // Grid setting row right side: offset / fit / reset / zoom / guide height.
+ dock.gridFit=rx(editX+editW-112,xRow,54,rowH);
+ dock.gridReset=rx(editX+editW-54,xRow,50,rowH);
+ dock.zoom=rx(editX+editW-96,yRow,92,rowH);
+ dock.guideHeight=rx(editX+editW-196,yRow,96,rowH);
+ dock.seek=rx(editX,editTop+gridH+14,editW,16);
+ // Edit field grid
+ const pitch=editW/4;
+ const fieldGrid={...grid,y:(editTop+gridH-2)*S,x:editX*S,top:editTop*S,height:gridH*S,pitch:pitch*S,
+  distance:(gridH/4*(zoom/grid.distance))*S};
+ dock.grid=[fieldGrid.x,fieldGrid.top,fieldGrid.pitch*4,fieldGrid.height];
+ // 7 slots: brush / tools, mirroring NODENOTE's inventory column on wide screens.
+ const slotIds=['note','move','selectNotes','copyNotes','pasteNotes','link','guide'];
+ if(portrait){
+  const gap=4,cell=Math.min(44,(editW-gap*6)/7);
+  slotIds.forEach((id,i)=>{dock[id]=rx(4+i*(cell+gap),slotsTop,cell,slotsH);});
+  // craft 4 x 2
+  const craftIds=['craftResizeMinus','craftResizePlus','craftRotate','craftBend','craftSubdivide','craftIntersect','craftRandom','craftFlip'];
+  const cw=(editW-craftGap*3)/4;
+  craftIds.forEach((id,i)=>{const col=i%4,row=Math.floor(i/4);dock[id]=rx(4+col*(cw+craftGap),craftTop+row*(craftRowH+craftGap),cw,craftRowH);});
+ }else{
+  const cw=(rightCol-16)/3,ch=44,gap=4;
+  slotIds.forEach((id,i)=>{const col=i%3,row=Math.floor(i/3);dock[id]=rx(W-rightCol+4+col*(cw+gap),52+row*(ch+gap),cw,ch);});
+  const craftIds=['craftResizeMinus','craftResizePlus','craftRotate','craftBend','craftSubdivide','craftIntersect','craftRandom','craftFlip'];
+  const cw2=(rightCol-12)/2,ch2=31;
+  craftIds.forEach((id,i)=>{const col=i%2,row=Math.floor(i/2);dock[id]=rx(W-rightCol+4+col*(cw2+3),52+3*48+8+row*(ch2+4),cw2,ch2);});
+ }
+ // Bottom tool row
+ const toolY=toolsTop;
+ const toolSpan=portrait?1:(W-rightCol-8)/386;
+ const placeTool=(x,w)=>[4+(x-4)*toolSpan,w*toolSpan];
+ const items=[['meta',4,54],['inspect',60,54],['events',116,54],['save',172,40],['mods',252,36],['editStyle',290,58],['recording',350,36]];
+ for(const [id,x,w] of items){const [tx,tw]=placeTool(x,w);dock[id]=rx(tx,toolY,tw,44);}
+ {const [ex,ew]=placeTool(214,36);dock.exportBox=rx(ex,toolY,ew,44);}
+ // Icon-only keys that belong to other styles.
+ dock.more=dock.meta;
+ dock.earlier=rx(W-220,0,0,0);dock.later=rx(W-176,0,0,0);
+ // Confirm dialog
+ dock.discard=rx(W/2-84,(H-150)/2+50,70,70);dock.confirm=rx(W/2+14,(H-150)/2+50,70,70);
+ dock.outside=rx(0,0,W,H);
+ return {...stage,dock,grid:fieldGrid,node:true,portrait,unit:u,
+  title:[6*S,10*S,150*S],difficulty:[6*S,26*S,150*S],status:[editX*S,(editTop+gridH+2)*S,editW*S],
+  recordingLabel:[0,0,0],tools:[0,0,W*S,headerH*S+36*S],slidersPanel:null,history:null,clipboard:null,timingPanel:null,noteBox:null,
+  dialog:[(W-250)/2*S,((H-150)/2)*S,250*S,150*S],exportBox:dock.exportBox,showInfo:true,editTop,editBottom,editX,editW,editH,lw:W,lh:H,
+  infoTop,slotsTop,craftTop,toolsTop,rightCol,portrait};
+}
+
 // One layout drives the canvas, its real controls and pointer coordinates.
 export function editorViewport(w,h,screenMode,editStyle='ne013',distance=grid.distance){
  // The recovered v22 call site passed the distance as the fourth argument.
  if(typeof editStyle==='number'){distance=editStyle;editStyle='ne013';}
  const stage=uiStageViewport(w,h,screenMode),zoom=boundedDistance(distance),graph=editStyle==='nodenote',classic=editStyle==='re013';
+ if(graph)return nodenoteLayout(stage,zoom);
  // One extra CSS pixel (or a scrollbar) must not replace the whole toolbar.
  // Change composition only when the aspect supplies a useful new column
  // (two authored lanes) or one full beat; otherwise extend the source plane.
@@ -230,6 +322,14 @@ export function classicGuideCell(point,divide,origin=0){
  return Number.isFinite(lane)&&Math.abs(beat)<=10000?{beat,lane}:null;
 }
 const color=(ctx,text,x,y,size,max,fill='#fff',align='left')=>glyph(ctx,text,x,y,size,max,align,fill);
+const uiText=(ctx,text,x,y,size,max,fill,align='left',weight=700)=>{
+ if(text==null||max<=0)return;
+ ctx.save();ctx.fillStyle=fill;ctx.font=`${weight} ${size}px system-ui,-apple-system,"Noto Sans JP",sans-serif`;
+ ctx.textAlign=align;ctx.textBaseline='middle';
+ let copy=String(text);
+ if(ctx.measureText(copy).width>max){const chars=Array.from(copy);while(chars.length&&ctx.measureText(chars.join('')+'…').width>max)chars.pop();copy=chars.length?chars.join('')+'…':'';}
+ if(copy)ctx.fillText(copy,x,y);ctx.restore();
+};
 const roundRectPath=(ctx,x,y,w,h,r=4)=>{
  const radius=Math.max(0,Math.min(r,w/2,h/2));
  ctx.beginPath();ctx.moveTo(x+radius,y);ctx.arcTo(x+w,y,x+w,y+h,radius);ctx.arcTo(x+w,y+h,x,y+h,radius);
@@ -238,11 +338,12 @@ const roundRectPath=(ctx,x,y,w,h,r=4)=>{
 
 export function mountChartEditor(root){
  const canvas=root.querySelector('canvas'),ctx=canvas.getContext('2d',{alpha:false});
- const heading=root.querySelector('h2'),live=root.querySelector('[role=status]'),modal=root.querySelector('[role=dialog]');
+ const heading=root.querySelector('h2'),live=root.querySelector(':scope > p[role=status]')??root.querySelector('[role=status]'),modal=root.querySelector('[role=dialog][aria-label="未保存の変更"]');
  const exportDetails=root.querySelector('[data-editor-export]'),exportTrigger=exportDetails.querySelector('summary');
  const recordingInput=root.querySelector('#chart-editor-recording-file'),recordingName=root.querySelector('#chart-editor-recording-name');
  const buttons=Object.fromEntries([...root.querySelectorAll('[data-tool]')].map(el=>[el.dataset.tool,el]));
  const snap=buttons.snap,zoom=buttons.zoom,xGrid=buttons.xGrid,guideHeightInput=buttons.guideHeight,styleSelect=buttons.editStyle,linkButton=buttons.link;
+ const seek=buttons.seek;
  const prefs=createStylePreferences(globalThis.localStorage);
  let working=null,settings=null,geometry=null,view=null,dragging=null,keyboardMove=null,current=null;
  let base=0,divide=grid.divide,distance=grid.distance,xDivision=4,mode='note',confirming=false,saving=false,changed=false;
@@ -252,6 +353,7 @@ export function mountChartEditor(root){
  let guideMove=null,guideHover=null,guideHeight=0,guideHeightGesture=null,lastGuidePointerY=null;
  let selectedRecording=null,activeRecordingName='',recordingJob=null;
  let localClipboard=null,selectionDrag=null,selectionRect=null,touchMove=null,linkStart=null,classicLinkStart=null,pan=null,panFrame=0;
+ const fieldPointerTrack=new Map();let pinchGesture=null,longPressTimer=0,suppressTap=false;
  function syncGuideHeight(){
   const height=guideMove?.height??guideHeight;
   guideHeightInput.value=String(height);
@@ -288,9 +390,8 @@ export function mountChartEditor(root){
   canUpload(){return typeof settings?.prepareUpload==='function';},
   report(text){setStatus(text);paint();}
  });
- const sheetRoot=root.querySelector('[data-editor-sheet]'),sheetTitle=root.querySelector('#editor-sheet-title');
- const sheetBody=root.querySelector('.editor-sheet-body'),sheetStatus=root.querySelector('.editor-sheet-status'),sheetCloseBtn=root.querySelector('[data-sheet-close]');
- let sheet=null,preview=null,previewing=false,eventType='tempo',eventHover=null;
+ let preview=null,previewing=false,eventHover=null;
+ let panels=null;
  const eventButtons=new Map();
  for(const track of classicEventTracks){
   const el=document.createElement('button');
@@ -310,7 +411,7 @@ export function mountChartEditor(root){
   return snapBeat(base+(geometry.grid.y-local)/geometry.grid.distance,divide);
  }
  function useEventTrack(type,beat){
-  if(!working||sheet||confirming||saving||previewing||modPanel.visible||exportDetails.open||!Number.isFinite(beat)||Math.abs(beat)>10000)return;
+  if(!working||sheetOpen()||confirming||saving||previewing||modPanel.visible||exportDetails.open||!Number.isFinite(beat)||Math.abs(beat)>10000)return;
   if(mode==='addevent'){edit(()=>working.toggleClassicEvent(type,beat,divide));return;}
   if(mode!=='event-edit'&&mode!=='move')return;
   const tolerance=20/geometry.grid.distance;
@@ -321,272 +422,40 @@ export function mountChartEditor(root){
   }
   if(nearest>=0)openSheet('event',{type,index:nearest});
  }
- const elt=(tag,attrs={},...children)=>{
-  const element=document.createElement(tag);
-  for(const [key,value] of Object.entries(attrs)){
-   if(key==='class')element.className=value;
-   else if(key==='text')element.textContent=value;
-   else if(key==='onclick')element.onclick=value;
-   else element.setAttribute(key,value);
-  }
-  for(const child of children)if(child!=null)element.append(child);
-  return element;
- };
- const inputEl=(type,value,attrs={})=>{
-  const input=document.createElement('input');input.type=type;input.value=value==null?'':String(value);
-  for(const [key,val] of Object.entries(attrs))input.setAttribute(key,String(val));
-  return input;
- };
- const sheetField=(label,input)=>elt('label',{},label,input);
- const EVENT_LABELS={tempo:'BPM',speed:'Speed',camera:'Camera',colors:'Color',guides:'Guide'};
- function syncSheetVars(){
-  root.style.setProperty('--ed-bg',palette.graph?'#f7f9fa':palette.background);
-  root.style.setProperty('--ed-panel',palette.graph?'#e6efff':palette.panel);
-  root.style.setProperty('--ed-accent',palette.graph?'#262626':palette.accent);
-  root.style.setProperty('--ed-ink',palette.graph?'#262626':'#232064');
-  root.style.setProperty('--ed-line',palette.graph?'#bfbfbd':palette.subgrid);
- }
- function sheetEdit(action){
-  if(!working)return undefined;
-  try{const result=action();if(result)changed=true;return result;}
-  catch(error){sheetStatus.textContent=error.message||'編集できませんでした。';return undefined;}
-  finally{paint();}
- }
- function closeSheet(){
-  if(sheetRoot.hidden)return;
-  const eventReturn=sheet?.kind==='event'?eventButtons.get(sheet.type):null;
-  sheetRoot.hidden=true;sheet=null;sheetStatus.textContent='';paint();eventReturn?.focus({preventScroll:true});
- }
- function openSheet(kind,details={}){
+ const openSheet=(kind,details={})=>{
   if(!working||confirming||saving||modPanel.visible||exportDetails.open)return;
   cancelGuideMove();classicLinkStart=null;guideHeightGesture=null;
-  sheet={kind,...details};sheetRoot.dataset.kind=kind;sheetStatus.textContent='';syncSheetVars();
-  sheetRoot.hidden=false;
-  renderSheet();
-  sheetTitle.focus({preventScroll:true});
-  paint();
- }
- function renderSheet(){
-  if(!sheet||!working)return;
-  if(sheet.kind==='meta')renderMetaSheet();
-  else if(sheet.kind==='inspect')renderInspectSheet();
-  else if(sheet.kind==='events')renderEventsSheet();
-  else if(sheet.kind==='event')renderEventInspector();
-  else if(sheet.kind==='save')renderSaveSheet();
- }
- function requestNewDraft(kind){
-  if(!working)return;
-  if(working.dirty||selectedRecording){sheetStatus.textContent='先に保存するか破棄してから、新しい下書きを開いてください。';return;}
-  if(typeof settings?.newDraft!=='function'){sheetStatus.textContent='この画面では新しい下書きを開けません。';return;}
-  try{settings.newDraft(kind,working.value());closeSheet();}
-  catch(error){sheetStatus.textContent=error.message||'新しい下書きを開けませんでした。';}
- }
- function renderSaveSheet(){
-  sheetTitle.textContent='保存';
-  const title=working.meta().title||'Map';
-  sheetBody.replaceChildren(
-   elt('p',{class:'sheet-note',text:'現在の編集中の内容を保存します。'}),
-   elt('div',{class:'sheet-row'},
-    elt('button',{type:'button',class:'primary',text:'上書き保存',onclick:()=>{closeSheet();void save(false);}}),
-    elt('button',{type:'button',text:'コピーを保存',onclick:()=>{closeSheet();void save(true);}}),
-    elt('button',{type:'button',text:'キャンセル',onclick:closeSheet})),
-   elt('p',{class:'sheet-note',text:`上書き保存: この編集コピーを更新します（元の譜面は変わりません）。`}),
-   elt('p',{class:'sheet-note',text:`コピーを保存: 「${title} - cpy」として別の独立したMapに保存します（同名があれば連番）。`}));
- }
- function renderMetaSheet(){
-  sheetTitle.textContent='Map情報';
-  const meta=working.meta();
-  const title=inputEl('text',meta.title,{id:'sheet-title-input',maxlength:'240'});
-  const difficulty=inputEl('text',meta.difficulty,{id:'sheet-difficulty-input',maxlength:'240'});
-  const level=inputEl('text',meta.level??'',{id:'sheet-level-input',maxlength:'64'});
-  const bpm=inputEl('number',meta.bpm,{id:'sheet-bpm-input',step:'any',min:'0.001',max:'1000'});
-  const offset=inputEl('number',meta.offset??0,{id:'sheet-offset-input',step:'1'});
-  const apply=elt('button',{type:'button',class:'primary',text:'適用',onclick:()=>{
-   sheetStatus.textContent='';
-   const ok=sheetEdit(()=>working.updateMeta({title:title.value,difficulty:difficulty.value,level:level.value,bpm:bpm.value,offset:offset.value}));
-   if(ok!==undefined&&ok!==false)sheetStatus.textContent='更新しました。';
-   renderSheet();
-  }});
-  const draftRow=elt('div',{class:'sheet-row'},
-   elt('button',{type:'button',text:'+ 難易度を追加',onclick:()=>requestNewDraft('level')}),
-   elt('button',{type:'button',text:'+ 曲を追加',onclick:()=>requestNewDraft('song')}),
-   elt('button',{type:'button',text:'このMapを複製',onclick:()=>requestNewDraft('copy')}));
-  const all=elt('button',{type:'button',class:'danger',text:'全ノーツを削除',onclick:()=>{
-   if(!working.notes.length){sheetStatus.textContent='ノーツがありません。';return;}
-   sheetStatus.textContent='';sheetEdit(()=>working.removeAllNotes());sheetStatus.textContent='すべてのノーツを削除しました。';renderSheet();
-  }});
-  sheetBody.replaceChildren(
-   sheetField('Map名',title),sheetField('難易度名',difficulty),sheetField('レベル',level),
-   sheetField('BPM',bpm),sheetField('初期 offset (ms)',offset),
-   elt('div',{class:'sheet-row'},apply,elt('button',{type:'button',text:'閉じる',onclick:closeSheet})),
-   elt('p',{class:'sheet-note',text:'曲・難易度の追加と複製（未保存の変更がないとき）'}),draftRow,
-   elt('p',{class:'sheet-note',text:'ノーツ'}),elt('div',{class:'sheet-row'},all));
- }
+  if(kind==='inspect'){
+   const note=inspectTarget();
+   if(!note){panels.open('note',{note:null,empty:true});return;}
+   panels.open('note',{note});
+   return;
+  }
+  panels.open(kind,details);
+ };
+ const closeSheet=()=>{if(panels?.isOpen())panels.close();};
+ const sheetOpen=()=>Boolean(panels?.isOpen());
  function inspectTarget(){
   if(!working)return null;
   if(working.selected.size)return [...working.selected][0];
   const cell=current??{beat:base,lane:1};
   return working.at(cell.beat,cell.lane)??null;
  }
- const noteText=note=>`#${note.id} (拍 ${note.beat} / レーン ${note.lane})`;
- function renderInspectSheet(){
-  sheetTitle.textContent='ノーツ属性・リンク';
-  const note=inspectTarget();
-  if(!note){
-   sheetBody.replaceChildren(elt('p',{class:'sheet-note',text:'選択ツールでノーツを選ぶか、ノーツをタップしてから開いてください。'}),
-    elt('div',{class:'sheet-row'},elt('button',{type:'button',text:'閉じる',onclick:closeSheet})));
-   return;
-  }
-  const beat=inputEl('number',note.beat,{id:'sheet-note-beat',step:'any'});
-  const lane=inputEl('number',note.lane,{id:'sheet-note-lane',step:'any',min:'1',max:'4'});
-  const width=inputEl('number',note.width??1,{id:'sheet-note-width',step:'any',min:'0.01'});
-  const height=inputEl('number',note.height??0,{id:'sheet-note-height',step:'any'});
-  const outgoing=working.connections.filter(([a])=>a===note),incoming=working.connections.filter(([,b])=>b===note);
-  const head=elt('p',{class:'sheet-note',text:`${noteText(note)} ・ ID ${note.id}`});
-  const flags=elt('p',{class:'sheet-note',text:`フラグ: ${outgoing.length?'リンク元':'リンクなし'}${incoming.length?' / リンク先':''}${working.protectedNote(note)?' / リンク接続あり':''}`});
-  const apply=elt('button',{type:'button',class:'primary',text:'適用',onclick:()=>{
-   sheetStatus.textContent='';
-   const ok=sheetEdit(()=>working.updateNote(note,{beat:beat.value,lane:lane.value,width:width.value,height:height.value}));
-   if(ok!==undefined&&ok!==false)sheetStatus.textContent='更新しました。';
-   renderSheet();
-  }});
-  const children=[head,flags,
-   elt('div',{class:'sheet-row'},sheetField('拍',beat),sheetField('レーン',lane)),
-   elt('div',{class:'sheet-row'},sheetField('幅',width),sheetField('高さ',height)),
-   elt('div',{class:'sheet-row'},apply,elt('button',{type:'button',text:'削除',class:'danger',onclick:()=>{sheetEdit(()=>working.toggleNote(note));closeSheet();}}))];
-  if(styleSelect.value==='nodenote'){
-   const presets=elt('div',{class:'sheet-row'});
-   for(const value of [0.5,1,1.5,2,3])presets.append(elt('button',{type:'button',text:'幅 '+value,onclick:()=>{
-    sheetStatus.textContent='';const ok=sheetEdit(()=>working.updateNote(note,{width:value}));
-    if(ok!==undefined&&ok!==false)sheetStatus.textContent='更新しました。';renderSheet();
-   }}));
-   if(incoming.length||outgoing.length)presets.append(elt('button',{type:'button',text:'リンクをすべて解除',onclick:()=>{
-    sheetStatus.textContent='';sheetEdit(()=>working.setLinks(note,[]));renderSheet();
-   }}));
-   children.push(elt('p',{class:'sheet-note',text:'NODENOTE 幅スナップ'}),presets);
-  }
-  if(working.selected.size>1){
-   children.push(elt('div',{class:'sheet-row'},elt('button',{type:'button',text:`選択中の ${working.selected.size} 件に幅・高さを適用`,onclick:()=>{
-    sheetStatus.textContent='';const ok=sheetEdit(()=>working.updateSelected({width:width.value,height:height.value}));
-    if(ok!==undefined&&ok!==false)sheetStatus.textContent='選択中のノーツに適用しました。';renderSheet();
-   }})));
-  }
-  const links=elt('div',{class:'editor-sheet-list'});
-  for(const [a,b] of outgoing)links.append(elt('div',{class:'sheet-row'},
-   elt('span',{class:'sheet-note',text:`リンク元 → ${noteText(b)}`}),
-   elt('button',{type:'button',text:'解除',onclick:()=>{sheetStatus.textContent='';sheetEdit(()=>working.unlinkNotes(a,b));renderSheet();}})));
-  for(const [a,b] of incoming)links.append(elt('div',{class:'sheet-row'},
-   elt('span',{class:'sheet-note',text:`リンク先 ← ${noteText(a)}`}),
-   elt('button',{type:'button',text:'解除',onclick:()=>{sheetStatus.textContent='';sheetEdit(()=>working.unlinkNotes(a,b));renderSheet();}})));
-  const candidates=working.notes.filter(other=>other!==note&&!working.connections.some(([a,b])=>(a===note&&b===other)||(a===other&&b===note)));
-  if(candidates.length){
-   const select=document.createElement('select');select.setAttribute('aria-label','リンク先のノーツ');
-   for(const other of candidates)select.append(elt('option',{value:String(other.id),text:noteText(other)}));
-   links.append(elt('div',{class:'sheet-row'},select,elt('button',{type:'button',text:'リンクを追加',onclick:()=>{
-    const target=working.notes.find(other=>other.id===Number(select.value));
-    sheetStatus.textContent='';const ok=sheetEdit(()=>working.linkNotes(note,target));
-    if(ok!==undefined&&ok!==false)sheetStatus.textContent='リンクを追加しました。';renderSheet();
-   }})));
-  }
-  children.push(elt('p',{class:'sheet-note',text:'リンク（分岐: 1つのリンク元に複数のリンク先）'}),links,
-   elt('div',{class:'sheet-row'},elt('button',{type:'button',text:'閉じる',onclick:closeSheet})));
-  sheetBody.replaceChildren(...children);
- }
- function renderEventInspector(){
-  const {type,index}=sheet,row=working.events()[type][index];
-  if(!row){closeSheet();return;}
-  sheetTitle.textContent=EVENT_LABELS[type]+' · '+row[0]+'拍';
-  const beat=inputEl('number',row[0],{step:'any',required:'required'});
-  const entries=[sheetField('拍',beat)];
-  let read;
-  if(type==='tempo'||type==='speed'){
-   const value=inputEl('number',row[1],{step:'any',required:'required'});
-   entries.push(sheetField(type==='tempo'?'BPM':'速度',value));
-   read=()=>[beat.value,value.value];
-  }else{
-   const length=inputEl('number',row[1],{step:'any',min:0,required:'required'});
-   entries.push(sheetField('長さ（拍）',length));
-   if(type==='camera'){
-    const kind=document.createElement('select');
-    for(const [value,title] of [['move','相対移動'],['abs','絶対位置'],['res','リセット']])
-     kind.append(elt('option',{value,text:title}));
-    const rawType=String(row[2]).toLowerCase();
-    kind.value=['abs','res'].includes(rawType)?rawType:'move';
-    const oldTyped=kind.value!=='move'||rawType==='move';
-    const axes=['X','Y','Z','回転 X','回転 Y','回転 Z'].map((name,i)=>{
-     const field=inputEl('number',row[i+(oldTyped?3:2)]??0,{step:'any',required:'required'});
-     entries.push(sheetField(name,field));return field;
-    });
-    entries.splice(2,0,sheetField('方式',kind));
-    read=()=>[beat.value,length.value,...(kind.value==='move'?[]:[kind.value]),...axes.map(x=>x.value),...row.slice(oldTyped?9:8)];
-   }else{
-    const channels=['背景','レーン','ノーツ'].map((name,i)=>{
-     const field=inputEl('text',row[i+2]??'null');
-     entries.push(sheetField(name,field));return field;
-    });
-    read=()=>[beat.value,length.value,...channels.map(x=>x.value),...row.slice(5)];
-   }
-  }
-  const form=elt('form',{class:'editor-event-form'});
-  form.append(elt('div',{class:'editor-event-fields'},...entries),elt('div',{class:'sheet-row'},
-   elt('button',{type:'submit',class:'primary',text:'適用'}),
-   elt('button',{type:'button',class:'danger',text:'削除',onclick:()=>{
-    if(sheetEdit(()=>working.removeEvent(type,index))===true)closeSheet();
-   }})));
-  form.addEventListener('submit',event=>{
-   event.preventDefault();sheetStatus.textContent='';
-   if(sheetEdit(()=>working.updateEvent(type,index,read()))!==undefined)closeSheet();
-  });
-  sheetBody.replaceChildren(form);
- }
- function renderEventsSheet(){
-  sheetTitle.textContent='イベント編集';
-  const data=working.events();
-  const tabs=elt('div',{class:'sheet-tabs'});
-  for(const type of ['tempo','speed','camera','colors','guides'])tabs.append(elt('button',{type:'button',
-   text:`${EVENT_LABELS[type]} (${data[type].length})`,'aria-pressed':String(eventType===type),
-   onclick:()=>{eventType=type;sheetStatus.textContent='';renderEventsSheet();}}));
-  const list=elt('div',{class:'editor-sheet-list'});
-  data[eventType].forEach((row,index)=>{
-   const item=elt('div',{class:'editor-sheet-item'});
-   if(eventType==='tempo'||eventType==='speed'){
-    const beat=inputEl('number',row[0],{step:'any','aria-label':'拍'});
-    const value=inputEl('number',row[1],{step:'any','aria-label':eventType==='tempo'?'BPM':'速度'});
-    item.append(elt('div',{class:'sheet-row'},beat,value,
-     elt('button',{type:'button',text:'更新',onclick:()=>{sheetStatus.textContent='';const ok=sheetEdit(()=>working.updateEvent(eventType,index,[beat.value,value.value]));if(ok!==undefined&&ok!==false)sheetStatus.textContent='更新しました。';renderEventsSheet();}}),
-     elt('button',{type:'button',class:'danger',text:'削除',onclick:()=>{sheetStatus.textContent='';sheetEdit(()=>working.removeEvent(eventType,index));renderEventsSheet();}})));
-   }else{
-    const raw=inputEl('text',row.join('/'),{'aria-label':'イベント行'});
-    item.append(elt('div',{class:'sheet-row'},raw,
-     elt('button',{type:'button',text:'更新',onclick:()=>{sheetStatus.textContent='';const ok=sheetEdit(()=>working.updateEvent(eventType,index,raw.value.split('/')));if(ok!==undefined&&ok!==false)sheetStatus.textContent='更新しました。';renderEventsSheet();}}),
-     elt('button',{type:'button',class:'danger',text:'削除',onclick:()=>{sheetStatus.textContent='';sheetEdit(()=>working.removeEvent(eventType,index));renderEventsSheet();}})));
-   }
-   item.dataset.index=String(index);list.append(item);
-  });
-  const add=elt('div',{class:'editor-sheet-item'});
-  add.append(elt('p',{class:'sheet-note',text:'追加'}));
-  if(eventType==='tempo'||eventType==='speed'){
-   const beat=inputEl('number','',{step:'any',placeholder:'拍','aria-label':'追加する拍'});
-   const value=inputEl('number','',{step:'any',placeholder:eventType==='tempo'?'BPM':'値','aria-label':'追加する値'});
-   add.append(elt('div',{class:'sheet-row'},beat,value,
-    elt('button',{type:'button',class:'primary',text:'追加',onclick:()=>{
-     if(beat.value===''||value.value===''){sheetStatus.textContent='拍と値を入力してください。';return;}
-     sheetStatus.textContent='';const ok=sheetEdit(()=>working.addEvent(eventType,[beat.value,value.value]));
-     if(ok!==undefined&&ok!==false){sheetStatus.textContent='追加しました。';renderEventsSheet();}
-    }})));
-   add.append(elt('p',{class:'sheet-note',text:eventType==='speed'?'0 = 停止 / 負の値 = 逆走 / 99999・999999 = ジャンプ':'拍の位置からBPMが変わります。'}));
-  }else{
-   const raw=inputEl('text','',{placeholder:eventType==='camera'?'例: 1.5/1/abs':eventType==='colors'?'例: 2/3/null/255/0':'例: 2/2/7/1','aria-label':'追加するイベント行'});
-   add.append(elt('div',{class:'sheet-row'},raw,
-    elt('button',{type:'button',class:'primary',text:'追加',onclick:()=>{
-     if(!raw.value.trim()){sheetStatus.textContent='内容を入力してください。';return;}
-     sheetStatus.textContent='';const ok=sheetEdit(()=>working.addEvent(eventType,raw.value.split('/')));
-     if(ok!==undefined&&ok!==false){sheetStatus.textContent='追加しました。';renderEventsSheet();}
-    }})));
-   add.append(elt('p',{class:'sheet-note',text:eventType==='camera'?'拍/値/種類（例: 1.5/1/abs）':eventType==='colors'?'拍/R/G/B/A（例: 2/3/null/255/0）':'拍/レーン/高さ/リンク先（例: 2/2/7/1）'}));
-  }
-  sheetBody.replaceChildren(tabs,list,add,elt('div',{class:'sheet-row'},elt('button',{type:'button',text:'閉じる',onclick:closeSheet})));
- }
+ panels=mountEditorPanels(root,{
+  getModel:()=>working,
+  getStyle:()=>prefs.edit,
+  getCurrent:()=>({beat:current?.beat??base,lane:current?.lane??1}),
+  getDivide:()=>divide,
+  getGuideHeight:()=>guideMove?.height??guideHeight,
+  edit:(action)=>edit(action),
+  status:()=>live.textContent,
+  save:(asCopy)=>{void save(asCopy);},
+  openSongInfo:()=>{if(typeof settings?.openSongInfo==='function')settings.openSongInfo();},
+  changed:()=>{changed=true;setStatus('');},
+  repaint:()=>{if(panels?.isOpen())panels.refresh();},
+  panelsChanged:()=>{if(panels?.isOpen())panels.refresh();},
+  focusAfterClose:()=>{try{buttons.grid.focus({preventScroll:true});}catch{}},
+ });
  function stopPreview(){
   if(!preview)return;
   const control=preview.control;preview=null;previewing=false;
@@ -616,16 +485,6 @@ export function mountChartEditor(root){
   if(previewing){stopPreview();return;}
   void startPreview(fromStart);
  }
- sheetCloseBtn.onclick=closeSheet;
- sheetRoot.addEventListener('keydown',event=>{
-  if(event.key==='Escape'){event.preventDefault();event.stopPropagation();closeSheet();return;}
-  if(event.key!=='Tab')return;
-  const focusable=[...sheetRoot.querySelectorAll('button:not([disabled]),input,select,textarea')].filter(el=>!el.hidden);
-  if(!focusable.length)return;
-  const index=focusable.indexOf(document.activeElement);
-  const next=index+(event.shiftKey?-1:1);
-  if(next<0||next>=focusable.length){event.preventDefault();focusable.at(next<0?-1:0)?.focus();}
- });
  const position=(el,[x,y,w,h])=>{
   const {px,py,sx,sy}=geometry;
   Object.assign(el.style,{left:px+x*sx+'px',top:py+y*sy+'px',width:w*sx+'px',height:h*sy+'px'});
@@ -676,10 +535,14 @@ export function mountChartEditor(root){
   if(canvas.width!==dw||canvas.height!==dh){canvas.width=dw;canvas.height=dh;}
   geometry=editorViewport(w,h,screenMode,prefs.edit,distance);
   const {px,py,sx,sy,dock}=geometry;
-  ctx.setTransform(dw/w,0,0,dh/h,0,0);ctx.fillStyle=palette.background;ctx.fillRect(0,0,w,h);
+  ctx.setTransform(dw/w,0,0,dh/h,0,0);ctx.fillStyle=palette.graph&&geometry.node?'#f7f9fa':palette.background;ctx.fillRect(0,0,w,h);
   ctx.translate(px,py);ctx.scale(sx,sy);
-  xGrid.hidden=!palette.graph;linkButton.hidden=!palette.graph&&prefs.edit!=='re013';buttons.guide.hidden=prefs.edit!=='re013';
+  const nodeStyle=prefs.edit==='nodenote';
+  xGrid.hidden=!palette.graph;linkButton.hidden=false;buttons.guide.hidden=prefs.edit==='ne013';
   guideHeightInput.hidden=(mode!=='guide'&&!guideMove)||buttons.guide.hidden;
+  for(const id of ['xMinus','xPlus','yMinus','yPlus','gridFit','gridReset','craftResizeMinus','craftResizePlus','craftRotate','craftBend','craftSubdivide','craftIntersect','craftRandom','craftFlip','seek','bandTempo','bandSpeed','bandCamera','bandColors','bandGuides'])if(buttons[id])buttons[id].hidden=!nodeStyle;
+  if(buttons.earlier)buttons.earlier.hidden=buttons.later.hidden=nodeStyle;
+  if(nodeStyle){seek.max=String(Math.max(1,limit()));seek.value=String(Math.min(base,Number(seek.max)));}
   for(const [tool,rect] of Object.entries(dock)){
    const el=buttons[tool];if(el)position(el,rect);
   }
@@ -688,6 +551,235 @@ export function mountChartEditor(root){
   exportDetails.style.setProperty('--export-right-space',w-px-geometry.exportBox[0]*sx-4+'px');
   exportDetails.style.setProperty('--export-below-space',Math.max(44,h-py-(geometry.exportBox[1]+geometry.exportBox[3])*sy-4)+'px');
  }
+ function drawNodeBands(ctx,yAt){
+  if(!geometry?.node||!working)return;
+  const S=geometry.unit,left=geometry.dock.grid[0],top=geometry.dock.grid[1],width=geometry.dock.grid[2],height=geometry.dock.grid[3];
+  const lw=geometry.lw;
+  // Ink edit area + band gutter
+  ctx.fillStyle='#262626';ctx.fillRect(0,top,left+width,height);
+  const events=working.events();
+  const bandTop=top,bandH=height;
+  const clipY=(y)=>Math.max(bandTop,Math.min(bandTop+bandH,y));
+  // BPM gradient band (16 logical units wide)
+  const bx=0,bw=16*S;
+  ctx.fillStyle='#1b1b1b';ctx.fillRect(bx,bandTop,bw,bw?bandH:0);
+  let tempo=[];try{tempo=events.tempo.map(row=>parseEventRow('tempo',row));}catch{}
+  const baseBpm=Number(working.meta().bpm)||120;
+  const values=[baseBpm,...tempo.map(t=>t.bpm)];
+  const minB=Math.min(...values),maxB=Math.max(...values);
+  const bandColor=bpm=>{
+   const r=(maxB-minB)<1e-9?0.5:Math.max(0,Math.min(1,(bpm-minB)/(maxB-minB)));
+   const mix=(a,b)=>Math.round(a+(b-a)*r);
+   return `rgb(${mix(159,236)},${mix(195,163)},${mix(232,166)})`;
+  };
+  const segments=[{start:-1e9,end:tempo[0]?.beat??Infinity,bpm:baseBpm}];
+  tempo.forEach((t,i)=>segments.push({start:t.beat,end:tempo[i+1]?.beat??Infinity,bpm:t.bpm}));
+  ctx.save();ctx.beginPath();ctx.rect(bx,bandTop,bw,bandH);ctx.clip();
+  for(const seg of segments){
+   const yTop=seg.end===Infinity?bandTop:clipY(yAt(seg.end));
+   const yBottom=seg.start===-1e9?bandTop+bandH:clipY(yAt(seg.start));
+   if(yBottom<=bandTop||yTop>=bandTop+bandH||yBottom<=yTop)continue;
+   const a=Math.max(bandTop,yTop),b=Math.min(bandTop+bandH,yBottom);
+   ctx.fillStyle=bandColor(seg.bpm);ctx.fillRect(bx,a,bw,b-a);
+  }
+  for(const t of tempo){const y=yAt(t.beat);if(y>=bandTop&&y<=bandTop+bandH){ctx.fillStyle='#262626';ctx.fillRect(bx,y-1,bw,2);}}
+  ctx.restore();
+  // vertical BPM caption
+  ctx.save();ctx.translate(bx+bw/2,bandTop+26*S);ctx.rotate(-Math.PI/2);
+  uiText(ctx,'BPM',0,0,9*S,60*S,'#262626','center',800);ctx.restore();
+  ctx.strokeStyle='#3a3a3a';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(bx+bw+.5,bandTop);ctx.lineTo(bx+bw+.5,bandTop+bandH);ctx.stroke();
+  // Four thin event bands: Speed / Camera / Color / Guide
+  const thin=[['speed','#0000ff',16],['camera','#ff0000',20],['colors','#a600cc',24],['guides','#eeaa00',28]];
+  const typeKey={speed:'speed',camera:'camera',colors:'colors',guides:'guides'};
+  for(const [type,color,x0] of thin){
+   const rx=x0*S,rw=4*S;
+   ctx.fillStyle='#2c2c2c';ctx.fillRect(rx,bandTop,rw,bandH);
+   ctx.save();ctx.beginPath();ctx.rect(rx,bandTop,rw,bandH);ctx.clip();
+   ctx.globalAlpha=.85;ctx.fillStyle=color;
+   for(const row of events[typeKey[type]]??[]){
+    const beat=Number(row[0]),y=yAt(beat);if(!Number.isFinite(y))continue;
+    ctx.fillRect(rx+0.5*S,y-3*S,rw-1*S,6*S);
+   }
+   ctx.restore();
+   ctx.strokeStyle='#3a3a3a';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(rx+rw+.5,bandTop);ctx.lineTo(rx+rw+.5,bandTop+bandH);ctx.stroke();
+  }
+  ctx.strokeStyle='#3a3a3a';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(34*S+.5,bandTop);ctx.lineTo(34*S+.5,bandTop+bandH);ctx.stroke();
+ }
+
+ function paintNodeControls(){
+  if(!geometry?.node||!working)return;
+  const S=geometry.unit,lw=geometry.lw,lh=geometry.lh;
+  const dock=geometry.dock;
+  const editTop=geometry.editTop,editX=geometry.editX,editW=geometry.editW,editBottom=geometry.editBottom;
+  const gridH=editBottom-editTop-22;
+  // ---- Ink header
+  ctx.fillStyle='#262626';ctx.fillRect(0,0,lw*S,44*S);
+  ctx.fillStyle='#3a3a3a';ctx.fillRect(0,44*S-1,lw*S,1);
+  const title=view?.title??working.meta().title??'';
+  const diff=view?.difficulty??working.meta().difficulty??'';
+  const level=working.meta().level??'';
+  const saveLabel=saving?'…':dirty()?'not saved':'saved!';
+  uiText(ctx,title,8*S,15*S,13*S,158*S,'#ffffff','left',800);
+  uiText(ctx,`${diff}  Lv.${level}`,8*S,31*S,10*S,112*S,'#cfcfcf','left',600);
+  uiText(ctx,saveLabel,122*S,31*S,10*S,50*S,dirty()||changed?'#ffdd88':'#99d9f9','left',700);
+  for(const id of ['back','undo','redo','playHere','playStart']){
+   const [x,y,w,h]=dock[id];if(!w)continue;
+   const cx=x+w/2,cy=y+h/2,disabled=(id==='undo'&&!working.canUndo)||(id==='redo'&&!working.canRedo);
+   const tint=disabled?'#666':buttons[id].matches(':hover,:focus-visible')?'#ff4d55':'#ffffff';
+   if(id==='back'){
+    ctx.strokeStyle=tint;ctx.lineWidth=2.2*S;ctx.lineCap='round';const r=7*S;
+    ctx.beginPath();ctx.moveTo(cx-r,cy-r);ctx.lineTo(cx+r,cy+r);ctx.moveTo(cx+r,cy-r);ctx.lineTo(cx-r,cy+r);ctx.stroke();
+   }else if(id==='undo'||id==='redo'){
+    ctx.save();ctx.translate(cx,cy);if(id==='redo')ctx.scale(-1,1);
+    ctx.strokeStyle=tint;ctx.lineWidth=2*S;ctx.beginPath();
+    ctx.moveTo(-9*S,0);ctx.lineTo(-3*S,-6*S);ctx.moveTo(-9*S,0);ctx.lineTo(-3*S,6*S);
+    ctx.moveTo(-8*S,0);ctx.lineTo(1*S,0);ctx.quadraticCurveTo(9*S,0,9*S,8*S);ctx.stroke();ctx.restore();
+   }else{
+    ctx.save();ctx.fillStyle=tint;ctx.strokeStyle=tint;ctx.lineWidth=2*S;ctx.lineCap='round';
+    if(id==='playHere'&&previewing){ctx.fillRect(cx-5*S,cy-5*S,10*S,10*S);}
+    else{
+     if(id==='playStart'){ctx.beginPath();ctx.moveTo(cx-8*S,cy-6*S);ctx.lineTo(cx-8*S,cy+6*S);ctx.stroke();}
+     ctx.beginPath();ctx.moveTo(cx-3*S,cy-6*S);ctx.lineTo(cx+6*S,cy);ctx.lineTo(cx-3*S,cy+6*S);ctx.closePath();ctx.fill();
+    }
+    ctx.restore();
+   }
+  }
+  // ---- Grid setting rows (X grid / Y grid)
+  const rowLabel=(txt,x,y,max)=>uiText(ctx,txt,x,y,8.5*S,max,'#5a6064','left',700);
+  const drawSmallBtn=(rect,label,active=false)=>{
+   const [x,y,w,h]=rect;const r=2*S;
+   ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fillStyle=active?'#262626':'#e6ebee';ctx.fill();
+   ctx.strokeStyle=active?'#262626':'#b9bfc3';ctx.lineWidth=1*S;ctx.stroke();
+   uiText(ctx,label,x+w/2,y+h/2,9*S,w-4*S,active?'#ffffff':'#262626','center',700);
+  };
+  const drawSlider=(rect,fraction,label)=>{
+   const [x,y,w,h]=rect;
+   uiText(ctx,label,x,y+7*S,8.5*S,w,'#262626','left',700);
+   const cy=y+h-8*S,trackL=x+2*S,trackR=x+w-2*S;
+   ctx.fillStyle='#bfbfbd';ctx.fillRect(trackL,cy-1*S,trackR-trackL,2*S);
+   ctx.fillStyle='#262626';ctx.beginPath();ctx.arc(trackL+Math.max(0,Math.min(1,fraction))*(trackR-trackL),cy,3.2*S,0,Math.PI*2);ctx.fill();
+  };
+  const xRow=50,yRow=84,xr=60,yrow=94;
+  ctx.strokeStyle='#dcdfe1';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(0,48*S);ctx.lineTo(lw*S,48*S);ctx.moveTo(0,82*S);ctx.lineTo(lw*S,82*S);ctx.moveTo(0,116*S);ctx.lineTo(lw*S,116*S);ctx.stroke();
+  rowLabel('X',4*S,(xRow+18)*S,12*S);
+  drawSmallBtn(dock.xMinus,'÷');
+  drawSlider(dock.xGrid,(xDivision-1)/15,`X grid  ${xDivision}`);
+  drawSmallBtn(dock.xPlus,'×');
+  uiText(ctx,'offset +0.000',158*S,xr+6*S,8.5*S,70*S,'#5a6064','left',600);
+  drawSmallBtn(dock.gridFit,'合わせる');
+  drawSmallBtn(dock.gridReset,'リセット');
+  rowLabel('Y',4*S,(yRow+18)*S,12*S);
+  drawSmallBtn(dock.yMinus,'÷');
+  drawSlider(dock.snap,(divide-1)/15,`Y grid  1/${divide}`);
+  drawSmallBtn(dock.yPlus,'×');
+  if(!buttons.guideHeight.hidden)drawSlider(dock.guideHeight,Number(guideMove?.height??guideHeight)/100,`HEIGHT ${guideMove?.height??guideHeight}`);
+  drawSlider(dock.zoom,Math.sqrt(Math.max(0,Math.min(1,(distance-10)/990))),`Zoom ×${Number((distance/grid.distance).toFixed(2))}`);
+  // ---- Edit area extras: judge line, zero line START, OFFSET spin box, seekbar
+  const left=editX*S,top=editTop*S,width=editW*S,height=gridH*S;
+  const judgeY=top+height*0.9;
+  ctx.fillStyle='#ffffff';ctx.fillRect(left,judgeY,width,1.5*S);
+  for(const lane of graphLaneGrid(xDivision)){
+   const x=left+(lane-.5)*(width/4);
+   ctx.beginPath();ctx.arc(x,judgeY,2.2*S,0,Math.PI*2);ctx.fill();
+  }
+  const zeroY=geometry.grid.y;
+  if(zeroY>=top&&zeroY<=top+height){
+   ctx.fillStyle='#555';ctx.fillRect(left,zeroY-1,width,2*S);
+   uiText(ctx,'START',left+width/2,zeroY+10*S,8.5*S,width,'#a3a3a1','center',700);
+  }
+  // OFFSET spin box row (below edit area)
+  const offY=(editTop+gridH+2)*S;
+  ctx.fillStyle='#1f1f1f';ctx.fillRect(left,offY,width,20*S);
+  const offset= Number(working.meta().offset)||0;
+  uiText(ctx,'OFFSET',left+4*S,offY+10*S,8.5*S,44*S,'#a3a3a1','left',700);
+  ctx.strokeStyle='#5a5a5a';ctx.lineWidth=1*S;ctx.strokeRect(left+50*S,offY+2*S,64*S,16*S);
+  uiText(ctx,`${offset} ms`,left+56*S,offY+10*S,10*S,52*S,'#ffffff','left',700);
+  uiText(ctx,'▲▼',left+98*S,offY+10*S,8*S,16*S,'#a3a3a1','center',600);
+  // seekbar
+  {
+   const [sx,sy,sw,sh]=dock.seek,cy=sy+sh/2;
+   ctx.fillStyle='#3a3a3a';ctx.fillRect(sx,cy-1.5*S,sw,3*S);
+   const maxBeat=Math.max(1,limit()),frac=Math.max(0,Math.min(1,base/maxBeat));
+   ctx.fillStyle='#ff4d55';ctx.fillRect(sx,cy-1.5*S,sw*frac,3*S);
+   ctx.beginPath();ctx.arc(sx+sw*frac,cy,4.5*S,0,Math.PI*2);ctx.fill();
+  }
+  // ---- Info bar (NODE/LINK/TAP/LONG, selection BEAT/LANE, status) + operation diagram
+  const [ix,iy,iw,ih]=[4*S,geometry.infoTop*S,(geometry.rightCol?lw-geometry.rightCol-8:lw-8)*S,42*S];
+  ctx.fillStyle='#1f1f1f';ctx.fillRect(ix,iy,iw,ih);
+  ctx.fillStyle='#323232';ctx.fillRect(ix,iy,iw,1*S);
+  const notes=working.notes,selected=working.selected;
+  let line1;
+  if(selected.size===1){
+   const note=[...selected][0],index=notes.indexOf(note);
+   line1=`NODE ${index+1}/${notes.length}    BEAT ${note.beat}    LANE ${note.lane}`;
+  }else if(selected.size>1)line1=`NODE ${selected.size} 選択 / ${notes.length}    LINK ${working.connections.length}`;
+  else{
+   const linked=new Set(working.connections.flat());
+   const isLong=n=>Math.abs(n.height??0)>0||linked.has(n);
+   const long=notes.filter(isLong).length;
+   line1=`NODE ${notes.length}/${notes.length}   LINK ${working.connections.length}/${working.connections.length}   TAP ${notes.length-long}   LONG ${long}`;
+  }
+  const diagramW=104*S;
+  uiText(ctx,line1,ix+8*S,iy+13*S,10*S,iw-diagramW-16*S,'#ffffff','left',700);
+  const modeHint={note:'タップ: 置く／消す ・ ドラッグ: 移動 ・ 長押し: 削除 ・ 2本指: ロング切替',move:'ドラッグ/2回タップ: 移動 ・ 長押し: 削除',select:'ドラッグ: 範囲選択 ・ タップ: 選択',link:'リンク: 起点→相手（同じ対象で全解除）',guide:'タップ: ガイドを置く／消す'}[mode]??'';
+  uiText(ctx,live.textContent||modeHint,ix+8*S,iy+30*S,8.5*S,iw-diagramW-16*S,live.textContent?'#ffdd88':'#b9bdbf','left',600);
+  // operation diagram (mouse + dynamic action + touch translation)
+  {
+   const dx=ix+iw-diagramW+8*S,dy=iy+5*S;
+   ctx.strokeStyle='#9a9a9a';ctx.lineWidth=1.2*S;
+   ctx.beginPath();ctx.roundRect(dx,dy,18*S,32*S,9*S);ctx.stroke();
+   ctx.beginPath();ctx.moveTo(dx,dy+12*S);ctx.lineTo(dx+9*S,dy+12*S);ctx.moveTo(dx+9*S,dy);ctx.lineTo(dx+9*S,dy+12*S);ctx.stroke();
+   ctx.fillStyle='#ff4d55';ctx.fillRect(dx+2*S,dy+2*S,7*S,4*S);
+   const glyphAct={note:'置く/選択',move:'移動',select:'範囲選択',link:'リンク',guide:'ガイド'}[mode]??'—';
+   uiText(ctx,glyphAct,dx+24*S,dy+9*S,9.5*S,diagramW-28*S,'#ffffff','left',700);
+   uiText(ctx,'長押し=削除',dx+24*S,dy+22*S,8*S,diagramW-24*S,'#a3a3a1','left',600);
+  }
+  // ---- 7 slots
+  const slotDefs=[['note','●','単発'],['move','✥','移動'],['selectNotes','▢','選択'],['copyNotes','CP','コピー'],['pasteNotes','PS','貼付'],['link','∞','リンク'],['guide','◆','ガイド']];
+  for(const [id,symbol,label] of slotDefs){
+   const rect=dock[id];if(!rect)continue;
+   const [x,y,w,h]=rect,active=(id==='note'&&mode==='note')||(id==='move'&&mode==='move')||(id==='selectNotes'&&mode==='select')||(id==='link'&&(mode==='link'||mode==='classic-link'))||(id==='guide'&&mode==='guide');
+   ctx.beginPath();ctx.roundRect(x,y,w,h,2*S);ctx.fillStyle=active?'#ffffff':'#ffffff';ctx.fill();
+   ctx.strokeStyle=active?'#ff4d55':'#262626';ctx.lineWidth=(active?2.4:1.2)*S;ctx.stroke();
+   const disabled=(id==='copyNotes'&&!working.selected.size)||buttons[id].disabled;
+   uiText(ctx,symbol,x+w/2,y+h*0.40,12*S,w-4*S,disabled?'#b0b0b0':active?'#ff4d55':'#262626','center',800);
+   uiText(ctx,label,x+w/2,y+h*0.73,7.5*S,w-2*S,disabled?'#b0b0b0':active?'#ff4d55':'#5a6064','center',700);
+  }
+  // ---- craft panel
+  const crafts=[['craftResizeMinus','リサイズ ÷'],['craftResizePlus','リサイズ ×'],['craftRotate','回転'],['craftBend','曲げる'],['craftSubdivide','細分化'],['craftIntersect','交点'],['craftRandom','ランダム'],['craftFlip','左右反転']];
+  for(const [id,label] of crafts){
+   const rect=dock[id];if(!rect)continue;
+   const [x,y,w,h]=rect;
+   ctx.beginPath();ctx.roundRect(x,y,w,h,2*S);ctx.fillStyle='#ffffff';ctx.fill();
+   ctx.strokeStyle='#262626';ctx.lineWidth=1.2*S;ctx.stroke();
+   uiText(ctx,label,x+w/2,y+h/2,Math.min(9.5*S,w/4.6),w-4*S,'#262626','center',700);
+  }
+  // ---- bottom tool row
+  const tools=[['meta','Map情報'],['inspect','属性'],['events','イベ'],['save','保存'],['mods','Mod'],['recording','音源']];
+  for(const [id,label] of tools){
+   const rect=dock[id];if(!rect||buttons[id].hidden)continue;
+   const [x,y,w,h]=rect;
+   ctx.beginPath();ctx.roundRect(x,y,w,h,2*S);ctx.fillStyle=id==='save'&&dirty()?'#ff4d55':'#e6ebee';ctx.fill();
+   ctx.strokeStyle='#bfbfbd';ctx.lineWidth=1*S;ctx.stroke();
+   uiText(ctx,label,x+w/2,y+h/2,id==='recording'?8*S:9.5*S,w-4*S,id==='save'&&dirty()?'#ffffff':'#262626','center',700);
+  }
+  // export glyph button
+  {
+   const [x,y,w,h]=geometry.exportBox,cx=x+w/2,cy=y+h/2;
+   ctx.beginPath();ctx.roundRect(x,y,w,h,2*S);ctx.fillStyle='#e6ebee';ctx.fill();ctx.strokeStyle='#bfbfbd';ctx.lineWidth=1*S;ctx.stroke();
+   ctx.strokeStyle='#262626';ctx.lineWidth=1.6*S;ctx.lineJoin='round';ctx.lineCap='round';
+   ctx.beginPath();ctx.moveTo(cx-6*S,cy+1*S);ctx.lineTo(cx-6*S,cy+5*S);ctx.lineTo(cx+6*S,cy+5*S);ctx.lineTo(cx+6*S,cy+1*S);
+   ctx.moveTo(cx,cy+1*S);ctx.lineTo(cx,cy-6*S);ctx.moveTo(cx-3*S,cy-3*S);ctx.lineTo(cx,cy-6*S);ctx.lineTo(cx+3*S,cy-3*S);ctx.stroke();
+  }
+  // edit style box
+  {
+   const [x,y,w,h]=dock.editStyle;
+   ctx.beginPath();ctx.roundRect(x,y,w,h,2*S);ctx.fillStyle='#ffffff';ctx.fill();ctx.strokeStyle='#262626';ctx.lineWidth=1.2*S;ctx.stroke();
+   uiText(ctx,'Style',x+w/2,y+h*0.32,7.5*S,w-4*S,'#5a6064','center',700);
+   uiText(ctx,'NODENOTE',x+w/2,y+h*0.68,8*S,w-4*S,'#262626','center',800);
+  }
+ }
+
  function paint(){
   if(!working||root.hidden||!ctx)return;
   layout();if(!geometry)return;
@@ -711,7 +803,7 @@ export function mountChartEditor(root){
   buttons.recording.disabled=confirming||saving||modPanel.visible||exportOpen||!settings.validateRecording;
   buttons.save.disabled||=Boolean(recordingJob);
   zoom.disabled=snap.disabled=xGrid.disabled=styleSelect.disabled=confirming||saving||modPanel.visible||exportOpen;
-  guideHeightInput.disabled=styleSelect.disabled||previewing||Boolean(sheet);
+  guideHeightInput.disabled=styleSelect.disabled||previewing||Boolean(sheetOpen());
   for(const id of ['undo','redo','selectNotes','copyNotes','pasteNotes','link'])if(buttons[id].disabled!==undefined)buttons[id].disabled=confirming||saving||modPanel.visible||exportOpen;
   buttons.undo.disabled||=!working.canUndo;
   buttons.redo.disabled||=!working.canRedo;
@@ -734,8 +826,9 @@ export function mountChartEditor(root){
   const canvasInk=palette.graph?'#f7f9fa':blue,canvasSoft=palette.graph?palette.soft:grey;
   ctx.save();
   ctx.beginPath();ctx.rect(0,0,width,height);ctx.clip();
-  fillPanel(tools);fillPanel(geometry.slidersPanel);fillPanel(history);fillPanel(clipboard);fillPanel(timingPanel);fillPanel(noteBox);
+  if(!geometry.node){fillPanel(tools);fillPanel(geometry.slidersPanel);fillPanel(history);fillPanel(clipboard);fillPanel(timingPanel);fillPanel(noteBox);}
   if(palette.graph){
+   if(geometry.node)drawNodeBands(ctx,yAt);
    ctx.fillStyle=palette.subgrid;
    for(let i=0;i<=4;i++)ctx.fillRect(left+i*pitch-.5,top,1,fieldGrid.height);
    for(const lane of graphLaneGrid(xDivision)){
@@ -769,13 +862,13 @@ export function mountChartEditor(root){
    }
   }
   const editorEvents=working.events();
-  const hover=classic&&mode==='move'&&guideHover&&!guideMove&&!touchMove&&!keyboardMove&&!dragging&&!sheet&&!previewing
+  const hover=classic&&mode==='move'&&guideHover&&!guideMove&&!touchMove&&!keyboardMove&&!dragging&&!sheetOpen()&&!previewing
    ?classicTarget(guideHover,null,editorEvents.guides):null;
   const guideInfo=hover?.type==='guide'?hover:null;
   for(const track of classicEventTracks){
    const el=eventButtons.get(track.type),placing=mode==='addevent',editing=mode==='event-edit'||mode==='move';
    el.hidden=!classic||(!placing&&!editing)||(mode==='move'&&!editorEvents[track.type].length)||
-    Boolean(sheet||previewing||confirming||saving||modPanel.visible||exportOpen);
+    Boolean(sheetOpen()||previewing||confirming||saving||modPanel.visible||exportOpen);
    if(!classic)continue;
    const ww=20,originalRight=grid.x+4*grid.pitch;
    const x=track.x>originalRight?left+4*pitch+(track.x-originalRight):left+(track.x-grid.x);
@@ -874,10 +967,10 @@ export function mountChartEditor(root){
   if(palette.graph){
    for(const n of working.notes){
     const y=yAt(n.beat);if(y<top-14||y>height+14)continue;
-    const x=xAt(n),active=keyboardMove===n||Boolean(touchMove?.notes.includes(n)),isSelected=selected.has(n);
+    const x=xAt(n),active=keyboardMove===n||Boolean(touchMove?.notes.includes(n)),isSelected=selected.has(n),linking=linkStart===n;
     const half=plateHalf(n),ph=plateHeight(n);
     roundRectPath(ctx,x-half,y-ph/2,half*2,ph,Math.min(3,ph/2));
-    ctx.fillStyle=isSelected||active?palette.chosen:palette.accent;ctx.fill();
+    ctx.fillStyle=isSelected||active||linking?palette.chosen:palette.accent;ctx.fill();
     ctx.strokeStyle=isSelected||active?'#ffffff':working.protectedNote(n)?palette.head:'#ffffff';
     ctx.lineWidth=1.6;ctx.stroke();
     if(isSelected||active){ctx.strokeStyle=palette.chosen;ctx.lineWidth=1.5;ctx.stroke();}
@@ -985,6 +1078,7 @@ export function mountChartEditor(root){
    ctx.strokeStyle=palette.graph?palette.accent:blue;ctx.lineWidth=2;ctx.strokeRect(left+1,top+1,pitch*4-2,fieldGrid.height-2);
   }
   ctx.restore();
+  if(geometry.node){paintNodeControls();}else{
   ico('back','back');ico('save','editor-save');ico('move','editor-move',mode==='move');ico('note','editor-note',mode==='note');
   if(!buttons.recording.hidden){
    const [x,y,w,h]=dock.recording;
@@ -1042,6 +1136,13 @@ export function mountChartEditor(root){
    }else color(ctx,label,x+w/2,y+h/2,w<38?7:9,w-2,ink,'center');
    if(el.matches(':focus-visible')){ctx.strokeStyle=panelInk;ctx.lineWidth=2;ctx.strokeRect(x+1,y+1,w-2,h-2);}
   }
+  if(!classic&&!palette.graph&&dock.link){
+   const rect=dock.link,el=buttons.link,active=mode==='link',hovered=!el.disabled&&el.matches(':hover');
+   if(active||hovered)chip(rect,active?'active':'hover');
+   const ink=el.disabled?disabledInk:active||hovered||el.matches(':focus-visible')?palette.chosen:panelInk;
+   color(ctx,'リンク',rect[0]+rect[2]/2,rect[1]+rect[3]/2,8,rect[2]-2,ink,'center');
+   if(el.matches(':focus-visible')){ctx.strokeStyle=panelInk;ctx.lineWidth=2;ctx.strokeRect(rect[0]+1,rect[1]+1,rect[2]-2,rect[3]-2);}
+  }
   if(classic)ico('link','link-add',mode==='classic-link');
   if(palette.graph&&dock.link){
    const [x,y,w,h]=dock.link,active=mode==='link',hovered=!linkButton.disabled&&linkButton.matches(':hover');
@@ -1092,7 +1193,8 @@ export function mountChartEditor(root){
   if(changed||saving){
    color(ctx,saveLabel,saveX+saveW/2,saveY+saveH+5,8,60,canvasInk,'center');
   }
-  if(live.textContent&&geometry.showInfo!==false)color(ctx,live.textContent,status[0],status[1],10,status[2],canvasInk);
+  if(live.textContent&&geometry.showInfo!==false)color(ctx,live.textContent,status[0],status[1],10,status[2],canvasInk);  }
+
   if(confirming){
    ctx.fillStyle='#0006';ctx.fillRect(0,0,width,height);
    roundRectPath(ctx,dialog[0],dialog[1],dialog[2],dialog[3],12);
@@ -1108,6 +1210,7 @@ export function mountChartEditor(root){
   }
   ctx.restore();
  }
+ if(sheetOpen())panels.refresh();
  function pointAt(e){
   if(!geometry)return null;
   const r=root.getBoundingClientRect(),{px,py,sx,sy}=geometry;
@@ -1223,13 +1326,11 @@ export function mountChartEditor(root){
  function linkWith(note){
   if(!working)return;
   if(!note){setStatus('リンクするノーツにポインタを合わせてください。');paint();return;}
-  if(!linkStart||!working.notes.includes(linkStart)){
-   if(working.protectedNote(note)){setStatus('リンク中のノーツはこのエディターでは変更できません。');paint();return;}
-   linkStart=note;setStatus('');paint();return;
-  }
-  if(linkStart===note){linkStart=null;setStatus('');paint();return;}
+  if(!linkStart||!working.notes.includes(linkStart)){linkStart=note;setStatus('');paint();return;}
   const start=linkStart;linkStart=null;
-  edit(()=>working.linkNotes(start,note));
+  if(start===note){edit(()=>working.clearLinks(note));return;}
+  const pair=working.connections.find(([a,b])=>(a===start&&b===note)||(a===note&&b===start));
+  edit(()=>pair?working.unlinkNotes(pair[0],pair[1]):working.linkNotes(start,note));
  }
  function classicTarget(point,first=null,rows){
   const {pitch,distance}=geometry.grid;
@@ -1257,16 +1358,24 @@ export function mountChartEditor(root){
   return next;
  }
  function selectClassicLink(point){
-  if(!working||previewing||sheet||modPanel.visible||exportDetails.open)return;
+  if(!working||previewing||sheetOpen()||modPanel.visible||exportDetails.open)return;
   const first=classicLinkStart,next=classicTarget(point,first);
   if(!first||!next){classicLinkStart=next;paint();return;}
   classicLinkStart=null;
-  edit(()=>next.type==='guide'?working.toggleClassicGuideLink(first.index,next.index):working.toggleClassicNoteLink(first.note,next.note));
+  edit(()=>{
+   if(next.type==='guide'){
+    if(first.type!=='guide')return false;
+    return working.toggleClassicGuideLink(first.index,next.index);
+   }
+   if(first.type!=='note')return false;
+   if(first.note===next.note)return working.clearLinks(next.note);
+   return working.toggleNoteLink(first.note,next.note);
+  });
  }
  // Keep the picked row in the draft until the second tap or drag release.
  // Links can then follow the preview without renumbering or recording history.
  function pickGuide(point){
-  if(mode!=='move'||prefs.edit!=='re013'||keyboardMove||touchMove||previewing||sheet||modPanel.visible||exportDetails.open)return false;
+  if(mode!=='move'||prefs.edit!=='re013'||keyboardMove||touchMove||previewing||sheetOpen()||modPanel.visible||exportDetails.open)return false;
   const target=classicTarget(point);
   if(target?.type!=='guide')return false;
   const {index,guide}=target;
@@ -1278,15 +1387,17 @@ export function mountChartEditor(root){
  function dropGuide(cell){
   const {index,height}=guideMove;
   cancelGuideMove();
-  if(!cell||previewing||sheet||modPanel.visible||exportDetails.open){paint();return;}
+  if(!cell||previewing||sheetOpen()||modPanel.visible||exportDetails.open){paint();return;}
   const lane=Math.round(cell.lane*1000)/1000;
   edit(()=>working.moveClassicGuide(index,guideBeat(cell.beat,divide),lane,height));
  }
  function applyStyle(value){
-  cancelGuideMove();
+  cancelGuideMove();if(sheetOpen())closeSheet();
   palette=stylePalette(value);blue=palette.accent;grey=palette.soft;disabledInk=palette.graph?'#a8b2bc':'#aaa';
-  root.dataset.editStyle=value;syncSheetVars();
-  if(!palette.graph&&mode==='link'||value!=='re013'&&['addevent','event-edit','guide','classic-link'].includes(mode))mode='note';
+  root.dataset.editStyle=value;
+  const validModes=value==='re013'?['note','move','select','guide','classic-link','addevent','event-edit']
+   :value==='nodenote'?['note','move','select','link','guide']:['note','move','select','link'];
+  if(!validModes.includes(mode))mode='note';
   eventHover=null;classicLinkStart=null;guideHeightGesture=null;lastGuidePointerY=null;
   if(!palette.graph)linkStart=null;
   paint();
@@ -1343,10 +1454,31 @@ export function mountChartEditor(root){
   xGrid.setAttribute('aria-valuetext','X '+xDivision+'分割');dragging=null;paint();
  };
  guideHeightInput.oninput=()=>{guideHeightGesture=null;setGuideHeight(Number(guideHeightInput.value));paint();};
+ // ---- NODENOTE structure controls -------------------------------------------
+ const gridDecorate=(next)=>{xDivision=Math.max(1,Math.min(16,next));xGrid.value=String(xDivision);xGrid.setAttribute('aria-valuetext','X '+xDivision+'分割');dragging=null;paint();};
+ buttons.xMinus.onclick=()=>gridDecorate(xDivision-1);
+ buttons.xPlus.onclick=()=>gridDecorate(xDivision+1);
+ buttons.yMinus.onclick=()=>{divide=Math.max(1,Math.min(16,divide-1));snap.value=String(divide);snap.setAttribute('aria-valuetext','1/'+divide+' 拍');dragging=null;paint();};
+ buttons.yPlus.onclick=()=>{divide=Math.min(16,Math.max(1,divide+1));snap.value=String(divide);snap.setAttribute('aria-valuetext','1/'+divide+' 拍');dragging=null;paint();};
+ buttons.gridFit.onclick=()=>{if(!working)return;if(!working.selected.size){setStatus('合わせるノーツを選択してください。');paint();return;}setStatus('選択に合わせました。');paint();};
+ buttons.gridReset.onclick=()=>{xDivision=4;xGrid.value='4';divide=4;snap.value='4';snap.setAttribute('aria-valuetext','1/4 拍');setStatus('');dragging=null;paint();};
+ const craft=(fn)=>{if(!working)return;if(!working.selected.size){setStatus('ノーツを選択してください。');paint();return;}edit(fn);};
+ buttons.craftResizeMinus.onclick=()=>craft(()=>working.transformSelected(n=>({width:Math.max(0.01,n.width*0.5),height:n.height*0.5})));
+ buttons.craftResizePlus.onclick=()=>craft(()=>working.transformSelected(n=>({width:n.width*2,height:n.height*2})));
+ buttons.craftRotate.onclick=()=>{const sel=[...working.selected];if(!sel.length){setStatus('ノーツを選択してください。');paint();return;}const sum=Math.min(...sel.map(n=>n.lane))+Math.max(...sel.map(n=>n.lane));edit(()=>working.transformSelected(n=>({lane:sum-n.lane})));};
+ buttons.craftFlip.onclick=()=>{const sel=[...working.selected];if(!sel.length){setStatus('ノーツを選択してください。');paint();return;}const sum=Math.min(...sel.map(n=>n.beat))+Math.max(...sel.map(n=>n.beat));edit(()=>working.transformSelected(n=>({beat:sum-n.beat})));};
+ buttons.craftBend.onclick=()=>{const sel=[...working.selected];if(!sel.length){setStatus('ノーツを選択してください。');paint();return;}const minBeat=Math.min(...sel.map(n=>n.beat));edit(()=>working.transformSelected(n=>({lane:Math.max(1,Math.min(4,n.lane+(n.beat-minBeat)*0.15))})));};
+ buttons.craftSubdivide.onclick=()=>craft(()=>working.transformSelected(n=>({height:n.height>0?n.height/2:round3Value(1/divide)})));
+ buttons.craftIntersect.onclick=()=>{const sel=[...working.selected];if(sel.length<2){setStatus('2つ以上のノーツを選択してください。');paint();return;}const [a,b]=sel;const beat=snapBeat((a.beat+b.beat)/2,divide),lane=snapGraphLane((a.lane+b.lane)/2,xDivision);edit(()=>working.toggle(beat,lane));const mid=working.at(beat,lane);if(mid){edit(()=>{working.linkNotes(a,mid);return true;});edit(()=>{working.linkNotes(mid,b);return true;});}};
+ buttons.craftRandom.onclick=()=>craft(()=>working.transformSelected(n=>({beat:Math.round((n.beat+(Math.random()*2-1)*0.25)*1000)/1000,lane:Math.max(1,Math.min(4,Math.round((n.lane+(Math.random()*2-1)*0.3)*1000)/1000))})));
+ buttons.seek.oninput=()=>{if(!working)return;base=Math.min(limit(),Math.max(0,snapBeat(Number(buttons.seek.value),divide)));current=null;dragging=null;paint();};
+ for(const [id,type] of [['bandTempo','tempo'],['bandSpeed','speed'],['bandCamera','camera'],['bandColors','colors'],['bandGuides','guides']])
+  buttons[id].onclick=()=>{if(!working||sheetOpen()||confirming||saving)return;openSheet('events',{type});};
+
  const field=buttons.grid;
  const placementCell=e=>guideHeightGesture?.cell?guideHeightGesture.cell:xy(e);
  function toggleGuideAt(cell){
-  if(cell&&!previewing&&!sheet&&!modPanel.visible&&!exportDetails.open)
+  if(cell&&!previewing&&!sheetOpen()&&!modPanel.visible&&!exportDetails.open)
    edit(()=>working.toggleGuide(cell.beat,cell.lane,guideHeight));
  }
 
@@ -1370,9 +1502,33 @@ export function mountChartEditor(root){
    keyboardMove=working.at(cell.beat,cell.lane);return false;
   });
  }
+ function nodeToggleLongShort(center){
+  if(!working||!palette.graph||prefs.edit!=='nodenote')return;
+  const sel=[...working.selected];
+  if(sel.length){
+   const anyLong=sel.some(n=>Math.abs(n.height??0)>0);
+   edit(()=>working.transformSelected(()=>({height:anyLong?0:20})));
+   return;
+  }
+  if(center){
+   const point=pointAt({clientX:center.x,clientY:center.y});
+   const note=noteNearPoint(point);
+   if(note)edit(()=>working.updateNote(note,{height:Math.abs(note.height??0)>0?0:20}));
+  }
+ }
  field.addEventListener('click',e=>{if(e.detail===0&&working)editAtCursor();});
  field.addEventListener('pointerdown',e=>{
-  if(!working||!e.isPrimary||e.button!==0||saving||confirming||mode==='addevent'||((mode==='guide'||mode==='classic-link')&&(previewing||sheet||modPanel.visible||exportDetails.open)))return;
+  if(sheetOpen())return;
+  if(e.pointerType==='touch'&&palette.graph&&prefs.edit==='nodenote'){
+   fieldPointerTrack.set(e.pointerId,{x:e.clientX,y:e.clientY});
+   if(fieldPointerTrack.size===2){
+    const pts=[...fieldPointerTrack.values()];
+    pinchGesture={startDist:Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y)||1,startDistance:distance,moved:false,
+     started:performance.now(),center:{x:(pts[0].x+pts[1].x)/2,y:(pts[0].y+pts[1].y)/2}};
+    clearTimeout(longPressTimer);longPressTimer=0;dragging=null;pan=null;stopPanMomentum();return;
+   }
+  }
+  if(!working||!e.isPrimary||e.button!==0||saving||confirming||mode==='addevent'||((mode==='guide'||mode==='classic-link')&&(previewing||sheetOpen()||modPanel.visible||exportDetails.open)))return;
   if(mode==='event-edit'){
    const cell=xy(e);if(!cell)return;
    const note=working.at(cell.beat,cell.lane);
@@ -1403,8 +1559,19 @@ export function mountChartEditor(root){
    startClient:{x:e.clientX,y:e.clientY},lastClient:{x:e.clientX,y:e.clientY},lastTime:e.timeStamp||performance.now(),velocity:0,
    note:mode==='move'?hit:null,
    group:mode==='move'&&hit&&working.selected.size>1&&working.selected.has(hit)?[...working.selected]:null};
-  if(mode==='link'&&palette.graph&&hit&&!linkStart)linkStart=hit;
-  field.focus({preventScroll:true});field.setPointerCapture(e.pointerId);paint();
+  field.focus({preventScroll:true});field.setPointerCapture(e.pointerId);
+  if(e.pointerType==='touch'&&palette.graph&&prefs.edit==='nodenote'&&hit){
+   clearTimeout(longPressTimer);
+   longPressTimer=setTimeout(()=>{
+    longPressTimer=0;
+    if(!dragging||dragging.id!==e.pointerId||!dragging.hit)return;
+    const dx=e.clientX-dragging.startClient.x,dy=e.clientY-dragging.startClient.y;
+    if(Math.hypot(dx,dy)>10)return;
+    const hitNote=dragging.hit;dragging=null;suppressTap=true;current=null;
+    edit(()=>working.toggleNote(hitNote));
+   },520);
+  }
+  paint();
  });
  const maxBase=()=>Math.min(limit(),Math.max(0,base));
  const applyPan=dyClient=>{
@@ -1415,9 +1582,22 @@ export function mountChartEditor(root){
  };
  const stopPanMomentum=()=>{if(panFrame){cancelAnimationFrame(panFrame);panFrame=0;}};
  field.addEventListener('pointermove',e=>{
+  if(e.pointerType==='touch'&&fieldPointerTrack.has(e.pointerId)){
+   const p=fieldPointerTrack.get(e.pointerId);p.x=e.clientX;p.y=e.clientY;
+  }
+  if(pinchGesture&&fieldPointerTrack.size>=2){
+   const pts=[...fieldPointerTrack.values()];
+   const dist=Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y)||1;
+   if(Math.abs(dist-pinchGesture.startDist)>8)pinchGesture.moved=true;
+   if(pinchGesture.moved){
+    distance=boundedDistance(pinchGesture.startDistance*dist/pinchGesture.startDist);
+    zoom.value=String(Math.sqrt(distance));zoom.setAttribute('aria-valuetext',Number((distance/grid.distance).toFixed(3))+' 倍');paint();
+   }
+   return;
+  }
   if((mode==='guide'||guideMove)&&e.pointerType==='mouse'){
    const previous=lastGuidePointerY;lastGuidePointerY=e.clientY;
-   if(guideHeightGesture&&!previewing&&!sheet&&!modPanel.visible&&!exportDetails.open){
+   if(guideHeightGesture&&!previewing&&!sheetOpen()&&!modPanel.visible&&!exportDetails.open){
     guideHeightGesture.pointer=xy(e);
     guideHeightGesture.cell??=guideHeightGesture.pointer;
     current=guideHeightGesture.cell;
@@ -1454,6 +1634,7 @@ export function mountChartEditor(root){
   if(dragging?.id===e.pointerId){
    const dx=e.clientX-dragging.startClient.x,dy=e.clientY-dragging.startClient.y;
    const distance=Math.hypot(dx,dy);
+   if(distance>10&&longPressTimer){clearTimeout(longPressTimer);longPressTimer=0;}
    // Touch/pen vertical drags scroll the timeline; taps still toggle or move notes.
    if(e.pointerType!=='mouse'&&mode!=='select'&&distance>=8&&Math.abs(dy)>=Math.abs(dx)*.75&&!(mode==='move'&&dragging.hit)&&!(mode==='link'&&palette.graph&&dragging.hit)){
     stopPanMomentum();
@@ -1474,6 +1655,17 @@ export function mountChartEditor(root){
   else if(!dragging&&!selectionDrag&&!guideMove){current=null;paint();}
  });
  field.addEventListener('pointerup',e=>{
+  if(e.pointerType==='touch')fieldPointerTrack.delete(e.pointerId);
+  if(pinchGesture){
+   if(fieldPointerTrack.size<2){
+    const gesture=pinchGesture;pinchGesture=null;suppressTap=true;
+    setTimeout(()=>{suppressTap=false;},80);
+    if(!gesture.moved&&performance.now()-gesture.started<600)nodeToggleLongShort(gesture.center);
+   }
+   return;
+  }
+  if(suppressTap){suppressTap=false;clearTimeout(longPressTimer);longPressTimer=0;return;}
+  clearTimeout(longPressTimer);longPressTimer=0;
   if(pan?.id===e.pointerId){
    const gesture=pan;pan=null;
    base=snapBeat(Math.min(limit(),Math.max(0,base)),divide);
@@ -1522,7 +1714,6 @@ export function mountChartEditor(root){
    const point=pointAt(e);
    if(pan?.id===e.pointerId)return;
    const target=noteNearPoint(point);
-   if(linkStart){if(target&&target!==linkStart){const start=linkStart;linkStart=null;edit(()=>working.linkNotes(start,target));}paint();return;}
    linkWith(target);return;
   }
   if(!cell){paint();return;}
@@ -1539,7 +1730,12 @@ export function mountChartEditor(root){
   edit(()=>{
    if(mode==='select')return false;
    if(mode==='note'){
-    if(palette.graph&&event.hit)return working.toggleNote(event.hit);
+    if(palette.graph&&event.hit){
+     const upPoint=pointAt(e),moved=event.startPoint&&upPoint?
+      Math.hypot((upPoint.lane-event.startPoint.lane)*geometry.grid.pitch,(upPoint.beat-event.startPoint.beat)*geometry.grid.distance)>8:false;
+     if(prefs.edit==='nodenote'&&moved)return working.move(event.hit,cell.beat,cell.lane);
+     return working.toggleNote(event.hit);
+    }
     return working.toggle(cell.beat,cell.lane);
    }
    if(mode!=='move')return false;
@@ -1567,6 +1763,9 @@ export function mountChartEditor(root){
   });
  });
  for(const type of ['pointercancel','lostpointercapture'])field.addEventListener(type,e=>{
+  if(e.pointerType==='touch')fieldPointerTrack.delete(e.pointerId);
+  if(pinchGesture&&fieldPointerTrack.size<2)pinchGesture=null;
+  clearTimeout(longPressTimer);longPressTimer=0;
   if(pan?.id===e.pointerId){pan=null;stopPanMomentum();base=snapBeat(Math.min(limit(),Math.max(0,base)),divide);paint();}
   if(dragging?.id===e.pointerId){cancelGuideMove();dragging=null;current=null;paint();}
   if(selectionDrag?.id===e.pointerId){selectionDrag=null;selectionRect=null;paint();}
@@ -1591,11 +1790,12 @@ export function mountChartEditor(root){
   pasteClip(clip);
  });
  root.addEventListener('wheel',e=>{
-  if(working&&!sheet&&!confirming&&!modPanel.visible&&!exportDetails.open&&!exportDetails.contains(e.target)&&!e.target.closest('input[type=range]')&&!e.target.closest('select')){e.preventDefault();shift(Math.sign(e.deltaY));}
+  if(sheetOpen())return;
+  if(working&&!sheetOpen()&&!confirming&&!modPanel.visible&&!exportDetails.open&&!exportDetails.contains(e.target)&&!e.target.closest('input[type=range]')&&!e.target.closest('select')){e.preventDefault();shift(Math.sign(e.deltaY));}
  },{passive:false});
  root.addEventListener('keydown',e=>{
   if(guideMove&&e.key==='Escape'){e.preventDefault();e.stopPropagation();cancelGuideMove();paint();return;}
-  if(!working||sheet||e.isComposing||modPanel.visible||exportDetails.contains(e.target)||e.target.closest('input[type=range]')||e.target.closest('select'))return;
+  if(!working||sheetOpen()||e.isComposing||modPanel.visible||exportDetails.contains(e.target)||e.target.closest('input[type=range]')||e.target.closest('select'))return;
   if(e.key==='Escape'){e.preventDefault();e.stopPropagation();if(exportDetails.open)exportUi.close();else askBack();return;}
   if(confirming&&e.key==='Tab'){
    e.preventDefault();
@@ -1658,11 +1858,11 @@ export function mountChartEditor(root){
    base=0;divide=grid.divide;distance=grid.distance;xDivision=4;mode='note';
    cancelGuideMove();setGuideHeight(0);guideHeightGesture=null;lastGuidePointerY=null;
    const style=prefs.edit;palette=stylePalette(style);blue=palette.accent;grey=palette.soft;disabledInk=palette.graph?'#a8b2bc':'#aaa';
-   root.dataset.editStyle=styleSelect.value=style;syncSheetVars();
+   root.dataset.editStyle=styleSelect.value=style;
    snap.value=String(divide);snap.setAttribute('aria-valuetext','1/'+divide+' 拍');
    zoom.value=String(Math.sqrt(distance));zoom.setAttribute('aria-valuetext','1 倍');
    xGrid.value=String(xDivision);xGrid.setAttribute('aria-valuetext','X '+xDivision+'分割');
-   confirming=false;saving=false;current=null;dragging=null;keyboardMove=null;selectionDrag=null;selectionRect=null;touchMove=null;linkStart=null;classicLinkStart=null;localClipboard=null;pan=null;eventType='tempo';eventHover=null;
+   confirming=false;saving=false;current=null;dragging=null;keyboardMove=null;selectionDrag=null;selectionRect=null;touchMove=null;linkStart=null;classicLinkStart=null;localClipboard=null;pan=null;eventHover=null;
    setStatus('');
    field.setAttribute('aria-label','4レーンのMapグリッド');
    selectedRecording=null;recordingJob=null;activeRecordingName=settings.recordingName??'';
