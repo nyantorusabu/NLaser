@@ -31,7 +31,7 @@ import {loadOriginalArt} from './original-art.mjs';
 import {playbackTimeMs,playEntryOpacity,LEAD_IN_BEATS,bpmAtBeat,resumeCountInPlan,firstNoteCountPlan,initialCountSchedule,firstCountDigit,skipIntroStart,tempoBeatSpanMs,presentedContextTime} from './playback-clock.mjs';
 import {PRACTICE_FADE_MS,PRACTICE_LABELS,cyclePracticeMode,normalizeSkipIntroSeconds,practiceFadeAlpha,practiceFailure,practiceRestartTargetMs,readPracticeMode,readSkipIntroMs,writePracticeMode,writeSkipIntroMs} from './practice-mode.mjs';
 import {cameraProjection, laneX, noteEdges, authoredNoteDepth, DEFAULT_SCROLL, normalizeScrollSpeed, LANE_START, LANE_END, drawPlayHud, formatScore, judgmentLife, playHudColor, drawPlaybackProgress, drawTimingErrorBar, formatTimingErrorMs, addPlaybackJudgment, progressHover, readTimingBarPreference, writeTimingBarPreference, addTimingTick, visitAuthoredNote, visitAuthoredLink, compileDrawableLinks, visitDrawableLinks, paintNotePen, touchLayoutBoundaries, normalizeTouchLayout, touchContactMask, sampleTouchRearm} from './playfield.mjs';
-import {MAX_EXACT_TOUCH_IDS,NOTE_TOUCH_SLOT,indexTouchChains,jointTargets,coveredProjectedLinks,pickProjectedNote,touchCanvasPoint} from './note-touch.mjs';
+import {MAX_EXACT_TOUCH_IDS,NOTE_TOUCH_SLOT,indexTouchChains,jointTargets,coveredProjectedLinks,pickProjectedNote,touchCanvasPoint,touchLineRescue} from './note-touch.mjs';
 import {drawPauseButton,hitPauseButton,pauseButtonLayout,drawPauseStage,drawResumeCountIn,pauseStageLayout,pauseOptionAt,PAUSE_OPTIONS,countInState} from './pause-stage.mjs';
 import {formatJustPercent,roundJustPercent,createJustPercentTracker,JUST_PERCENT_MISS_MS,readJustDisplayPreference,writeJustDisplayPreference} from './just-percent.mjs';
 import {createNyaitterAccountClient,consumeNyaitterLinkOutcome} from './nyaitter-account.mjs';
@@ -538,7 +538,16 @@ function refreshNoteTouchView(at=now()){
  for(let j=hi-1;j>=lo;j--){
   const n=drawOrder[j],z=authoredNoteDepth(zOf(n),n.edges.length!==0);
   if(z!==null&&!wasm.note_state(n.index))visible.push([n,z]);
-  else if(z===null&&n.joint&&Math.abs(n.time-at)<=wasm.touch_note_window_ms()&&wasm.touch_note_candidate(n.index))visible.push([n,0]);
+  else if(touchLineRescue(n,z,at,wasm.touch_note_window_ms(),wasm.touch_note_candidate))visible.push([n,0]);
+ }
+ // The depth slice above is the draw range; a note more than ~71 ms past
+ // the line (or far up-field under a fast scroll) falls outside it even
+ // though it is inside the 133 ms tap window. Scan the in-window notes
+ // directly so the rescue is bounded by time, not by draw depth.
+ const windowMs=wasm.touch_note_window_ms(),seen=new Set(visible.map(([n])=>n.index));
+ for(const n of records){
+  if(seen.has(n.index)||Math.abs(n.time-at)>windowMs)continue;
+  if(touchLineRescue(n,authoredNoteDepth(zOf(n),n.edges.length!==0),at,windowMs,wasm.touch_note_candidate))visible.push([n,0]);
  }
  const spans=[];
  visitDrawableLinks(wasm,drawableLinks,base,scroll,link=>{
@@ -647,9 +656,20 @@ function draw(t,palette,presentedAt,target=null){
     };
     drawNoteLayer(true,laneColor);
     if(tapEnabled&&tapLayout==='note'&&noteColor&&scene==='playing'){
+      // The outline marks the tap target itself: the note's face at the
+      // judgment line (depth 0), so the drawn set is the set a discrete tap
+      // can pick. The ground shadow is not the target — a high note's face
+      // sits above it and a tap on the shadow must stay a miss.
       ctx.save();ctx.globalAlpha*=.24;ctx.fillStyle=ctx.strokeStyle=noteColor;ctx.lineCap='round';
+      const windowMs=wasm.touch_note_window_ms();
       for(const [note] of visible){
-        if(note.height>0&&Math.abs(note.time-t)<=wasm.touch_note_window_ms())visitAuthoredNote(note,0,true,edge);
+        if(note.height>0&&Math.abs(note.time-t)<=windowMs)visitAuthoredNote(note,0,false,edge);
+      }
+      for(const n of records){
+        if(n.height<=0||Math.abs(n.time-t)>windowMs)continue;
+        const z=authoredNoteDepth((n.z-base)*scroll,n.edges.length!==0);
+        if(!touchLineRescue(n,z,t,windowMs,wasm.touch_note_candidate))continue;
+        visitAuthoredNote(n,0,false,edge);
       }
       ctx.restore();
     }
@@ -816,11 +836,11 @@ function setFieldTouch({pointerId,clientX,clientY},down=false){
     if(screen&&view){
      const reserved=new Set(exactPresses);
      for(const other of fieldPointers.values())if(other.note!==null)reserved.add(other.note);
-     const id=pickProjectedNote(screen,view,at,wasm.touch_note_window_ms(),wasm.touch_note_candidate,reserved,noteTouchSlot(view,rect));
+     const id=pickProjectedNote(screen,view,at,wasm.touch_note_window_ms(),wasm.touch_note_candidate,reserved,noteTouchSlot(view,rect),down);
      if(id!==null){
       point.note=id;
       if(records[id].joint)point.jointChain=records[id].chain;
-      point.pending=jointTargets(id,screen,view,records,at,wasm.touch_note_window_ms(),wasm.touch_note_candidate,reserved,noteTouchSlot(view,rect));
+      point.pending=jointTargets(id,screen,view,records,at,wasm.touch_note_window_ms(),wasm.touch_note_candidate,reserved,noteTouchSlot(view,rect),down);
       for(const target of point.pending)if(exactPresses.size<MAX_EXACT_TOUCH_IDS)exactPresses.add(target);
      }
     }
@@ -2206,9 +2226,6 @@ function showPicker(heading,buttons,step,from=phase,focusTarget=pickTitle,scroll
     pickerSortOrder.setAttribute('aria-label','並び順の方向: '+(sort.order==='min'?'昇順':'降順'));
    }
   }
-  const back=el('pick-back');
-  back.hidden=step==='packs';
-  back.setAttribute?.('aria-label',step==='songs'?(allOpen?'タイトルに戻る':'戻る'):step==='difficulty'&&allOpen?'Map一覧に戻る':'戻る');
   setPhase(step);
   const picker=el('song-picker');picker.hidden=false;
   beginPickerEntry?.(step,from);
@@ -2472,19 +2489,12 @@ function leavePicker(){
   change('');el('song-picker').hidden=true;
   setPhase('idle');
 }
-function returnToTitle(){
-  ++selectionGeneration;
-  clearPickerLoading();
-  rememberPickerScroll();
-  change('');
-  el('song-picker').hidden=true;
-  beginPickerEntry?.resetTitleLanding?.();
-  setPhase('title');
-  start.focus({preventScroll:true});
-}
 function pickerBack(){
   if(phase==='songs'){
-    if(allOpen){returnToTitle();return;}
+    // B1 (user decision 2026-12-22 22:44 JST): no return from song select
+    // to title at all — no button and no Escape route. In-picker
+    // navigation below (difficulty→songs, packs→songs, songs→packs) stays.
+    if(allOpen)return;
     rememberPickerScroll();
     const open=()=>showPacks(activePack);
     if(!beginPickerEntry?.between?.('packs',null,open))open();
@@ -2514,7 +2524,6 @@ function selectDifficulty(song,c){
   leavePicker();
   routeChart(c);
 }
-el('pick-back').addEventListener('click',pickerBack);
 function activatePack(id){
   const pack=packs.get(id);
   if(!pack)return;

@@ -36,15 +36,23 @@ function horizontalHit(x,projection,note,depth,reach){
  const segment=projection.segment([l,y,depth],[r,y,depth]);
  return Boolean(segment&&x>=Math.min(segment[0][0],segment[1][0])-reach&&x<=Math.max(segment[0][0],segment[1][0])+reach);
 }
-export function jointTargets(id,point,{visible,projection,unit},records,at,window,eligible,reserved,slot){
+export function jointTargets(id,point,{visible,projection,unit},records,at,window,eligible,reserved,slot,line=false){
  const picked=records[id],out=[id];
  if(!picked?.joint)return out;
  for(const [note,depth] of visible){
   if(out.length>=MAX_EXACT_TOUCH_IDS)break;
   if(note.chain!==picked.chain||note.index===id||reserved.has(note.index)||!eligible(note.index)||Math.abs(note.time-at)>window)continue;
-  if(horizontalHit(point[0],projection,note,depth,slot*unit))out.push(note.index);
+  if(horizontalHit(point[0],projection,note,depth,slot*unit)||line&&depth!==0&&horizontalHit(point[0],projection,note,0,slot*unit))out.push(note.index);
  }
  return out;
+}
+
+// A note whose projected depth fell off the field is still tappable at the
+// judgment line when it is an unhandled candidate inside the time window.
+// Linked notes pass the line (depth < 0) and leave the visible depth range,
+// so without this the late half of the window is unpressable for them.
+export function touchLineRescue(note,z,at,window,candidate){
+ return z===null&&Math.abs(note.time-at)<=window&&candidate(note.index);
 }
 
 export function touchCanvasPoint({clientX,clientY},{left,top,width,height},w,h){
@@ -96,14 +104,18 @@ export function hitProjectedNote(point,projection,unit,note,depth,slot=0){
  return hit;
 }
 
-export function pickProjectedNote(point,{projection,unit,visible},t,window,eligible,reserved,slot=NOTE_TOUCH_SLOT){
+export function pickProjectedNote(point,{projection,unit,visible},t,window,eligible,reserved,slot=NOTE_TOUCH_SLOT,line=false){
  const pick=margin=>{
   let id=null,delta=Infinity;
   // Back-to-front paint order: the later-painted note wins an exact timing tie.
   for(let i=visible.length-1;i>=0;i--){
    const [note,z]=visible[i],dt=Math.abs(note.time-t);
    if(!(dt<=window)||dt>=delta||reserved.has(note.index)||!eligible(note.index))continue;
-   if(hitProjectedNote(point,projection,unit,note,z,note.joint?margin*JOINT_TOUCH_SLOT/NOTE_TOUCH_SLOT:margin)){id=note.index;delta=dt;}
+   // A discrete tap at the judgment line also tests the face where it will
+   // be at depth 0: the airborne face is 24-105 px away for any tap more
+   // than ~10 ms early, so testing only the airborne face makes the line
+   // unpressable. Held contacts keep the airborne test only (see below).
+   if(hitProjectedNote(point,projection,unit,note,z,note.joint?margin*JOINT_TOUCH_SLOT/NOTE_TOUCH_SLOT:margin)||line&&z!==0&&hitProjectedNote(point,projection,unit,note,0,note.joint?margin*JOINT_TOUCH_SLOT/NOTE_TOUCH_SLOT:margin)){id=note.index;delta=dt;}
   }
   return id;
  };

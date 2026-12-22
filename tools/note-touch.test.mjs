@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import test from 'node:test';
 import {cameraProjection,laneX,touchContactMask,normalizeTouchLayout} from '../web/playfield.mjs';
-import {touchCanvasPoint,hitProjectedNote,pickProjectedNote,coveredProjectedLinks,NOTE_TOUCH_SLOT,indexTouchChains,jointTargets,JOINT_TOUCH_SLOT} from '../web/note-touch.mjs';
-import {createReplayRecorder,createReplayPlayer,loadReplayJudger,validateReplay,replayCanSubmitScore,replayTouchTargetsFit,replayJudgementSummary} from '../web/replay.mjs';
+import {touchCanvasPoint,hitProjectedNote,pickProjectedNote,coveredProjectedLinks,NOTE_TOUCH_SLOT,indexTouchChains,jointTargets,JOINT_TOUCH_SLOT,touchLineRescue} from '../web/note-touch.mjs';
+import {createReplayRecorder,createReplayPlayer,loadReplayJudger,validateReplay,replayCanSubmitScore,replayTouchTargetsFit,replayJudgementSummary,NOTE_REPLAY_JUDGE_VERSION} from '../web/replay.mjs';
 
 const note=(index,beat,lane,height=0,width=1)=>({index,time:beat*500,beat,lane,height,width});
 const front=note(1,2,1,80),ground=note(0,2,1),chord=note(2,2,2);
@@ -93,7 +93,7 @@ test('real WASM exact notes, wrong-identity coverage, keyboard coexistence, V2 r
  const summary=replayJudgementSummary(wasm,null);
  assert.deepEqual(summary.counts,[4,0,1]);assert.equal(wasm.active_link_count(),0);
  const record=recorder.finish(summary);
- assert.equal(validateReplay(record),true);assert.equal(record.version,2);assert.equal(replayCanSubmitScore(record),false);
+ assert.equal(validateReplay(record),true);assert.equal(record.version,2);assert.equal(record.judgeVersion,NOTE_REPLAY_JUDGE_VERSION);assert.equal(replayCanSubmitScore(record),false);
  assert.equal(replayTouchTargetsFit(record,chart),true);
  const other=await make();createReplayPlayer(record).advance(3000,(...args)=>frame(other,...args));
  assert.deepEqual(replayJudgementSummary(other,null),summary);
@@ -108,6 +108,49 @@ test('real WASM exact notes, wrong-identity coverage, keyboard coexistence, V2 r
  frame(broken,1500,0,0,{notes:[3],links:[]});
  frame(broken,1710,0,0,{notes:[],links:[1]});
  assert.equal(broken.active_link_count(),0,'nonexistent/unrelated edge cannot hold by lane');
+});
+
+test('a discrete tap at the judgment line picks the face where it lands, not only the airborne face',()=>{
+ // The ground note is 100 ms early, so its face sits 140 depth units up the
+ // field; the line tap is ~89 px away from it and the finger slot is 24.
+ const g=geometry(480,360,[[ground,140]]),eligible=()=>true,held=new Set();
+ const linePoint=foot(g,ground,0),airPoint=foot(g,ground,140);
+ assert.equal(pickProjectedNote(linePoint,g,1000,133,eligible,held),null,'the line tap misses the airborne face without the line test');
+ assert.equal(pickProjectedNote(linePoint,g,1000,133,eligible,held,NOTE_TOUCH_SLOT,true),0);
+ assert.equal(pickProjectedNote(airPoint,g,1000,133,eligible,held,NOTE_TOUCH_SLOT,true),0,'tapping the drawn face still works');
+ // The same line tap 133 ms early is in the window but outside FAR: the
+ // pick still registers it and the judge scores the MISS, as a key press
+ // that early would.
+ assert.equal(pickProjectedNote(linePoint,g,867,133,eligible,held,NOTE_TOUCH_SLOT,true),0);
+});
+
+test('notes past the line are rescued at depth 0 only when in-window candidates',()=>{
+ const candidate=i=>i===0;
+ assert.equal(touchLineRescue(ground,null,1100,133,candidate),true,'100 ms late and a candidate');
+ assert.equal(touchLineRescue(ground,null,1200,133,candidate),false,'outside the window');
+ assert.equal(touchLineRescue(ground,null,1100,133,()=>false),false,'not a candidate');
+ assert.equal(touchLineRescue(ground,0,1100,133,candidate),false,'already on the field');
+ assert.equal(touchLineRescue(front,null,1100,133,candidate),false,'a different note is not the candidate');
+ const g=geometry(480,360,[[ground,0]]);
+ assert.equal(pickProjectedNote(foot(g,ground,0),g,1100,133,()=>true,new Set()),0,'a rescued note at depth 0 is pickable late');
+});
+
+test('jointTargets also matches chain notes at the judgment line',()=>{
+ // Geometric probe: a same-time, same-lane tail 800 depth units up the
+ // field has its projected x far enough off the line tap that the airborne
+ // test misses it, while the depth-0 test sweeps it in. Inside the real
+ // time window the airborne reach already covers same-lane notes; the line
+ // test is what keeps the sweep consistent with a line tap.
+ const records=[note(0,1,2),note(1,2,2),note(2,2,2)];
+ const edges=[[0,1],[1,2]];
+ records.forEach(n=>n.edges=[]);
+ edges.forEach(([a,b],i)=>{records[a].edges.push([b,i]);records[b].edges.push([a,i])});
+ indexTouchChains(records,edges);
+ assert.equal(records[1].joint,true);
+ const g={projection:cameraProjection([0,130,-200,0,-15,0],480,360),unit:1,visible:records.map(n=>[n,800])};
+ const at=foot(g,records[1],0);
+ assert.deepEqual(jointTargets(1,at,g,records,1000,133,()=>true,new Set(),24,false),[1]);
+ assert.deepEqual(jointTargets(1,at,g,records,1000,133,()=>true,new Set(),24,true),[1,2]);
 });
 
 test('joints have a larger touch area and cover only connected in-range branches',()=>{
