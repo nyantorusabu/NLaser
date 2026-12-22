@@ -8,6 +8,9 @@ export function originalOracle(project,{camera,matrix}={}) {
   const lists=new Map([...Object.values(stage.lists),...Object.values(main.lists)].map(([name,items])=>[name,items.slice()]));
   if(camera)lists.set('3D.camera',camera);
   if(matrix)lists.set('3D.camMatrix',matrix);
+  // The stage's 3D.camera at rest: items 1-6 are the authored camera, items
+  // 7-9 are the neutral lens [0,0,1]. traceTutorial restores this baseline.
+  const initialCamera=(lists.get('3D.camera')??[]).slice();
   const vars=new Map(Object.values(stage.variables));
   const draws=[], spatial=[], penTrace=[], noteLines=[];
   let penWidth=0, pos=[0,0], down=false, moved=false;
@@ -42,6 +45,7 @@ export function originalOracle(project,{camera,matrix}={}) {
         case 'operator_subtract':return num(v('NUM1'))-num(v('NUM2'));
         case 'operator_multiply':return num(v('NUM1'))*num(v('NUM2'));
         case 'operator_divide':return num(v('NUM1'))/num(v('NUM2'));
+        case 'operator_mod':{const a=num(v('NUM1')),b=num(v('NUM2'));return b===0?0:((a%b)+b)%b;}
         case 'operator_lt':return num(v('OPERAND1'))<num(v('OPERAND2'));
         case 'operator_gt':return num(v('OPERAND1'))>num(v('OPERAND2'));
         case 'operator_equals':return String(v('OPERAND1'))===String(v('OPERAND2'));
@@ -112,12 +116,12 @@ export function originalOracle(project,{camera,matrix}={}) {
               else if (prefix.startsWith('drawLine3D(')) {
                 spatial.push([[a[0],a[1],a[4]],[a[2],a[3],a[5]]]);
               } else if(a[4]>=.1)draws.push([[a[0],a[1]],[a[2],a[3]],a[4]]);
-            } else if (p === ' // %s') {
+            } else if (p.trimStart().startsWith('//')) {
               // The source uses this no-op Scratch procedure as a comment.
             } else if (prefix.startsWith('drawLINE(')&&(p==='maxsize()'||p.startsWith('@COLOR.'))) {
               // Neither costume bounds nor color conversion changes this pen geometry.
             } else {
-              assert.ok(['easyRenderer.add(','easyRenderer.line3D(','PLAYER.drawLong.sub(','@3D.','@CALC.map(','list1.set(','list2.set(','drawLine3D(']
+              assert.ok(['easyRenderer.add(','easyRenderer.line(','easyRenderer.text(','easyRenderer.image(','easyRenderer.line3D(','PLAYER.drawLong.sub(','@3D.','@CALC.map(','list1.set(','list2.set(','drawLine3D(','frame(']
                 .some(pre=>p.startsWith(pre)),p);
               call(target,p,a);
             }
@@ -157,6 +161,19 @@ export function originalOracle(project,{camera,matrix}={}) {
     call(main,'easyRenderer.reset(',[]);
     call(target,'NekoImage.Image.Draw X ',[0,0,300,15*seconds,30*seconds,45*seconds,80,10000,'']);
     return lists.get('easyRenderer').slice();
+  },traceTutorial(haku,keys){
+    // One MOD-playtutorial draw() frame from the pinned original, with the
+    // host state the loader feeds: chart beat, lane keys, camera at rest.
+    // Returns the easyRenderer rows and the 3D.camera list after the draw.
+    budget=200_000;
+    for(const [name,value] of Object.values(stage.variables))vars.set(name,value);
+    for(const [name,value] of Object.values(tutorial.variables))vars.set(name,value);
+    vars.set('CHART.haku',haku);
+    lists.set('PLAYER.keys.config',keys.slice());
+    lists.set('3D.camera',initialCamera.slice());
+    lists.set('easyRenderer',Array(20).fill(''));
+    call(tutorial,'draw',[]);
+    return {rows:lists.get('easyRenderer').slice(),camera:lists.get('3D.camera').slice()};
   },traceLong(args){
     budget=20_000;
     noteLines.length=0;

@@ -393,6 +393,33 @@ test('warp procedures run whole in one tick and control_forever counts full iter
   assert.ok(second.framesCompleted > first.framesCompleted);
 });
 
+test('an empty warp procedure does not leak warp depth into its caller', () => {
+  const f = fixture({variables: {n: ['n', 0]}});
+  const proto = f.add('procedures_prototype', {
+    shadow: true,
+    mutation: {proccode: 'noop', argumentids: '[]', argumentnames: '[]', argumentdefaults: '[]', warp: 'true'},
+  });
+  const def = f.add('procedures_definition', {inputs: {custom_block: [1, proto]}});
+  // Empty body: the definition has no next block.
+  assert.equal(f.blocks[def].next, null);
+  f.script('event_whenflagclicked', {}, [
+    f.add('control_forever', {inputs: {SUBSTACK: f.sub([
+      f.call('noop', []),
+      f.add('data_changevariableby', {inputs: {VALUE: N(1)}, fields: {VARIABLE: ['n', 'n']}}),
+    ])}}),
+  ]);
+  const sandbox = createScratchSandbox(f.sprite(), {limits: {stepsPerTick: 5000}});
+  sandbox.start({timeMs: 0});
+  const first = sandbox.tick({timeMs: 16});
+  const second = sandbox.tick({timeMs: 32});
+  // One full forever iteration per tick: the loop must yield after the empty
+  // warp call instead of spinning to the step cap.
+  assert.equal(first.framesCompleted, 1);
+  assert.equal(second.framesCompleted, 2);
+  assert.equal(sandbox.snapshot().variables.n, 2);
+  assert.ok(first.steps < 100 && second.steps < 100);
+});
+
 test('host state feeds variables and lists by name, and tick accepts it per tick', () => {
   const f = fixture({lists: {seen: ['seen', []]}});
   const haku = f.add('data_variable', {fields: {VARIABLE: ['CHART.haku', 'T']}});

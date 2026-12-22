@@ -526,7 +526,10 @@ export function createScratchSandbox(target, {permissions = [], limits = {}, glo
       });
       thread.frames.push(bindings);
       if (procedure.warp) thread.warpDepth++;
-      return procedure.body;
+      // An empty-bodied local procedure still returns its (null) body here:
+      // the caller must pop the frame and unwind the warp depth for it, so
+      // the return is never confused with an extension or `//` no-op.
+      return {body: procedure.body, warp: procedure.warp};
     }
     if (proccode.startsWith('easyRenderer.')) return extensionCall(thread, proccode, node);
     if (proccode.trimStart().startsWith('//')) return null; // comment call: no-op
@@ -736,14 +739,13 @@ export function createScratchSandbox(target, {permissions = [], limits = {}, glo
       return null;
     }
     if (op === 'procedures_call') {
-      const body = procedureCall(thread, node);
-      if (body === null) return null; // extension call executed directly, or a `//` comment call
-      const procedure = program.procedures.get(node.mutation?.proccode);
+      const call = procedureCall(thread, node);
+      if (call === null) return null; // extension call executed directly, or a `//` comment call
       try {
-        return yield* runStack(thread, body);
+        return yield* runStack(thread, call.body);
       } finally {
         thread.frames.pop();
-        if (procedure?.warp) thread.warpDepth--;
+        if (call.warp) thread.warpDepth--;
       }
     }
     requireCapability(op);
