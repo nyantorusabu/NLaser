@@ -49,6 +49,33 @@
   original already exists, so including them is fine. Do not touch this
   again. WS7/D03 updated accordingly.
 
+## Decided — phase 2, user answers 2026-12-23 02:54–02:55 JST (all /go)
+
+- WS8 parser: (b) new JS parser + bounded interpreter. Codex recommended
+  (b) in 2 sessions, but that review is PROVISIONAL (Codex could not read
+  this checkout) — implement (b) with our own verification, do not treat
+  the Codex review as proof.
+- WS4 palette: keep the current implementation as-is — #88ddff only.
+  Do NOT restore #99d9f9 / #bfbfbd.
+- WS5: flip MOD_PLAY_ENABLED on, continue HOW2 wiring (score/colour/
+  key-state channels) and STG via the variable API only (never a general
+  host binding for score mutation).
+- Push to production ACTIVELY, for progress preservation — do not hold
+  the finished work back. Production is https://013.nyaitter.jp/,
+  deployed by GitHub Pages from main (.github/workflows/deploy-pages.yml,
+  push to main triggers build+deploy). Merge muse/remediation-1222 into
+  main and push; no force push, ever. Fetch the latest origin main first
+  and restack if it moved; confirm by diff that Fork-specific values and
+  other lanes' changes survive.
+- Connection problems: solvable with CF CLI + SSH to the second
+  production server (Oracle ubuntu@193.123.161.44 via tunnel
+  ssh-2.nyaitter.jp, cloudflared). That server has normal egress — run
+  cargo test, sh build.sh and browser verification there. CF CLI key is
+  at ~/workspace/user/files/cf_cli_key.env (0600) as
+  CLOUDFLARE_API_TOKEN — never print or copy its value anywhere, use it
+  only through the CLI env. cloudflared binary is at
+  ~/.local/bin/cloudflared.
+
 ## To confirm — awaiting the user's reply (do NOT decide unilaterally)
 
 - R1. Mod Runner concept — RESOLVED by the user's explanation,

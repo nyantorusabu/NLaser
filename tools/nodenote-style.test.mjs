@@ -1,9 +1,10 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {NODE_CHROME,NODE_PALETTE,nodeText,drawNButton,drawNodeWindowFrame,drawNodeHeaderBand,
- nodeSearchMatch,nodeSpannerZone,NODE_SPANNER_WIDTH,drawNodeSpanner,nodePlayWindowGeometry} from '../web/nodenote-style.mjs';
+ nodeSearchMatch,nodeSpannerZone,NODE_SPANNER_WIDTH,drawNodeSpanner,nodePlayWindowGeometry,
+ drawNodeThumbnail,nodeThumbnailGeometry} from '../web/nodenote-style.mjs';
 import {NODE_CHROME as pickerChrome,pickerLayout,drawPicker} from '../web/picker-stage.mjs';
-import {stylePalette} from '../web/editor-stage.mjs';
+import {stylePalette,editorViewport,editorHitTargets,readEditorInventory,EDITOR_INVENTORY_KEY} from '../web/editor-stage.mjs';
 
 // WS4: the NODENOTE accent is #88ddff only. The earlier #99d9f9 and the
 // stray #bfbfbd are gone from every NODENOTE path (picker, settings via
@@ -126,4 +127,65 @@ test('picker draws the search field and the difficulty spanner on hover',()=>{
   rows:[{name:'EASY',level:'1'},{name:'HARD',level:'9'}],pickerArt:true});
  assert.equal(idle.ops.filter(([op,x,y,w,h])=>op==='fillRect'&&w===40&&h===50).length,0,
   'no spanner without a hovered or selected card');
+});
+
+test('editor inventory row, craft settings and thumbnail exist in both orientations',()=>{
+ for(const [w,h] of [[412,915],[915,412],[480,360]]){
+  const v=editorViewport(w,h,'native','nodenote');
+  for(const id of ['invSave','invLoad','invReset','craftParams','thumbnail']){
+   const [x,y,bw,bh]=v.dock[id];
+   assert.ok(bw>0&&bh>0,id+' rect');
+   assert.ok(x>=0&&y>=0&&x+bw<=v.width+1e-6&&y+bh<=v.height+1e-6,id+' inside the viewport');
+  }
+  // The inventory row sits above the slots; the thumbnail floats at the
+  // edit area's top-right corner.
+  const [,iy,,ih]=v.dock.invSave;
+  assert.ok(iy+ih<=v.dock.note[1]+1e-6,'inventory above the slots');
+  const t=nodeThumbnailGeometry(v.editX,v.editW,v.editTop);
+  assert.deepEqual(v.dock.thumbnail.map(n=>Math.round(n*100)/100),
+   [t.x*v.unit,t.y*v.unit,t.w*v.unit,t.h*v.unit].map(n=>Math.round(n*100)/100));
+  assert.ok(v.editBottom<v.slotsTop||!v.portrait,'edit area shrinks for the inventory row in portrait');
+ }
+});
+
+test('editor hit targets carry inventory, craft settings and thumbnail in the graph style only',()=>{
+ const v=editorViewport(412,915,'native','nodenote');
+ const targets=editorHitTargets(v,{style:'nodenote',selectedCount:2,inventoryEmpty:true});
+ const ids=new Set(targets.map(t=>t.id));
+ for(const id of ['invSave','invLoad','invReset','craftParams','thumbnail'])assert.ok(ids.has(id),id);
+ assert.equal(targets.find(t=>t.id==='invSave').disabled,false);
+ assert.equal(targets.find(t=>t.id==='invLoad').disabled,true,'load needs a stored inventory');
+ assert.equal(targets.find(t=>t.id==='invReset').disabled,true,'reset needs a stored inventory');
+ const none=editorHitTargets(v,{style:'nodenote',selectedCount:0,inventoryEmpty:true});
+ assert.equal(none.find(t=>t.id==='invSave').disabled,true,'save needs a selection');
+ assert.equal(none.find(t=>t.id==='craftParams').disabled,true,'craft settings need a selection');
+ const classic=editorViewport(412,915,'native','ne013');
+ const classicIds=new Set(editorHitTargets(classic,{style:'ne013',selectedCount:2}).map(t=>t.id));
+ for(const id of ['invSave','invLoad','invReset','craftParams','thumbnail'])assert.equal(classicIds.has(id),false,id+' stays out of Ne:013');
+});
+
+test('inventory stash round-trips through the clipboard serialisation',async ()=>{
+ const {serializeNoteClipboard}=await import('../web/editor-model.mjs');
+ const store=new Map();
+ const fake={getItem:k=>store.has(k)?store.get(k):null,setItem:(k,v)=>store.set(k,v),removeItem:k=>store.delete(k)};
+ const previous=globalThis.localStorage;
+ globalThis.localStorage=fake;
+ try{
+  assert.equal(readEditorInventory(),null,'empty stash reads null');
+  const clip=serializeNoteClipboard({originBeat:0,originLane:1,
+   notes:[{beat:0,lane:1,width:1,height:0,links:[]},{beat:2,lane:3,width:1,height:2,links:[]}]});
+  fake.setItem(EDITOR_INVENTORY_KEY,clip);
+  const back=readEditorInventory();
+  assert.equal(back.notes.length,2);
+  assert.deepEqual(back.notes.map(n=>[n.beat,n.lane]),[[0,1],[2,3]]);
+  fake.setItem(EDITOR_INVENTORY_KEY,'not json');
+  assert.equal(readEditorInventory(),null,'a corrupt stash reads null');
+ }finally{globalThis.localStorage=previous;}
+});
+
+test('thumbnail draws the visible notes as white plates on the ink canvas',()=>{
+ const {ops,ctx}=recordingCtx();
+ drawNodeThumbnail(ctx,0,0,96,96,[{lane:1,beat:0,width:1,height:0},{lane:4,beat:8,width:1,height:4}],0,16);
+ assert.ok(ops.some(([op,x,y,w,h])=>op==='fillRect'&&x===0&&y===0&&w===96&&h===96),'ink canvas');
+ assert.ok(ops.some(([op,key,value])=>op==='set'&&key==='fillStyle'&&value==='#ffffff'),'white note plates');
 });
