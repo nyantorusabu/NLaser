@@ -262,6 +262,22 @@ function nodenoteLayout(stage,zoom){
   infoTop,slotsTop,craftTop,toolsTop,rightCol,portrait};
 }
 
+// The four touch gestures on the chart are separated by how the drag
+// starts and moves (handover section 2 rule 7): two fingers always
+// pan/zoom, select mode always drags a rectangle, a drag that starts on
+// a note in move mode (or link mode in the graph style) moves the note,
+// and any other sufficiently vertical touch drag scrolls the timeline.
+// Mouse drags never scroll the timeline. Returns 'pinch-pan' |
+// 'range-select' | 'timeline-pan' | 'pointer-drag' | 'tap'.
+export function classifyEditorDrag({pointerType='mouse',mode='note',dx=0,dy=0,fingers=1,onNote=false,graph=false}={}){
+ if(fingers>=2)return 'pinch-pan';
+ if(mode==='select')return 'range-select';
+ if(Math.hypot(dx,dy)<8)return 'tap';
+ if(pointerType!=='mouse'&&Math.abs(dy)>=Math.abs(dx)*.75&&
+  !(onNote&&(mode==='move'||(mode==='link'&&graph))))return 'timeline-pan';
+ return 'pointer-drag';
+}
+
 // One layout drives the canvas, its real controls and pointer coordinates.
 export function editorViewport(w,h,screenMode,editStyle='ne013',distance=grid.distance,mode='note'){
  // The recovered v22 call site passed the distance as the fourth argument.
@@ -1709,7 +1725,7 @@ export function mountChartEditor(root){
    if(movedDistance>10&&longPressTimer){clearTimeout(longPressTimer);longPressTimer=0;}
    // Touch/pen vertical drags scroll the timeline; taps still toggle or move notes.
    // A drag that started on a note in move mode moves the note instead.
-   if(e.pointerType!=='mouse'&&mode!=='select'&&movedDistance>=8&&Math.abs(dy)>=Math.abs(dx)*.75&&!(mode==='move'&&dragging.hit)&&!(mode==='link'&&palette.graph&&dragging.hit)){
+   if(classifyEditorDrag({pointerType:e.pointerType,mode,dx,dy,fingers:1,onNote:Boolean(dragging.hit),graph:palette.graph})==='timeline-pan'){
     stopPanMomentum();
     pan={id:e.pointerId,startBase:base,startY:dragging.startClient.y,lastY:e.clientY,
      lastTime:e.timeStamp||performance.now(),velocity:0};
