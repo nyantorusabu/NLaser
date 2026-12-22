@@ -114,3 +114,26 @@ export function nodePlayWindowGeometry(){
   reset:{x:48,y:8,w:36,h:36},
  };
 }
+
+// The floating chart thumbnail: a miniature of the visible notes as white
+// plates on the #262626 edit canvas, with an ink frame. The same view
+// renders to an offscreen canvas for the clipboard PNG.
+export function drawNodeThumbnail(ctx,x,y,w,h,notes,beatMin,beatMax){
+ ctx.save();
+ ctx.fillStyle=NODE_PALETTE.background;ctx.fillRect(x,y,w,h);
+ const span=Math.max(1e-9,beatMax-beatMin);
+ for(const note of notes){
+  if(note.beat<beatMin||note.beat>beatMax)continue;
+  const nx=x+((note.lane-0.5)/4)*w,nw=Math.max(2,((note.width??1)/4)*w);
+  const ny=y+h-((note.beat-beatMin)/span)*h;
+  const nh=Math.max(2,((note.height??0)/span)*h);
+  ctx.fillStyle='#ffffff';ctx.fillRect(nx,ny-nh,nw,nh);
+  ctx.strokeStyle=NODE_PALETTE.ink;ctx.lineWidth=1;ctx.strokeRect(nx+0.5,ny-nh+0.5,nw-1,nh-1);
+ }
+ ctx.strokeStyle=NODE_PALETTE.ink;ctx.lineWidth=1.6;ctx.strokeRect(x+0.8,y+0.8,w-1.6,h-1.6);
+ ctx.restore();
+ return {x,y,w,h};
+}
+export function nodeThumbnailGeometry(editX,editW,editTop){
+ return {x:editX+editW-96,y:editTop,w:96,h:96};
+}

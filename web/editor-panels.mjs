@@ -2,6 +2,7 @@ import {
  parseEventRow,serializeEventRow,validateEventRow,parseColorInput,serializeColorToken,
  intToHexRgb,hsvToInt,intToHsv,round3Value,
 } from './editor-model.mjs';
+import {CRAFT_PARAM_DEFS,craftParamDef,craftDefaultParams,clampCraftParams,craftMapper,subdividePlan} from './nodenote-craft.mjs';
 
 // ---------------------------------------------------------------------------
 // Canvas-drawn editor panels with an invisible native DOM input layer.
@@ -177,6 +178,11 @@ export function mountEditorPanels(root,api){
   if(!note)return null;
   base.draft={beat:String(note.beat),lane:String(note.lane),width:String(note.width??1),height:String(note.height??0)};
  }
+ if(kind==='craft'){
+  // Parameterised craft: the type and its parameters. Applying re-rolls
+  // the random craft from the output slot each time, like the real one.
+  base.draft={type:'resize',params:craftDefaultParams('resize')};
+ }
  return base;
  }
  function syncHsv(s){
@@ -223,6 +229,7 @@ export function mountEditorPanels(root,api){
   if(s.kind==='confirm')return '未保存の変更';
   if(s.kind==='meta')return 'Map情報';
   if(s.kind==='note')return 'ノーツ属性・リンク';
+  if(s.kind==='craft')return 'クラフト';
   if(s.kind==='events')return 'イベント編集';
   if(s.kind==='event'){
    const type=s.eventType;
@@ -465,6 +472,50 @@ export function mountEditorPanels(root,api){
    if(outgoing.length+incoming.length){
     b.button({key:'clearLinks',label:'リンクをすべて解除',kind:'danger',onClick:()=>{applyPanel(()=>model.clearLinks(current));api.repaint();}});
    }
+   b.button({key:'close',label:'閉じる',onClick:closePanel});
+   return;
+  }
+  if(s.kind==='craft'){
+   const D=s.draft,def=craftParamDef(D.type)??CRAFT_PARAM_DEFS[0];
+   const count=model.selected.size;
+   b.note(count?`選択中 ${count} 件に適用します。`:'ノーツを選択してください。');
+   b.buttonRow(CRAFT_PARAM_DEFS.map(d=>({key:'craftType'+d.id,label:d.label,width:1,
+    kind:D.type===d.id?'primary':'normal',
+    onClick:()=>{D.type=d.id;D.params=craftDefaultParams(d.id);api.repaint();}})),{height:34,size:11});
+   for(const p of def.params){
+    if(p.options){
+     b.heading(p.label);
+     b.buttonRow(p.options.map(value=>({key:'craftOpt'+p.key+value,label:value,width:1,
+      kind:String(D.params[p.key])===value?'primary':'normal',
+      onClick:()=>{D.params[p.key]=value;api.repaint();}})),{height:34,size:11});
+    }
+   }
+   const numeric=def.params.filter(p=>!p.options);
+   for(let i=0;i<numeric.length;i+=2){
+    const [p1,p2]=[numeric[i],numeric[i+1]];
+    const fieldFor=p=>({key:'craftParam'+p.key,label:`${p.label} (${p.min}〜${p.max})`,aria:p.label,
+     value:String(D.params[p.key]??p.def),inputmode:'decimal',
+     onInput:v=>{D.params[p.key]=v;api.repaint();}});
+    if(p2)b.twoFields(fieldFor(p1),fieldFor(p2));
+    else b.field(fieldFor(p1));
+   }
+   b.button({key:'craftApply',label:'適用',kind:'primary',onClick:()=>{
+    if(!model.selected.size){s.message='ノーツを選択してください。';api.repaint();return;}
+    const params=clampCraftParams(D.type,D.params);
+    const ok=applyPanel(()=>{
+     if(D.type==='subdivide'){
+      const plan=subdividePlan(params,[...model.selected],api.getDivide?.()??4);
+      let changed=false;
+      for(const t of plan.toggles){if(model.toggle(t.beat,t.lane))changed=true;}
+      return changed;
+     }
+     const mapper=craftMapper(D.type,params,[...model.selected]);
+     if(!mapper)return false;
+     return model.transformSelected(mapper);
+    });
+    if(ok!==undefined&&ok!==false)s.message='適用しました。';
+    api.repaint();
+   }});
    b.button({key:'close',label:'閉じる',onClick:closePanel});
    return;
   }
