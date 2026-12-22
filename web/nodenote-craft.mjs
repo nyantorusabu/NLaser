@@ -1,10 +1,28 @@
-// Parameterised NODENOTE craft (WS4). The eight one-shot craft buttons
-// stay as presets; this module adds the real craft parameters the 1.0.2
-// editor carries, as pure transforms over note-like {lane, beat, width,
-// height} records, re-implemented from the reference behaviour without
-// copying its code. Intersect keeps its one-shot button only: its
+// Parameterised NODENOTE craft (WS4). The seven toolbar craft buttons
+// open the parameterised craft panel with that type preselected; the old
+// one-shot values survive only as the panel's starting parameters
+// (resize ÷/× start at 0.5/2, the rest at their defaults), and Apply is
+// what transforms. Intersect keeps its one-shot button only: its
 // parameters are switches about coincident nodes, which have no Ne:Laser
 // equivalent, so it is not in the parameter panel.
+// Decision (WS3c, 2026-12-23): wire WS4's module in as the real craft
+// instead of duplicating it — the panel in editor-panels.mjs ('craft'
+// kind) already applies these transforms through the model's undoable
+// transformSelected, so the toolbar buttons become entries into it.
+export const CRAFT_TOOL_PRESETS=Object.freeze({
+ craftResizeMinus:{type:'resize',params:{sx:0.5,sy:0.5}},
+ craftResizePlus:{type:'resize',params:{sx:2,sy:2}},
+ craftRotate:{type:'rotate'},
+ craftBend:{type:'bend'},
+ craftSubdivide:{type:'subdivide'},
+ craftRandom:{type:'random'},
+ craftFlip:{type:'flip'},
+});
+export function craftPanelPresetForTool(id){
+ const preset=CRAFT_TOOL_PRESETS[id];
+ if(!preset)return null;
+ return {type:preset.type,params:{...craftDefaultParams(preset.type),...(preset.params??{})}};
+}
 export const CRAFT_PARAM_DEFS=Object.freeze([
  {id:'resize',label:'リサイズ',params:[
   {key:'sx',label:'横倍率',min:0.1,max:4,step:0.1,def:1},

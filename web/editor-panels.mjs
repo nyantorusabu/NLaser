@@ -181,7 +181,11 @@ export function mountEditorPanels(root,api){
  if(kind==='craft'){
   // Parameterised craft: the type and its parameters. Applying re-rolls
   // the random craft from the output slot each time, like the real one.
-  base.draft={type:'resize',params:craftDefaultParams('resize')};
+  // The toolbar buttons open the panel with a preset (type + starting
+  // parameters); without one the panel starts on resize at its defaults.
+  const preset=details.preset??null;
+  const type=preset?.type&&craftParamDef(preset.type)?preset.type:'resize';
+  base.draft={type,params:clampCraftParams(type,{...craftDefaultParams(type),...(preset?.params??{})})};
  }
  return base;
  }

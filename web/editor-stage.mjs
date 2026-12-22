@@ -2,11 +2,12 @@ import {setStageTextMode} from './glyph-stage.mjs';
 import {mountEditorExport} from './editor-export-ui.mjs';
 import {mountEditorMods} from './editor-mod-stage.mjs';
 import {mountEditorPanels} from './editor-panels.mjs';
-import {openChartEdit,editorCell,EDIT_GRID,EDIT_DIVISIONS,snapBeat,parseNoteClipboard,serializeNoteClipboard,classicEventTracks,round3Value,parseEventRow} from './editor-model.mjs';
+import {openChartEdit,editorCell,EDIT_GRID,EDIT_DIVISIONS,snapBeat,parseNoteClipboard,serializeNoteClipboard,classicEventTracks,parseEventRow} from './editor-model.mjs';
 import {createStylePreferences} from './style-preferences.mjs';
 import {drawOriginalArt,loadEditorArt,loadOptionArt} from './original-art.mjs';
 import {glyph,uiStageViewport} from './picker-stage.mjs';
 import {drawNodeThumbnail} from './nodenote-style.mjs';
+import {craftPanelPresetForTool} from './nodenote-craft.mjs';
 import {guideLinkIndex,guideLinkTokens} from './guide-links.mjs';
 import {createBeatClock} from './playback-clock.mjs';
 
@@ -1747,14 +1748,16 @@ export function mountChartEditor(root){
     if(!working.selected.size){setStatus('合わせるノーツを選択してください。');paint();break;}
     setStatus('選択に合わせました。');paint();break;
    case 'gridReset':xDivision=4;divide=4;setStatus('');dragging=null;paint();break;
-   case 'craftResizeMinus':craft(()=>working.transformSelected(n=>({width:Math.max(0.01,n.width*0.5),height:n.height*0.5})));break;
-   case 'craftResizePlus':craft(()=>working.transformSelected(n=>({width:n.width*2,height:n.height*2})));break;
-   case 'craftRotate':{const sel=[...working.selected];if(!sel.length){setStatus('ノーツを選択してください。');paint();break;}const sum=Math.min(...sel.map(n=>n.lane))+Math.max(...sel.map(n=>n.lane));edit(()=>working.transformSelected(n=>({lane:sum-n.lane})));}break;
-   case 'craftFlip':{const sel=[...working.selected];if(!sel.length){setStatus('ノーツを選択してください。');paint();break;}const sum=Math.min(...sel.map(n=>n.beat))+Math.max(...sel.map(n=>n.beat));edit(()=>working.transformSelected(n=>({beat:sum-n.beat})));}break;
-   case 'craftBend':{const sel=[...working.selected];if(!sel.length){setStatus('ノーツを選択してください。');paint();break;}const minBeat=Math.min(...sel.map(n=>n.beat));edit(()=>working.transformSelected(n=>({lane:Math.max(1,Math.min(4,n.lane+(n.beat-minBeat)*0.15))})));}break;
-   case 'craftSubdivide':craft(()=>working.transformSelected(n=>({height:n.height>0?n.height/2:round3Value(1/divide)})));break;
+   case 'craftResizeMinus':case 'craftResizePlus':case 'craftRotate':case 'craftBend':
+   case 'craftSubdivide':case 'craftRandom':case 'craftFlip':{
+    // The real craft is parameterised (WS4's nodenote-craft.mjs): the
+    // toolbar button opens the craft panel with that type preselected
+    // (the old one-shot values are the starting parameters). Intersect
+    // stays one-shot: its parameters have no Ne:Laser equivalent.
+    const preset=craftPanelPresetForTool(id);
+    if(preset)openSheet('craft',{preset});
+    break;}
    case 'craftIntersect':{const sel=[...working.selected];if(sel.length<2){setStatus('2つ以上のノーツを選択してください。');paint();break;}const [a,b]=sel;const beat=snapBeat((a.beat+b.beat)/2,divide),lane=snapGraphLane((a.lane+b.lane)/2,xDivision);edit(()=>working.toggle(beat,lane));const mid=working.at(beat,lane);if(mid){edit(()=>{working.linkNotes(a,mid);return true;});edit(()=>{working.linkNotes(mid,b);return true;});}}break;
-   case 'craftRandom':craft(()=>working.transformSelected(n=>({beat:Math.round((n.beat+(Math.random()*2-1)*0.25)*1000)/1000,lane:Math.max(1,Math.min(4,Math.round((n.lane+(Math.random()*2-1)*0.3)*1000)/1000))})));break;
    case 'invSave':saveSelectionToInventory();break;
    case 'invLoad':loadSelectionFromInventory();break;
    case 'invReset':resetEditorInventory();break;
@@ -1779,7 +1782,6 @@ export function mountChartEditor(root){
  });
  // ---- NODENOTE structure controls -------------------------------------------
  const gridDecorate=(next)=>{xDivision=Math.max(1,Math.min(16,next));dragging=null;paint();};
- const craft=(fn)=>{if(!working)return;if(!working.selected.size){setStatus('ノーツを選択してください。');paint();return;}edit(fn);};
 
  const field=canvas;
  const placementCell=e=>guideHeightGesture?.cell?guideHeightGesture.cell:xy(e);
