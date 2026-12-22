@@ -146,7 +146,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' Re:013 landscape Ful
  for(const x of edges)await page.touchscreen.tap(x,y);
  assert.deepEqual(await pixel((edges[0]+edges[1])/2,y),gold,'link reaches both edge Guides in the expanded plane');
  await snap('844x390-linked-edges');
- for(const [style,w,name,background] of [['ne013',554,'ne013',[255,255,255]],['nodenote',554,'nodenote',[38,38,38]],['re013',448.58,'re013-restored',[255,255,255]]]){
+ for(const [style,w,name,background] of [['ne013',554,'ne013',[255,255,255]],['nodenote',636,'nodenote',[247,249,250]],['re013',448.58,'re013-restored',[255,255,255]]]){
   await tool('editStyle').selectOption(style);
   approx((await viewport()).width,w,'switching actual Edit styles uses their own geometry');
   assert.deepEqual((await pixel(840,211)).slice(0,3),background);

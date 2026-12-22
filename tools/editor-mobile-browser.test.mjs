@@ -25,7 +25,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' reflows Native Edit 
   await page.route('**/*',r=>{
    const url=r.request().url();
    if(url.startsWith(address+'/'))return r.continue();
-   if(/^https:\/\/assets\.scratch\.mit\.edu\/internalapi\/asset\/[a-z0-9]{32}\.(?:wav|mp3)\/get$/.test(url))
+   if(/(?:^https:\/\/assets\.scratch\.mit\.edu\/internalapi\/asset\/[a-z0-9]{32}\.(?:wav|mp3)\/get$|^https:\/\/ne-api\.nyaitter\.jp\/api\/relay\/scratch\/projects\/\d+\/assets\/[a-z0-9]{32}\.(?:wav|mp3)$)/.test(url))
     return r.fulfill({body:wav,contentType:'audio/wav',headers:{'Access-Control-Allow-Origin':'*'}});
    return r.abort();
   });

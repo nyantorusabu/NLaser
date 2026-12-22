@@ -45,9 +45,13 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' edits with Edit Styl
   let box=null;
   const cell=(x,y)=>({x:box.x+x/480*box.width,y:box.y+y/360*box.height});
   const clickCell=async(x,y)=>{const p=cell(x,y);await page.mouse.move(p.x,p.y);await page.mouse.down();await page.mouse.up();};
-  const graphDistance=()=>50*4*180/350; // default NODENOTE distance at zoom ×1 in the 480×360 stage
-  const laneX=lane=>240+(lane-.5)*50;
-  const beatY=beat=>330-beat*graphDistance();
+  // NODENOTE now has its own structure (ink header, grid rows, bands, info bar,
+  // 7 slots and craft); take its real 480×360 geometry from the app layout.
+  const {editorViewport}=await import('../web/editor-stage.mjs');
+  const nd=editorViewport(480,360,'scratch','nodenote');
+  const graphDistance=()=>nd.grid.distance;
+  const laneX=lane=>nd.grid.x+(lane-.5)*nd.grid.pitch;
+  const beatY=beat=>nd.grid.y-beat*nd.grid.distance;
   const editedEditor=()=>page.evaluate(async()=>{
    const db=await new Promise((resolve,reject)=>{
     const r=indexedDB.open('rustlaser-packs');r.onerror=()=>reject(r.error);r.onsuccess=()=>resolve(r.result);
@@ -135,7 +139,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' edits with Edit Styl
   // original notes (including both linked notes).
   await tap('選択');
   assert.equal(await button('選択').getAttribute('aria-pressed'),'true');
-  const from=cell(250,10),to=cell(320,240);
+  const from=cell(laneX(.7),beatY(3.05)),to=cell(laneX(2.7),beatY(.7));
   await page.mouse.move(from.x,from.y);await page.mouse.down();await page.mouse.move(to.x,to.y,{steps:5});await page.mouse.up();
   assert.equal(await button('コピー').isDisabled(),false);
   // Ctrl+C writes both the editor clipboard and the system clipboard.

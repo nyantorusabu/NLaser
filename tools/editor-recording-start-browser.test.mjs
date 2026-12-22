@@ -101,7 +101,6 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' starts the editor re
  const tap=name=>btn(name).tap();
  await phase('title',50000);
  await tap('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
- await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
  await tap('Re:LASER');await phase('songs');await tap(title);await phase('difficulty');
  await tap('EDIT');await tap(/^EASY\b/i);await phase('editor');
  const style=page.getByRole('combobox',{name:'Edit Style'});
@@ -132,9 +131,21 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' starts the editor re
  assert.equal(await field.getAttribute('data-scroll-beat'),'29');
  await play('classicTempoHere',here);
  await play('classicTempoStart',start);
- await tap('Map情報');
- await page.locator('#sheet-offset-input').fill('-260');
- await tap('適用');await page.locator('[data-editor-sheet] [data-sheet-close]').tap();
+ // Map offset is edited in the picker footprint (EDIT > song info), then the editor re-opens on the editable copy.
+ await tap('エディターから戻る');await phase('difficulty');
+ if(await page.getByRole('button',{name:'保存せずに戻る',exact:true}).isVisible().catch(()=>false))await tap('保存せずに戻る');
+ const editToggle=btn('EDIT');
+ if(await editToggle.getAttribute('aria-pressed')!=='true')await editToggle.tap();
+ await btn('曲情報を編集').tap();
+ const infoDlg=page.locator('#picker-info-dialog');await infoDlg.waitFor({state:'visible'});
+ await page.locator('#picker-info-offset-input').fill('-260');
+ await page.locator('#picker-info-save').click();
+ await infoDlg.waitFor({state:'hidden'});
+ await page.getByRole('button',{name:/^EASY\b/i}).first().tap();await phase('editor');
+ await style.selectOption('re013');
+ await btn(here).focus();
+ for(let i=0;i<29;i++) await page.keyboard.press('w');
+ assert.equal(await field.getAttribute('data-scroll-beat'),'29');
  await play('classicNegativeStart',start);
 
  t.diagnostic(JSON.stringify({engine,mode,chart:title,postTempoOffset,observations}));
