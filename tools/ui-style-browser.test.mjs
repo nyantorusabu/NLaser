@@ -82,14 +82,15 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' UI Style redraws Opt
  });
  const before=await styleBox('NODENOTE');assert.ok(before.width>100);
  await tap('NODENOTE');await style('nodenote');
- await painted('#settings-canvas',[[25,100,rgb(NODE_CHROME.side)],[200,20,rgb(NODE_CHROME.white)]]);
+ await painted('#settings-canvas',[[25,100,rgb(NODE_CHROME.side)],[200,20,rgb(NODE_CHROME.ink)]]);
  assert.equal(await page.getByRole('button',{name:'NODENOTE',exact:true}).getAttribute('aria-pressed'),'true');
  compareBox(before,await styleBox('NODENOTE'));
  assert.deepEqual(await prefs(),['nodenote','re013']);
  await saveShot('nodenote-style-settings-portrait');
  await tap('閉じる');await phase('songs');
  await painted('#picker-canvas',[
-  [211,11,rgb(NODE_CHROME.ink)],
+  [211,25,rgb(NODE_CHROME.white)],
+  [1,180,rgb(NODE_CHROME.ink)],
   [350,203,rgb(NODE_CHROME.blue)],
   [117,213,rgb(NODE_CHROME.white)],
   [135,211,rgb(NODE_CHROME.blue)],
@@ -100,7 +101,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' UI Style redraws Opt
  await painted('#picker-canvas',[[211,11,rgb(NODE_CHROME.ink)]]);
  await page.keyboard.press('Escape');await phase('songs');
  await page.setViewportSize({width:1280,height:720});
- await painted('#picker-canvas',[[211,11,rgb(NODE_CHROME.ink)],[600,203,rgb(NODE_CHROME.blue)]]);
+ await painted('#picker-canvas',[[211,25,rgb(NODE_CHROME.white)],[600,203,rgb(NODE_CHROME.blue)]]);
  await saveShot('nodenote-style-picker-wide');
 
  await page.reload();await boot();await style('nodenote');

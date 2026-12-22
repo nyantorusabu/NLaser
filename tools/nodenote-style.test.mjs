@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {NODE_CHROME,NODE_PALETTE,nodeText,drawNButton,drawNodeWindowFrame,drawNodeHeaderBand,
  nodeSearchMatch,nodeSpannerZone,NODE_SPANNER_WIDTH,drawNodeSpanner,nodePlayWindowGeometry} from '../web/nodenote-style.mjs';
-import {NODE_CHROME as pickerChrome} from '../web/picker-stage.mjs';
+import {NODE_CHROME as pickerChrome,pickerLayout,drawPicker} from '../web/picker-stage.mjs';
 import {stylePalette} from '../web/editor-stage.mjs';
 
 // WS4: the NODENOTE accent is #88ddff only. The earlier #99d9f9 and the
@@ -91,4 +91,39 @@ test('in-screen play window keeps its frame and buttons inside the 480x360 plane
  assert.deepEqual(frame,{x:0,y:0,w:480,h:360});
  assert.ok(back.x>=0&&back.y>=0&&back.x+back.w<=frame.w&&back.y+back.h<=frame.h);
  assert.ok(reset.x>back.x+back.w&&reset.x+reset.w<=frame.w);
+});
+
+test('nodenote select screens gain a search row; the difficulty screen does not',()=>{
+ const songs=pickerLayout(480,360,'scratch','songs',false,'nodenote');
+ assert.deepEqual(songs.controls['picker-search'],[111,11,303,28]);
+ assert.equal(songs.top,47);assert.equal(songs.first,73);
+ const packs=pickerLayout(480,360,'scratch','packs',false,'nodenote');
+ assert.deepEqual(packs.controls['picker-search'],[111,11,303,28]);
+ const difficulty=pickerLayout(480,360,'scratch','difficulty',false,'nodenote');
+ assert.equal(Object.hasOwn(difficulty.controls,'picker-search'),false);
+ assert.equal(difficulty.top,11);assert.equal(difficulty.first,37);
+ const classic=pickerLayout(480,360,'scratch','songs',false,'nelaser');
+ assert.equal(Object.hasOwn(classic.controls,'picker-search'),false);
+ assert.equal(classic.top,11);
+});
+
+test('picker draws the search field and the difficulty spanner on hover',()=>{
+ const {ops,ctx}=recordingCtx();
+ const layout=pickerLayout(480,360,'scratch','songs',false,'nodenote');
+ drawPicker(ctx,layout,{offset:'+350',scroll:0,focus:'',selected:-1,hovered:-1,uiStyle:'nodenote',
+  rows:[{name:'START!',level:'–'},{name:'MODをつくろう',level:'–'}],pickerArt:true});
+ assert.ok(ops.some(([op,x,y,w,h])=>op==='fillRect'&&x===111&&y===11&&w===303&&h===28),
+  'search field white rect');
+ const hovered=recordingCtx();
+ const dLayout=pickerLayout(480,360,'scratch','difficulty',false,'nodenote');
+ drawPicker(hovered.ctx,dLayout,{offset:'+350',scroll:0,focus:'',selected:-1,hovered:0,uiStyle:'nodenote',
+  rows:[{name:'EASY',level:'1'},{name:'HARD',level:'9'}],pickerArt:true});
+ // The spanner is a dim rect at the hovered card's right end.
+ assert.ok(hovered.ops.some(([op,x,y,w,h])=>op==='fillRect'&&w===40&&h===50&&x>380&&y===12),
+  'spanner rect on the hovered difficulty card');
+ const idle=recordingCtx();
+ drawPicker(idle.ctx,dLayout,{offset:'+350',scroll:0,focus:'',selected:-1,hovered:-1,uiStyle:'nodenote',
+  rows:[{name:'EASY',level:'1'},{name:'HARD',level:'9'}],pickerArt:true});
+ assert.equal(idle.ops.filter(([op,x,y,w,h])=>op==='fillRect'&&w===40&&h===50).length,0,
+  'no spanner without a hovered or selected card');
 });

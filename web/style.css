@@ -114,6 +114,10 @@ body:not([data-phase=songs]):not([data-phase=difficulty]):not([data-phase=packs]
 body[data-ui-style=nodenote]:is([data-phase=songs],[data-phase=difficulty]) #pick-list>button{clip-path:var(--nn-card-idle)}
 body[data-ui-style=nodenote]:is([data-phase=songs],[data-phase=difficulty]) #pick-list>button:is(.pick-pointed,:focus-visible){clip-path:var(--nn-card-active)}
 #pick-list button{display:block;min-width:0;width:100%;height:var(--pick-pitch,60px);padding:0}
+#picker-search{position:absolute;background:transparent;border:0;padding:0 8px;font:700 13px system-ui,sans-serif;color:#262626}
+#picker-search::placeholder{color:#a3a3a1}
+#picker-search:focus{outline:none}
+body:not([data-ui-style=nodenote]) #picker-search{display:none}
 .pick-scroll-rail{position:absolute;z-index:1;min-width:0;min-height:0;padding:0;inset:0 0 0 auto;width:4.167%;touch-action:none;cursor:ns-resize}
 body[data-phase=settings] :is(.field,.song-picker,.entry){display:none}
 /* Original OPTION stage drawing lives in Canvas. DOM is only the native

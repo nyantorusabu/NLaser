@@ -11,6 +11,7 @@ import {playRecordKey,readPlayRecord,recordCompletedPlay} from './play-records.m
 import {applyReplayInputs,NOTE_REPLAY_JUDGE_VERSION,createReplayPlayer,createReplayRecorder,loadReplayJudger,replayCanSubmitScore,replayChartDigest,replayJudgementSummary,replayReachedResult,replayResultsMatch,replayTouchTargetsFit} from './replay.mjs';
 import {listReplayHistory,readReplay,readReplayRetention,replayHistoryItem,storeReplay,trimReplays,writeReplayRetention} from './replay-library.mjs';
 import {nextPickerSortType,pickerSongRows,pickerDifficultyRows,pickerAllMapRows,packageKey,UNPACKAGED} from './picker-stage.mjs';
+import {nodeSearchMatch} from './nodenote-style.mjs';
 import {createTitleMusic} from './title-music.mjs';
 import {createMenuPreview} from './menu-preview.mjs';
 import {audioPreferences,sfxTiming} from './audio-preferences.mjs';
@@ -70,7 +71,21 @@ if(el('picker-canvas')?.getContext&&globalThis.MutationObserver){
   onClear:()=>clearFilterDraft(),
   onCancel:()=>closeAllFilter(false),
   onApply:()=>closeAllFilter(true),
- }});
+ },
+ // WS4: the NODENOTE search field (songs/packs) and difficulty spanner.
+ search:{
+  getQuery:()=>pickerSearchQuery,
+  onQuery:value=>{if(value===pickerSearchQuery)return;pickerSearchQuery=value;refreshPickerSearch();},
+ },
+ onSpanner:button=>{
+  const index=[...pickList.children].indexOf(button);
+  const chart=currentDifficultyRows?.[index];
+  if(phase==='difficulty'&&currentDifficultySong&&chart&&pendingPickerLaunch===null){
+   rememberPickerScroll();
+   void launchChartEditor(currentDifficultySong,chart,'difficulty',{title:currentDifficultySong.title});
+  }
+ },
+ });
 }
 let beginTitleExit, initTitleStage;
 if(el('title-canvas')?.getContext&&globalThis.MutationObserver){
@@ -99,6 +114,22 @@ const labels=keys.map(shortKey);
 const stop=el('stop'), pauseStatus=el('pause-status'), settings=el('settings'), start=el('start'), status=el('status'), pickTitle=el('pick-title'), pickList=el('pick-list');
 const practice=demo();
 const pickerSort={all:{type:'pack',order:'min'},songs:{type:'ID',order:'min'},difficulty:{type:'ID',order:'min'}};
+// WS4: the NODENOTE search query (songs/packs only; the difficulty screen
+// is the ready panel and has no search) and the rows of the current
+// difficulty screen, for the spanner's open-in-editor action.
+let pickerSearchQuery='';
+let currentDifficultyRows=[];
+let currentDifficultySong=null;
+function refreshPickerSearch(){
+ if(phase==='songs'){if(allOpen)showAll();else showSongs();}
+ else if(phase==='packs')showPacks();
+ const searchEl=el('picker-search');
+ if(searchEl&&!searchEl.hidden){
+  searchEl.focus({preventScroll:true});
+  const end=searchEl.value.length;searchEl.setSelectionRange(end,end);
+ }
+}
+const pickerSearchActive=()=>pickerSearchQuery&&document.body.dataset.uiStyle==='nodenote';
 const pickerSortType=el('picker-sort-type'),pickerSortOrder=el('picker-sort-order');
 const pickerFilter=el('picker-filter');
 // Unified FILTER state: Pack / difficulty / level / kind. Empty set = no filter.
@@ -2252,7 +2283,8 @@ function usePackageMapGlyphs(song){
 function showSongs(restoreSong,restoreChart=null,from=phase,focusTarget=pickTitle){
   usePackageMapGlyphs(null);
   browsing=null;
-  const rows=pickerSongRows(songs,pickerSort.songs);
+  let rows=pickerSongRows(songs,pickerSort.songs);
+  if(pickerSearchActive())rows=rows.filter(({song,entry})=>nodeSearchMatch({title:song.title,author:song.author??'',level:entry?.level},pickerSearchQuery));
   const items=rows.map(({song,entry},chosen)=>{
    const preview=()=>{if(phase==='songs')menuPreview.request(trackFor(song));};
    const button=pickerButton(song.title,()=>{
@@ -2305,7 +2337,9 @@ function showAll(from=phase,trigger=null){
  allOpen=true;browsing=null;
  setImportedGlyphs();
  const rows=pickerAllMapRows(packs,{...pickerSort.all,sources:allFilter,difficulties:allDifficultyFilter,levels:allLevelFilter,types:allTypeFilter});
- const items=rows.map((row,index)=>{
+ let filtered=rows;
+ if(pickerSearchActive())filtered=rows.filter(row=>nodeSearchMatch({title:row.song.title,author:[row.sourceLabel,...row.charts.map(c=>c.difficulty)].filter(Boolean).join(' '),level:row.charts.map(c=>c.level).join(' ')},pickerSearchQuery));
+ const items=filtered.map((row,index)=>{
   const open=()=>{
    if(!allOpen||phase!=='songs'||filterDraft||pendingPickerLaunch||beginPickerEntry?.betweenBusy?.())return;
    allKey=row.key;rememberPickerScroll();
@@ -2454,6 +2488,7 @@ function showDifficulties(song,replayChart=null,replay=phase==='idle',from=repla
     (!allLevelFilter.size||allLevelFilter.has(String(c.level)))):sorted;
   // Keep direct launches and newly created difficulties accessible.
   const rows=matching.length?matching:sorted;
+  currentDifficultyRows=rows;currentDifficultySong=song;
   const items=rows.map((c,i)=>{
     const button=pickerButton(c.difficulty,()=>{
       if(phase!=='difficulty'||browsing!==song||pendingPickerLaunch!==null||beginPickerEntry?.betweenBusy?.())return;
@@ -2560,7 +2595,7 @@ function showPacks(restorePack=null,{focusAdd=false,focusAll=false}={}){
   allOpen=false;
   menuPreview.stop();
   setImportedGlyphs();
-  const rows=[...packs].filter(([,pack])=>packageKey(pack)!==UNPACKAGED);
+  const rows=[...packs].filter(([,pack])=>packageKey(pack)!==UNPACKAGED).filter(([,pack])=>!pickerSearchActive()||nodeSearchMatch({title:pack.title,author:'',level:''},pickerSearchQuery));
   const all=pickerButton('ALL',()=>{
     if(phase!=='packs')return;
     const open=()=>showAll();

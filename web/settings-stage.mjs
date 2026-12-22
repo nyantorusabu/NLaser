@@ -156,13 +156,17 @@ export function drawSettings(ctx,L,state,chrome){
  ctx.fillStyle=white;ctx.fillRect(0,0,width,height);
  ctx.fillStyle=chrome.backActive?active:side;
  ctx.fillRect(0,0,chrome.railWidth,height);
+ // WS4: the NODENOTE settings header is a dark ink band across the top.
+ if(flat){ctx.fillStyle=NODE_CHROME.ink;ctx.fillRect(0,0,width,34);}
  drawOriginalArt(ctx,'back',25,height/2,chrome.backSize,{color:flat?inkColor:'#fff'});
  if(state.tab==='settings-screen'){
   // OPTION.draw starts the game and audio groups with their own costumes.
-  drawOriginalArt(ctx,'option-game',80,20,300,{color:side});
-  const audioX=78,audioHeadingY=180;
+  // In tall Full the group headings follow the same spread as the rows.
+  const gameY=L.headings?.game??20,voiceY=L.headings?.voice??180;
+  drawOriginalArt(ctx,'option-game',80,gameY,300,{color:side});
+  const audioX=78,audioHeadingY=voiceY;
   drawOriginalArt(ctx,'option-voice',audioX+5,audioHeadingY,400,{color:side});
-  roundedStroke(ctx,100,lineEnd,20,4,side);
+  roundedStroke(ctx,100,lineEnd,gameY,4,side);
   roundedStroke(ctx,audioX+22,lineEnd,audioHeadingY,4,side);
   for(const [id,bar] of Object.entries(L.bars))drawSlider(ctx,bar,state.timing.find(part=>part.id===id),width,L.mode==='native',flat,Boolean(L.tall));
   const keysY=controls['rebind-1'][1];
@@ -185,7 +189,7 @@ export function drawSettings(ctx,L,state,chrome){
   const topShift=L.tall?(L.safeTop??0):0;
   roundedStroke(ctx,101,lineEnd,27+topShift,4,side);
   const heading=({'settings-touch':'TOUCH','settings-display':'DISPLAY','settings-system':'SYSTEM','settings-account':'ACCOUNT','settings-resources':'RESOURCES','settings-ui-style':'UI STYLE'})[state.tab]??'AUDIO';
-  text(ctx,heading,78,12+topShift,8.5,78,'center',inkColor);
+  text(ctx,heading,78,12+topShift,8.5,78,'center',flat?NODE_CHROME.white:inkColor);
   const [x,y,w,h]=L.options;
   ctx.save();ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip();
   for(const row of state.rows){

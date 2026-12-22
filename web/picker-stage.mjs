@@ -1,6 +1,6 @@
 import {drawScratchText,drawStageText,loadGlyphAssets,onGlyphAssets,setStageTextMode} from './glyph-stage.mjs';
 import {drawOriginalArt,loadOriginalArt,loadEditorArt} from './original-art.mjs';
-import {NODE_CHROME,nodeText} from './nodenote-style.mjs';
+import {NODE_CHROME,nodeText,drawNodeWindowFrame,drawNodeSpanner,nodeSpannerZone,NODE_SPANNER_WIDTH} from './nodenote-style.mjs';
 export {NODE_CHROME};
 // Re:LASER 2.17: MENU.draw.sub / topBar / senkyokuBar / nanidoBar.
 // Original Scratch coordinates: x=-100, a 50-unit pen stroke from x-4
@@ -107,12 +107,18 @@ export function pickerLayout(w,h,mode,phase,isAll=false,uiStyle='nelaser'){
  const {width,height,sx,sy,px,py}=uiStageViewport(w,h,mode);
  const edge=0;
  const isDifficulty=phase==='difficulty',isSongs=phase==='songs';
+ const flat=uiStyle==='nodenote';
  // WS1: the Maps header is gone on every picker screen (user decision
  // 2026-12-22 22:44 JST, B1/B3). The song list starts at the top edge:
  // top=11 puts the first row centre at 37, the original
  // MENU.scroll.senkyoku rest position (scroll 143). No header band, no
  // back plate, no header chips; railStart is the packs value everywhere.
- const top=11;
+ // WS4: the NODENOTE select panel has a Search section above its list, so
+ // the flat skin puts a search row at the top of the select screens
+ // (songs/packs) and the list starts below it. The difficulty screen is
+ // the ready panel, which has no search, so its list stays at the top.
+ const hasSearch=flat&&!isDifficulty;
+ const top=hasSearch?47:11;
  const right=width-20;
  const header=null;
  const railTop=0;
@@ -121,6 +127,10 @@ export function pickerLayout(w,h,mode,phase,isAll=false,uiStyle='nelaser'){
   rail:[railStart,Math.max(0,height-railStart-RAIL_END_PAD)],
   rows:[edge+LEFT,top,right-edge-LEFT,height-top],
   controls:{
+   // NODENOTE search row: the real select panel's Search section, as one
+   // field across the list (title / author / level terms). The sort tab
+   // keeps the top-right corner, so the field stops 46 units short of it.
+   ...(hasSearch?{'picker-search':[edge+LEFT,11,right-edge-LEFT-46,28]}:{}),
    // Sort stays at the original rightBar position, now inside the list
    // area instead of a header row; the white chip is the original's
    // 50x20 rect centred (450,20).
@@ -231,6 +241,9 @@ export function drawPicker(ctx,L,state){
  const {width,height,edge,top,right,first,isDifficulty,isSongs}=L;
  const motion=state.motion??{rows:0,top:0,left:0,right:0};
  ctx.fillStyle=white;ctx.fillRect(0,0,width,height);
+ // WS4 (B2): the NODENOTE picker is a window inside the screen, not a
+ // bare fullscreen page, so the flat skin draws its ink frame first.
+ if(flat)drawNodeWindowFrame(ctx,0,0,width,height);
  // WS1: no header on any picker screen. The left operation panel and
  // right scroll rail stay fixed and are painted below; the rows start at
  // the top edge (top=11).
@@ -351,10 +364,15 @@ export function drawPicker(ctx,L,state){
   const nodeRow=flat&&(isSongs||isDifficulty);
   const shift=nodeRow?(selected?0:10):selected&&!flat?-10:0;
   const rowLabel=nodeRow?((ctx,v,x,y,size,max,align='left',color=selected?white:nodeInk)=>nodeLabel(ctx,v,x,y,size,max,align,color)):text;
+  // WS4: the NODENOTE difficulty card shows a spanner at its right end
+  // while hovered or selected, and the spanner opens the editor for that
+  // chart (the card itself still plays it). No spanner in edit mode,
+  // where the i button owns the edit path, and none while exiting.
+  const spannerShown=nodeRow&&isDifficulty&&!state.editMode&&selected&&!exiting;
   let labelEnd=right-(row.info?44:8);
   if(nodeRow){
    const points=nodeCardShape(L.rows[2],selected);
-   labelEnd=L.rows[0]+points[1][0]-8;
+   labelEnd=L.rows[0]+points[1][0]-8-(spannerShown?NODE_SPANNER_WIDTH+4:0);
    poly(ctx,selected?nodeInk:blue,points.map(([x,dy])=>[L.rows[0]+x,y-26+dy]));
   }else if(flat){
    const a=edge+LEFT+4,b=right-8,c=y-RADIUS,d=y+RADIUS;
@@ -387,6 +405,11 @@ export function drawPicker(ctx,L,state){
    rowLabel(ctx,row.name,tx,y+(line?-8:1),16,labelEnd-tx);
    if(line)rowLabel(ctx,line,tx,y+12,10,labelEnd-tx);
   }
+  if(spannerShown){
+   const cardRight=L.rows[0]+nodeCardShape(L.rows[2],selected)[1][0];
+   const [sx,sy,sw,sh]=nodeSpannerZone(L.rows[0],cardRight,y);
+   drawNodeSpanner(ctx,sx,sy,sw,sh);
+  }
   if(row.info){
    const cx=right-32,cy=y,chip=row.nodeRow?null:null;
    roundRectChip(ctx,cx-12,cy-15,24,30,flat?4:7,selected?white:white,flat?nodeInk:blue);
@@ -407,6 +430,15 @@ export function drawPicker(ctx,L,state){
  // transitions so the scrollbar never leaves the screen edge.
  ctx.save();
  ctx.fillStyle=side;ctx.fillRect(right,L.railTop,20,height-L.railTop);
+ // WS4: the NODENOTE search field chrome. The DOM <input> sits over this
+ // rect with a transparent background; the Canvas owns the white field,
+ // the ink border and the focus ring, the input owns the text.
+ if(flat&&L.controls['picker-search']){
+  const [sx,sy,sw,sh]=L.controls['picker-search'];
+  ctx.fillStyle=NODE_CHROME.white;ctx.fillRect(sx,sy,sw,sh);
+  ctx.strokeStyle=state.focus==='picker-search'?NODE_CHROME.active:NODE_CHROME.ink;
+  ctx.lineWidth=state.focus==='picker-search'?1.6:1;ctx.strokeRect(sx+0.5,sy+0.5,sw-1,sh-1);
+ }
  if(isSongs||isDifficulty){
   // MENU.draw.rightBar aZO/aZ[ draws a single square white chip containing
   // independent sort_type and sort_order hit regions above the scroll rail.
@@ -551,9 +583,10 @@ export function drawFilterOverlay(ctx,L,model={},scene,{hoverId=null,focusId=nul
  const [px,py,pw,ph]=S.panel;
  ctx.fillStyle=white;ctx.fillRect(px,py,pw,ph);
  ctx.strokeStyle=ink;ctx.lineWidth=2;ctx.strokeRect(px+1,py+1,pw-2,ph-2);
- // Header bar + title + close mark.
+ // Header bar + title + close mark. WS4: the flat skin uses the dark
+ // NODENOTE header band instead of the blue bar.
  const [hx,hy,hw,hh]=S.header;
- ctx.fillStyle=active;ctx.fillRect(hx+1,hy+1,hw-2,hh-1);
+ ctx.fillStyle=flat?NODE_CHROME.ink:active;ctx.fillRect(hx+1,hy+1,hw-2,hh-1);
  text(ctx,model.title??'FILTER',hx+15,hy+hh/2+1,12,hw-66,'left',white);
  const [cx,cy,cw,ch]=S.close;
  const closeHot=hoverId==='close'||focusId==='picker-filter-close';
@@ -593,12 +626,14 @@ export function drawFilterOverlay(ctx,L,model={},scene,{hoverId=null,focusId=nul
   }
  }
  ctx.restore();
- // Footer actions (Re:LASER pills).
+ // Footer actions (Re:LASER pills). WS4: the flat skin uses the #88ddff
+ // apply button with ink text and grey secondary buttons.
  for(const button of S.footer){
   const [x,y,w,h]=button.rect,hot=hoverId==='footer|'+button.id||focusId==='picker-filter-'+button.id;
-  ctx.beginPath();ctx.roundRect(x,y,w,h,h/2);
-  ctx.fillStyle=button.id==='apply'?(hot?'#7a7aff':active):(hot?active:blue);ctx.fill();
-  text(ctx,button.label,x+w/2,y+h/2+0.5,10,w-12,'center',white);
+  ctx.beginPath();ctx.roundRect(x,y,w,h,flat?0:h/2);
+  ctx.fillStyle=flat?(button.id==='apply'?(hot?'#a8e4ff':NODE_CHROME.active):(hot?NODE_CHROME.blue:NODE_CHROME.side))
+   :button.id==='apply'?(hot?'#7a7aff':active):(hot?active:blue);ctx.fill();
+  text(ctx,button.label,x+w/2,y+h/2+0.5,10,w-12,'center',flat&&button.id==='apply'?NODE_CHROME.ink:white);
   if(focusId==='picker-filter-'+button.id)focus(ctx,x,y,w,h);
  }
  ctx.restore();
@@ -706,6 +741,18 @@ export function mountPickerStage(root,canvas,getWasm,options={}){
   }
   place(rail,[L.right,L.railTop,20,L.height-L.railTop]);
   for(const [id,r] of Object.entries(L.controls))place(elements[id],r);
+  // WS4: the NODENOTE search input lives only on the select screens.
+  // Its value stays in sync with the app's query; the Canvas draws the
+  // field chrome, the input owns the text.
+  const searchEl=elements['picker-search'];
+  if(searchEl){
+   const show=Boolean(L.controls['picker-search']);
+   searchEl.hidden=!show;
+   if(show){
+    const query=options.search?.getQuery?.()??'';
+    if(searchEl.value!==query)searchEl.value=query;
+   }
+  }
   const pitch=ROW*L.sy+'px';if(list.style.getPropertyValue('--pick-pitch')!==pitch)list.style.setProperty('--pick-pitch',pitch);
   const buttons=[...list.children];
   const selection=document.activeElement?.matches(':focus-visible')?document.activeElement:null;
@@ -827,6 +874,24 @@ export function mountPickerStage(root,canvas,getWasm,options={}){
  },true);
  root.addEventListener('pointercancel',()=>{cardContact=null;},true);
  root.addEventListener('click',e=>{
+  // WS4: the NODENOTE difficulty spanner opens the editor for the card
+  // instead of playing it. The card under the pointer is hovered, so it
+  // uses the raised shape (18-unit right shift).
+  if(layout&&document.body.dataset.uiStyle==='nodenote'&&document.body.dataset.phase==='difficulty'){
+   const editMode=elements['picker-edit']&&!elements['picker-edit'].hidden?elements['picker-edit'].getAttribute('aria-pressed')==='true':null;
+   if(!editMode){
+    const button=e.target.closest('button');
+    if(button?.parentElement===list){
+     const index=buttons.indexOf(button);
+     const rect=root.getBoundingClientRect();
+     const x=(e.clientX-rect.left-layout.px)/layout.sx,y=(e.clientY-rect.top-layout.py)/layout.sy;
+     const rowY=layout.first+index*ROW-list.scrollTop/layout.sy;
+     const cardRight=layout.rows[0]+nodeCardShape(layout.rows[2],true)[1][0];
+     const [zx,zy,zw,zh]=nodeSpannerZone(layout.rows[0],cardRight,rowY);
+     if(x>=zx&&x<zx+zw&&y>=zy&&y<zy+zh){e.preventDefault();e.stopImmediatePropagation();options.onSpanner?.(button);return;}
+    }
+   }
+  }
   const touch=cardContact;cardContact=null;
   if(!touch?.endedAt||performance.now()-touch.endedAt>1000||!e.detail||!usesNodeCards())return;
   const row=e.target.closest('button');
@@ -840,6 +905,7 @@ export function mountPickerStage(root,canvas,getWasm,options={}){
  });
  root.addEventListener('pointerleave',()=>{setHover(null);queue();});
  for(const type of ['focusin','focusout','input','change'])root.addEventListener(type,queue);
+ elements['picker-search']?.addEventListener('input',()=>options.search?.onQuery?.(elements['picker-search'].value));
  const rail=root.querySelector('.pick-scroll-rail');
  const drag=e=>{
   if(!layout)return;
