@@ -3,6 +3,15 @@ import {
  intToHexRgb,hsvToInt,intToHsv,round3Value,
 } from './editor-model.mjs';
 import {CRAFT_PARAM_DEFS,craftParamDef,craftDefaultParams,clampCraftParams,craftMapper,subdividePlan} from './nodenote-craft.mjs';
+import {MOD_SOURCE_COUNT_LIMIT} from './mod-sources.mjs';
+
+// The Mod formats the editor can add to a chart, with the labels the
+// panel shows. The bytes stay data-only here; nothing is executed.
+const MOD_FORMATS=Object.freeze([
+ ['sprite3','Sprite3 (.sprite3)'],
+ ['tsmod','TSMod (.ts)'],
+ ['rustlaser-ts','専用API (.ts)'],
+]);
 
 // ---------------------------------------------------------------------------
 // Canvas-drawn editor panels with an invisible native DOM input layer.
@@ -234,6 +243,7 @@ export function mountEditorPanels(root,api){
   if(s.kind==='meta')return 'Map情報';
   if(s.kind==='note')return 'ノーツ属性・リンク';
   if(s.kind==='craft')return 'クラフト';
+  if(s.kind==='mods')return 'MapのMod';
   if(s.kind==='events')return 'イベント編集';
   if(s.kind==='event'){
    const type=s.eventType;
@@ -520,6 +530,34 @@ export function mountEditorPanels(root,api){
     if(ok!==undefined&&ok!==false)s.message='適用しました。';
     api.repaint();
    }});
+   b.button({key:'close',label:'閉じる',onClick:closePanel});
+   return;
+  }
+  if(s.kind==='mods'){
+   // Mod management lives in the editor screen, as a dock panel — no
+   // separate dialog section. Add/remove stays here; the bytes are
+   // data-only and never executed. The file itself is picked through the
+   // browser-required file input (api.pickModFile).
+   const mods=model.mods??[];
+   const busy=api.isModBusy?.()??false;
+   const atLimit=mods.length>=MOD_SOURCE_COUNT_LIMIT;
+   b.heading('Mapに同梱する');
+   for(const [language,label] of MOD_FORMATS){
+    b.button({key:'modAdd:'+language,label,aria:label,
+     disabled:busy||atLimit,
+     onClick:()=>api.pickModFile?.(language)});
+   }
+   if(mods.length){
+    b.heading('このMapのMod');
+    b.note('タップすると Map から削除します。再生には未対応です。');
+    for(const source of mods){
+     b.button({key:'modRemove:'+source.id,label:source.name,
+      aria:source.name+' 再生未対応 · Mapから削除',
+      disabled:busy,
+      onClick:()=>api.removeMod?.(source.id)});
+    }
+   }
+   if(s.message)b.note(s.message,{color:theme.danger});
    b.button({key:'close',label:'閉じる',onClick:closePanel});
    return;
   }

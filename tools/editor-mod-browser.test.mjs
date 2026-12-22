@@ -73,6 +73,8 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' imports and removes 
  const audioPoint=await editorTargetPoint(page,'recording'),modPoint=await editorTargetPoint(page,'mods');
  assert.ok(audioPoint.x+22<=modPoint.x-22,'recording and Mod tools do not overlap');
  await etap('mods');
+ // Mod management is a dock panel in the editor screen now, not a
+ // separate dialog section; the panel host is the dialog.
  const manager=page.getByRole('dialog',{name:'MapのMod'});
  await manager.waitFor();
  assert.equal(await page.evaluate(()=>document.querySelector('#chart-editor > canvas').dataset.visibleTools.split(',').includes('mods')),true);
@@ -87,9 +89,10 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' imports and removes 
   }
  }
  // A hostile TypeScript source is rejected with an explicit message, never added or executed.
+ // The message reaches the editor's live region (the panel shows it too).
  const [hostileChooser]=await Promise.all([page.waitForEvent('filechooser',{timeout:8000}),tap('専用API (.ts)')]);
  await hostileChooser.setFiles({name:'hostile.ts',mimeType:'text/plain',buffer:Buffer.from('globalThis.__rustLaserModExecuted = true;\n')});
- await page.waitForFunction(()=>document.querySelector('.editor-mods [role=status]').textContent.includes('globalThis'));
+ await page.waitForFunction(()=>document.querySelector('#chart-editor [role=status]').textContent.includes('globalThis'));
  assert.equal(await button('hostile.ts 再生未対応 · Mapから削除').count(),0);
  assert.equal(await button('second.ts 再生未対応 · Mapから削除').count(),1);
  assert.equal(await manager.getByRole('checkbox').count(),0);
@@ -111,7 +114,9 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' imports and removes 
  await tap('first.ts 再生未対応 · Mapから削除');
  assert.equal(await button('first.ts 再生未対応 · Mapから削除').count(),0);
  assert.deepEqual((await packs()).find(x=>x.edited).songs[0][0].mods,expected);
- await tap('Map編集に戻る');await etap('save');await tap('上書き保存');
+ // The panel closes with its own 閉じる button (the dock's fixed × is the second one).
+ await manager.getByRole('button',{name:'閉じる',exact:true}).first().tap({timeout:18000});
+ await etap('save');await tap('上書き保存');
  await waitEditorSaveIdle(page);
  assert.deepEqual((await packs()).find(x=>x.edited).songs[0][0].mods,expected.filter(x=>x.name!=='first.ts'));
  assert.deepEqual(errors,[]);

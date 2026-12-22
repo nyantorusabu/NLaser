@@ -1,7 +1,7 @@
 import {setStageTextMode} from './glyph-stage.mjs';
 import {mountEditorExport} from './editor-export-ui.mjs';
-import {mountEditorMods} from './editor-mod-stage.mjs';
 import {mountEditorPanels} from './editor-panels.mjs';
+import {readModSource} from './mod-sources.mjs';
 import {openChartEdit,editorCell,EDIT_GRID,EDIT_DIVISIONS,snapBeat,parseNoteClipboard,serializeNoteClipboard,classicEventTracks,parseEventRow} from './editor-model.mjs';
 import {createStylePreferences} from './style-preferences.mjs';
 import {drawOriginalArt,loadEditorArt,loadOptionArt} from './original-art.mjs';
@@ -354,13 +354,14 @@ export function eventTrackRect(layout,track){
 // tools and sliders first, event tracks next, the chart grid last (the
 // grid rect overlaps the edge tools, so it must lose to them). A target
 // with a zero-size rect is not added. `state` carries the live model:
-// {style, mode, guideActive, previewing, confirming, saving, modVisible,
-//  exportOpen, recordingBusy, canUndo, canRedo, selectedCount,
-//  recordingAvailable, eventCounts}.
+// {style, mode, guideActive, previewing, confirming, saving, exportOpen,
+//  recordingBusy, canUndo, canRedo, selectedCount, recordingAvailable,
+//  eventCounts}. Sheets (meta, Mods, export, ...) are docks beside the
+// chart, not modals, so an open sheet does not disable the toolbar.
 export function editorHitTargets(layout,state={}){
  const {dock}=layout;
  const style=state.style??'ne013',classic=style==='re013',graph=style==='nodenote';
- const busy=Boolean(state.confirming||state.saving||state.modVisible||state.exportOpen);
+ const busy=Boolean(state.confirming||state.saving||state.exportOpen);
  const selected=state.selectedCount??0;
  const targets=[];
  const add=(id,kind,rect,disabled=false)=>{
@@ -557,6 +558,11 @@ export function mountChartEditor(root){
  const heading=root.querySelector('h2'),live=root.querySelector(':scope > p[role=status]')??root.querySelector('[role=status]');
  const exportDetails=root.querySelector('[data-editor-export]'),exportTrigger=exportDetails.querySelector('summary');
  const recordingInput=root.querySelector('#chart-editor-recording-file'),recordingName=root.querySelector('#chart-editor-recording-name');
+ // The Mod file input is browser-required UI (a canvas cannot open a
+ // file picker); it stays hidden and is only ever clicked from the Mod
+ // panel's add buttons. The Mod screen itself is a dock panel now.
+ const modInput=root.querySelector('#chart-editor-mod-file');
+ let modBusy=false,modGeneration=0,pendingModLanguage=null;
  const prefs=createStylePreferences(globalThis.localStorage);
  let working=null,settings=null,geometry=null,view=null,dragging=null,keyboardMove=null,current=null;
  let base=0,divide=grid.divide,distance=grid.distance,xDivision=4,mode='note',confirming=false,saving=false,changed=false;
@@ -587,17 +593,14 @@ export function mountChartEditor(root){
  }
  const dirty=()=>Boolean(working?.dirty||selectedRecording);
  const setStatus=text=>{if(live.textContent!==text)live.textContent=text;};
- const modPanel=mountEditorMods(root.querySelector('.editor-mods'),{
-  getChart:()=>working,changed(){changed=true;setStatus('');paint();},onClose(){paint();canvas.focus({preventScroll:true});},
- });
  const exportUi=mountEditorExport(root,{
   run(format,options){
-   if(!working||confirming||saving||recordingJob||modPanel.visible||!settings?.export)
+   if(!working||confirming||saving||recordingJob||modsOpen()||!settings?.export)
     throw Error('いまは譜面を書き出せません。');
    return settings.export(format,working.value(),{...options,recording:selectedRecording});
   },
   prepareUpload(signal){
-   if(!working||confirming||saving||recordingJob||modPanel.visible||!settings?.prepareUpload)
+   if(!working||confirming||saving||recordingJob||modsOpen()||!settings?.prepareUpload)
     throw Error('いまは譜面を投稿できません。');
    return settings.prepareUpload(working.value(),{recording:selectedRecording,signal});
   },
@@ -614,7 +617,7 @@ export function mountChartEditor(root){
   return snapBeat(base+(geometry.grid.y-local)/geometry.grid.distance,divide);
  }
  function useEventTrack(type,beat){
-  if(!working||confirming||saving||previewing||modPanel.visible||exportDetails.open||!Number.isFinite(beat)||Math.abs(beat)>10000)return;
+  if(!working||confirming||saving||previewing||modsOpen()||exportDetails.open||!Number.isFinite(beat)||Math.abs(beat)>10000)return;
   if(mode==='addevent'){edit(()=>working.toggleClassicEvent(type,beat,divide));return;}
   if(mode!=='event-edit'&&mode!=='move')return;
   const tolerance=20/geometry.grid.distance;
@@ -626,7 +629,7 @@ export function mountChartEditor(root){
   if(nearest>=0)openSheet('event',{type,index:nearest});
  }
  const openSheet=(kind,details={})=>{
-  if(!working||saving||modPanel.visible||exportDetails.open)return;
+  if(!working||saving||exportDetails.open)return;
   if(confirming&&kind!=='confirm')return;
   cancelGuideMove();classicLinkStart=null;guideHeightGesture=null;
   if(kind==='inspect'){
@@ -640,6 +643,9 @@ export function mountChartEditor(root){
  };
  const closeSheet=()=>{if(panels?.isOpen())panels.close();};
  const sheetOpen=()=>Boolean(panels?.isOpen());
+ // The Mod screen is a dock panel now, not a modal: whether it is open
+ // is just the open sheet's kind.
+ const modsOpen=()=>sheetOpen()&&panels?.kind()==='mods';
  function syncConfirming(){confirming=sheetOpen()&&panels?.kind()==='confirm';}
  function inspectTarget(){
   if(!working)return null;
@@ -665,6 +671,39 @@ export function mountChartEditor(root){
   discardAndClose:()=>{if(!saving)settings.close();},
   cancelConfirm:()=>{closeSheet();canvas.focus({preventScroll:true});},
   focusAfterClose:()=>{try{canvas.focus({preventScroll:true});}catch{}},
+  // Mod add/remove stays in the editor screen: the panel's add buttons
+  // open the browser-required file picker, remove goes through the
+  // model's undoable history. The bytes stay data-only, never executed.
+  pickModFile(language){pickModFile(language);},
+  removeMod(id){if(!working)return;if(edit(()=>working.removeMod(id)))panels?.refresh();},
+  isModBusy:()=>modBusy,
+ });
+ // The Mod panel's add buttons open this file picker; the read runs
+ // through the same validation as the old dialog (readModSource), and a
+ // stale read (editor closed or another chart opened meanwhile) is
+ // dropped by the generation check.
+ function pickModFile(language){
+  if(!working||modBusy||saving||confirming)return;
+  pendingModLanguage=language;modInput.accept=language==='sprite3'?'.sprite3':'.ts';modInput.click();
+ }
+ modInput.addEventListener('change',async()=>{
+  const file=modInput.files?.[0],language=pendingModLanguage;modInput.value='';pendingModLanguage=null;
+  const chart=working;
+  if(!file||!language||!chart||modBusy)return;
+  const ticket=modGeneration;modBusy=true;setStatus('読み込み中…');paint();
+  try{
+   // ID only identifies the entry inside this one chart draft.
+   const id=globalThis.crypto?.randomUUID?.()??'mod-'+Date.now()+'-'+Math.random().toString(36).slice(2);
+   const source=await readModSource(language,file,id);
+   if(modGeneration!==ticket||chart!==working)return;
+   const added=edit(()=>working.addMod(source));
+   if(added===true){panels?.setMessage('');setStatus('');}
+   else if(panels?.isOpen())panels.setMessage(live.textContent||'Modを追加できませんでした。');
+  }catch(error){
+   if(modGeneration===ticket){const message=error.message||'Modを読み込めませんでした。';panels?.setMessage(message);setStatus(message);}
+  }finally{
+   if(modGeneration===ticket){modBusy=false;if(panels?.isOpen())panels.refresh();paint();}
+  }
  });
  function syncPreview(ticket){
   if(!ticket.control?.getTime)return;
@@ -995,7 +1034,7 @@ export function mountChartEditor(root){
   canvas.dataset.scrollBeat=String(Number(base.toFixed(4)));
   canvas.dataset.selectedCount=String(working?.selected?.size??0);
   syncConfirming();
-  const hideExport=confirming||saving||Boolean(recordingJob)||modPanel.visible||!settings.export;
+  const hideExport=confirming||saving||Boolean(recordingJob)||!settings.export;
   if(hideExport&&!exportDetails.hidden)exportDetails.open=false;
   exportDetails.hidden=hideExport;
   const exportOpen=exportDetails.open;
@@ -1007,7 +1046,7 @@ export function mountChartEditor(root){
   // applied inside editorHitTargets).
   hitTargets=editorHitTargets(geometry,{
    style:prefs.edit,mode,guideActive:mode==='guide'||Boolean(guideMove),
-   previewing,confirming,saving,modVisible:modPanel.visible,exportOpen,
+   previewing,confirming,saving,exportOpen,
    recordingBusy:Boolean(recordingJob),canUndo:working.canUndo,canRedo:working.canRedo,
    selectedCount:working.selected.size,recordingAvailable:!recordingHidden,
    inventoryEmpty:!readEditorInventory(),
@@ -1457,7 +1496,7 @@ export function mountChartEditor(root){
   finally{saving=false;paint();try{canvas.focus({preventScroll:true});}catch{}}
  }
  function historyAction(kind){
-  if(!working||confirming||saving||modPanel.visible||exportDetails.open)return;
+  if(!working||confirming||saving||modsOpen()||exportDetails.open)return;
   cancelGuideMove();
   const ok=kind==='undo'?working.undo():working.redo();
   dragging=null;keyboardMove=null;touchMove=null;selectionDrag=null;selectionRect=null;linkStart=null;classicLinkStart=null;
@@ -1549,7 +1588,7 @@ export function mountChartEditor(root){
   setStatus('');paint();return true;
  }
  async function pasteFromClipboard(system=true){
-  if(!working||confirming||saving||modPanel.visible||exportDetails.open)return false;
+  if(!working||confirming||saving||modsOpen()||exportDetails.open)return false;
   const chart=working;
   let clip=null;
   if(system&&globalThis.navigator?.clipboard?.readText){
@@ -1595,7 +1634,7 @@ export function mountChartEditor(root){
   return next;
  }
  function selectClassicLink(point){
-  if(!working||previewing||sheetOpen()||modPanel.visible||exportDetails.open)return;
+  if(!working||previewing||sheetOpen()||modsOpen()||exportDetails.open)return;
   const first=classicLinkStart,next=classicTarget(point,first);
   if(!first||!next){classicLinkStart=next;paint();return;}
   classicLinkStart=null;
@@ -1612,7 +1651,7 @@ export function mountChartEditor(root){
  // Keep the picked row in the draft until the second tap or drag release.
  // Links can then follow the preview without renumbering or recording history.
  function pickGuide(point){
-  if(mode!=='move'||prefs.edit!=='re013'||keyboardMove||touchMove||previewing||sheetOpen()||modPanel.visible||exportDetails.open)return false;
+  if(mode!=='move'||prefs.edit!=='re013'||keyboardMove||touchMove||previewing||sheetOpen()||modsOpen()||exportDetails.open)return false;
   const target=classicTarget(point);
   if(target?.type!=='guide')return false;
   const {index,guide}=target;
@@ -1624,7 +1663,7 @@ export function mountChartEditor(root){
  function dropGuide(cell){
   const {index,height}=guideMove;
   cancelGuideMove();
-  if(!cell||previewing||sheetOpen()||modPanel.visible||exportDetails.open){paint();return;}
+  if(!cell||previewing||sheetOpen()||modsOpen()||exportDetails.open){paint();return;}
   const lane=Math.round(cell.lane*1000)/1000;
   edit(()=>working.moveClassicGuide(index,guideBeat(cell.beat,divide),lane,height));
  }
@@ -1736,7 +1775,7 @@ export function mountChartEditor(root){
    case 'redo':historyAction('redo');break;
    case 'copyNotes':void copySelection(true);break;
    case 'pasteNotes':void pasteFromClipboard(true);break;
-   case 'mods':cancelGuideMove();closeSheet();modPanel.show();paint();break;
+   case 'mods':cancelGuideMove();openSheet('mods');break;
    case 'earlier':shift(-1);break;
    case 'later':shift(1);break;
    case 'editStyle':cycleEditStyle();break;
@@ -1786,7 +1825,7 @@ export function mountChartEditor(root){
  const field=canvas;
  const placementCell=e=>guideHeightGesture?.cell?guideHeightGesture.cell:xy(e);
  function toggleGuideAt(cell){
-  if(cell&&!previewing&&!sheetOpen()&&!modPanel.visible&&!exportDetails.open)
+  if(cell&&!previewing&&!sheetOpen()&&!modsOpen()&&!exportDetails.open)
    edit(()=>working.toggleGuide(cell.beat,cell.lane,guideHeight));
  }
 
@@ -1857,7 +1896,7 @@ export function mountChartEditor(root){
     paint();return;
    }
   }
-  if(!working||!e.isPrimary||e.button!==0||saving||confirming||((mode==='guide'||mode==='classic-link')&&(previewing||modPanel.visible||exportDetails.open)))return;
+  if(!working||!e.isPrimary||e.button!==0||saving||confirming||((mode==='guide'||mode==='classic-link')&&(previewing||modsOpen()||exportDetails.open)))return;
   keyboardFocus=false;
   // The canvas is the hit layer: a toolbar tool, a slider, an event
   // track, or the chart itself, decided by the drawn rects.
@@ -1973,7 +2012,7 @@ export function mountChartEditor(root){
   }
   if((mode==='guide'||guideMove)&&e.pointerType==='mouse'){
    const previous=lastGuidePointerY;lastGuidePointerY=e.clientY;
-   if(guideHeightGesture&&!previewing&&!modPanel.visible&&!exportDetails.open){
+   if(guideHeightGesture&&!previewing&&!modsOpen()&&!exportDetails.open){
     guideHeightGesture.pointer=xy(e);
     guideHeightGesture.cell??=guideHeightGesture.pointer;
     current=guideHeightGesture.cell;
@@ -2201,13 +2240,13 @@ export function mountChartEditor(root){
  root.addEventListener('wheel',e=>{
   // Wheel inside the inspector dock scrolls the dock, not the timeline.
   if(e.target.closest?.('[data-editor-panels]'))return;
-  if(working&&!confirming&&!modPanel.visible&&!exportDetails.open&&!exportDetails.contains(e.target)){e.preventDefault();shift(Math.sign(e.deltaY));}
+  if(working&&!confirming&&!modsOpen()&&!exportDetails.open&&!exportDetails.contains(e.target)){e.preventDefault();shift(Math.sign(e.deltaY));}
  },{passive:false});
  root.addEventListener('keydown',e=>{
   // The dock owns keys typed into its fields (Escape/Tab are handled there).
   if(e.target.closest?.('[data-editor-panels]'))return;
   if(guideMove&&e.key==='Escape'){e.preventDefault();e.stopPropagation();cancelGuideMove();paint();return;}
-  if(!working||e.isComposing||modPanel.visible||exportDetails.contains(e.target))return;
+  if(!working||e.isComposing||exportDetails.contains(e.target))return;
   if(e.key==='Escape'){e.preventDefault();e.stopPropagation();if(exportDetails.open)exportUi.close();else if(sheetOpen())closeSheet();else askBack();return;}
   // The canvas carries one tab stop; Tab cycles the focused control
   // inside it, and lets the browser move focus out at either end.
@@ -2319,12 +2358,13 @@ export function mountChartEditor(root){
    confirming=false;saving=false;current=null;dragging=null;keyboardMove=null;selectionDrag=null;selectionRect=null;touchMove=null;linkStart=null;classicLinkStart=null;localClipboard=null;pan=null;eventHover=null;
    setStatus('');
    selectedRecording=null;recordingJob=null;activeRecordingName=settings.recordingName??'';
+   modGeneration++;modBusy=false;pendingModLanguage=null;modInput.value='';
    recordingName.textContent=activeRecordingName;recordingHidden=!settings.validateRecording;
    heading.textContent=chart.title+' / '+chart.difficulty;root.hidden=false;
    loadEditorArt().then(paint);
    if(!recordingHidden)loadOptionArt().then(paint);
    paint();heading.focus({preventScroll:true});
   },
-  hide(){stopPreview();closeSheet();modPanel.hide();exportUi.reset();working=null;settings=null;selectedRecording=null;recordingJob=null;root.hidden=true;},
+  hide(){stopPreview();closeSheet();exportUi.reset();working=null;settings=null;selectedRecording=null;recordingJob=null;root.hidden=true;},
  };
 }

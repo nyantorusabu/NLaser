@@ -53,6 +53,15 @@ test('hit layer: guide height slider exists only while placing guides',()=>{
  assert.equal(editorHitTargets(node,state({style:'nodenote',guideActive:true})).some(t=>t.id==='guideHeight'),true);
 });
 
+test('hit layer: an open Mod sheet does not disable the toolbar',()=>{
+ // The Mod screen is a dock panel beside the chart now, not a modal:
+ // tools stay live while it is open. The legacy modVisible state field
+ // is ignored (an open sheet is not a busy state).
+ const g=layout();
+ const open=editorHitTargets(g,state({modVisible:true}));
+ for(const id of ['undo','note','save','mods'])assert.equal(open.find(t=>t.id===id).disabled,false,id);
+});
+
 test('hit layer: disabled states are honest',()=>{
  const g=layout();
  const noUndo=editorHitTargets(g,state({canUndo:false}));
