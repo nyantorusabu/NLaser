@@ -1,7 +1,7 @@
 # 安全な chart-local Mod ランタイム（P2）
 
 2026-12-21 時点の実装。対象は Edit → Mod で譜面ごとに登録するローカル Mod
-（`sprite3` / `hikkaku-ts` / `rustlaser-ts`）。
+（`sprite3` / `tsmod` / `rustlaser-ts`）。
 
 ## P2 着手時の現状
 
@@ -19,8 +19,8 @@
 mod-sources.mjs  検証の入口（検査・コンパイル・.rlmap / Scratch 互換）
   ├─ mod-ts.mjs            TypeScript サブセットの字句/構文解析・ホワイトリスト検証
   ├─ mod-interpreter.mjs   有界 AST インタープリタ（eval / new Function は不使用）
-  ├─ mod-hikkaku.mjs       Hikkaku DSL サブセット → Scratch 形スプライトへの静的変換
-  ├─ mod-scratch-runtime.mjs  ブロック実行サンドボックス（Sprite3 / Hikkaku 共通）
+  ├─ mod-tsmod.mjs       TSMod DSL サブセット → Scratch 形スプライトへの静的変換
+  ├─ mod-scratch-runtime.mjs  ブロック実行サンドボックス（Sprite3 / TSMod 共通）
   └─ mod-api.mjs           専用API（rustlaser-ts）実行サンドボックス
 mod-runtime.mjs  上記を言語名で呼び分けるファサード createModSandbox()
 mod-errors.mjs   ModSyntaxError / ModUnsupportedError / ModSecurityError /
@@ -33,7 +33,7 @@ mod-errors.mjs   ModSyntaxError / ModUnsupportedError / ModSecurityError /
 
 ## TypeScript サブセット（両言語共通）
 
-- `import { ... } from 'hikkaku' | 'hikkaku/blocks' | 'rustlaser'` のみ。
+- `import { ... } from 'tsmod' | 'tsmod/blocks' | 'rustlaser'` のみ。
 - `const` / `let`、`function` 宣言、アロー関数、`return`、`if`/`else`、`while`、`for(;;)`、
   `break`/`continue`、式文、`export default`、`export` 付き宣言。
 - 式: 数値/文字列/真偽/null/undefined、配列・オブジェクトリテラル、テンプレート文字列、
@@ -56,10 +56,10 @@ mod-errors.mjs   ModSyntaxError / ModUnsupportedError / ModSecurityError /
 - 配列は `length` と `push/pop/join/indexOf/includes/slice` のみ。オブジェクトは
   `Object.create(null)` の own プロパティのみ。文字列は `length` のみ。
 
-## Hikkaku TypeScript（`hikkaku-ts`）
+## TSMod TypeScript（`tsmod`）
 
-`import { Project } from 'hikkaku'` と `import { ... } from 'hikkaku/blocks'` のみ。
-`hikkaku/assets`（IMAGES）・`hikkaku/vite` は明示エラーで拒否する。
+`import { Project } from 'tsmod'` と `import { ... } from 'tsmod/blocks'` のみ。
+`tsmod/assets`（IMAGES）・`tsmod/vite` は明示エラーで拒否する。
 
 対応する構築 API:
 
@@ -72,7 +72,7 @@ mod-errors.mjs   ModSyntaxError / ModUnsupportedError / ModSecurityError /
 - `sprite.addCostume(md)` / `sprite.addSound(md)` はメタデータだけ保持（画像バイトは持たない）。
 - `sprite.run(() => { ... })` の中でハットを登録する。
 
-対応ブロック（`HIKKAKU_BLOCKS`）: `whenFlagClicked` / `whenKeyPressed` /
+対応ブロック（`TSMOD_BLOCKS`）: `whenFlagClicked` / `whenKeyPressed` /
 `whenBroadcastReceived` / `broadcast` / `broadcastAndWait`、`repeat` / `repeatUntil` /
 `forever` / `wait` / `waitUntil` / `ifThen` / `ifElse` / `stop` / `createClone`
 （`CREATE_CLONE_MYSELF = '_myself_'`）/ `deleteThisClone` / `controlStartAsClone`、
@@ -86,7 +86,7 @@ setPenColorTo changePenSizeBy setPenSizeTo`。
 
 変換結果は通常の Scratch 形スプライト（`blocks` マップ、`procedures_definition` なし、
 `topLevel` ハット付き）で、そのままブロックサンドボックスの検証を通る。`easyRenderer.*` への
-直接呼び出しや `defineProcedure` 等は Hikkaku 側では未対応として明示拒否する。
+直接呼び出しや `defineProcedure` 等は TSMod 側では未対応として明示拒否する。
 
 ## 専用API TypeScript（`rustlaser-ts`）
 
@@ -109,7 +109,7 @@ setPenColorTo changePenSizeBy setPenSizeTo`。
 モジュールスコープ（トップレベル `let`/`const`）に保持される。色は `#rrggbb` 必須。
 `draw.*` が書いた行は `decodeModDrawCommands` を通して tick 結果の `drawRows` に返る。
 
-## ブロックサンドボックス（Sprite3 / Hikkaku）
+## ブロックサンドボックス（Sprite3 / TSMod）
 
 `compileScratchTarget(target, {limits})` が `blocks` マップを正規化 IR に変換し、未対応
 オペコード・未解決プロシージャ・未対応拡張 API を**コンパイル時に**明示エラーで拒否する。
@@ -192,13 +192,13 @@ setPenColorTo changePenSizeBy setPenSizeTo`。
 - Scratch 書き出し: `exportScratchChart` は Mod ソースがある譜面を明示エラーで拒否（従来通り）。
   `buildScratchModCandidate(source)`:
   - `sprite3`: 従来通り（`candidate` / `unsupported-blocks` / `missing-asset`）。
-  - `hikkaku-ts`: 変換に成功し、全オペコードが Scratch コア/pen ホワイトリスト内なら
-    `{status:'compiled', target, opcodes, extensions, assets:[]}`。**素材バイトは Hikkaku ソースに
+  - `tsmod`: 変換に成功し、全オペコードが Scratch コア/pen ホワイトリスト内なら
+    `{status:'sprite3', target, opcodes, extensions, assets:[]}`。**素材バイトは TSMod ソースに
     含まれない**ため、SB3 コンテナ化にはホスト側のコスチューム素材が別途必要。
     拒否時は `{status:'rejected', message}`。
   - `rustlaser-ts`: Scratch 等価物が無いため `{status:'unsupported-language'}`。
 - `inspectModSource` の結果: `runtime` は `limited-sandbox` / `unsupported-blocks` /
-  `rejected`。`scratchExport` は `compiled-blocks` / `unsupported-language` /
+  `rejected`。`scratchExport` は `sprite3` / `unsupported-language` /
   `check-assets` / `unsupported-blocks`。
 
 ## まだ配線していない / 未検証

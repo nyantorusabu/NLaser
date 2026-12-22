@@ -1,14 +1,14 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {parseModTypeScript, MOD_TS_LIMITS, HIKKAKU_BLOCKS, RUSTLASER_API} from '../web/mod-ts.mjs';
+import {parseModTypeScript, MOD_TS_LIMITS, TSMOD_BLOCKS, RUSTLASER_API} from '../web/mod-ts.mjs';
 import {ModSyntaxError, ModUnsupportedError, ModSecurityError} from '../web/mod-errors.mjs';
 
-test('parses the documented Hikkaku subset including types, arrows, loops and export', () => {
-  const source = `import { Project } from 'hikkaku';
-import { whenFlagClicked, forever, repeat, ifThen, gotoXY, getMouseX, say, addToList, getItemOfList, lengthOfList, createClone, deleteThisClone } from 'hikkaku/blocks';
+test('parses the documented TSMod subset including types, arrows, loops and export', () => {
+  const source = `import { Project } from 'tsmod';
+import { whenFlagClicked, forever, repeat, ifThen, gotoXY, getMouseX, say, addToList, getItemOfList, lengthOfList, createClone, deleteThisClone } from 'tsmod/blocks';
 
 const project: Project = new Project();
-const sprite = project.createSprite('MOD-hikkaku');
+const sprite = project.createSprite('MOD-tsmod');
 const items = sprite.createList('items', [] as string[]);
 
 sprite.run(() => {
@@ -27,22 +27,22 @@ sprite.run(() => {
 
 export default project;
 `;
-  const parsed = parseModTypeScript('hikkaku-ts', source);
-  assert.equal(parsed.language, 'hikkaku-ts');
+  const parsed = parseModTypeScript('tsmod', source);
+  assert.equal(parsed.language, 'tsmod');
   assert.deepEqual(parsed.imports.map(x => [x.local, x.module, x.imported, x.namespace]), [
-    ['Project', 'hikkaku', 'Project', null],
-    ['whenFlagClicked', 'hikkaku/blocks', 'whenFlagClicked', null],
-    ['forever', 'hikkaku/blocks', 'forever', null],
-    ['repeat', 'hikkaku/blocks', 'repeat', null],
-    ['ifThen', 'hikkaku/blocks', 'ifThen', null],
-    ['gotoXY', 'hikkaku/blocks', 'gotoXY', null],
-    ['getMouseX', 'hikkaku/blocks', 'getMouseX', null],
-    ['say', 'hikkaku/blocks', 'say', null],
-    ['addToList', 'hikkaku/blocks', 'addToList', null],
-    ['getItemOfList', 'hikkaku/blocks', 'getItemOfList', null],
-    ['lengthOfList', 'hikkaku/blocks', 'lengthOfList', null],
-    ['createClone', 'hikkaku/blocks', 'createClone', null],
-    ['deleteThisClone', 'hikkaku/blocks', 'deleteThisClone', null],
+    ['Project', 'tsmod', 'Project', null],
+    ['whenFlagClicked', 'tsmod/blocks', 'whenFlagClicked', null],
+    ['forever', 'tsmod/blocks', 'forever', null],
+    ['repeat', 'tsmod/blocks', 'repeat', null],
+    ['ifThen', 'tsmod/blocks', 'ifThen', null],
+    ['gotoXY', 'tsmod/blocks', 'gotoXY', null],
+    ['getMouseX', 'tsmod/blocks', 'getMouseX', null],
+    ['say', 'tsmod/blocks', 'say', null],
+    ['addToList', 'tsmod/blocks', 'addToList', null],
+    ['getItemOfList', 'tsmod/blocks', 'getItemOfList', null],
+    ['lengthOfList', 'tsmod/blocks', 'lengthOfList', null],
+    ['createClone', 'tsmod/blocks', 'createClone', null],
+    ['deleteThisClone', 'tsmod/blocks', 'deleteThisClone', null],
   ]);
   const kinds = new Set();
   JSON.stringify(parsed.program, (key, value) => { if (value && typeof value === 'object' && value.type) kinds.add(value.type); return value; });
@@ -90,7 +90,7 @@ test('rejects arbitrary-code and host capabilities as security errors with posit
   const cases = [
     ['rustlaser-ts', 'const x = eval("1");', /eval/],
     ['rustlaser-ts', 'const x = new Function("return 1");', /Function|new/],
-    ['hikkaku-ts', "import { Project } from 'hikkaku';\nconst p = new Project();\nglobalThis.p = p;", /globalThis/],
+    ['tsmod', "import { Project } from 'tsmod';\nconst p = new Project();\nglobalThis.p = p;", /globalThis/],
     ['rustlaser-ts', 'const f = fetch("https://example.com");', /fetch/],
     ['rustlaser-ts', 'const d = document.body;', /document/],
     ['rustlaser-ts', 'const w = window;', /window/],
@@ -116,9 +116,9 @@ test('rejects unsupported syntax and API explicitly instead of ignoring it', () 
     ['rustlaser-ts', 'import { draw } from "rustlaser";\ndraw.image("arrow", 0, 0);', /未対応のAPIです: draw\.image/],
     ['rustlaser-ts', 'import { draw } from "rustlaser";\nconst k = "line"; draw[k](1, 2);', /動的アクセス/],
     ['rustlaser-ts', 'draw.line(0, 0, 1, 1, 1, "#ffffff");', /未定義の識別子/],
-    ['hikkaku-ts', 'import { IMAGES } from "hikkaku/assets";', /素材参照/],
-    ['hikkaku-ts', 'import { whenFlagClicked } from "hikkaku/blocks";\nwhenFlagClicked(() => {});\nconst project = new Object();', /new/],
-    ['hikkaku-ts', 'import { defineProcedure } from "hikkaku/blocks";', /未対応のHikkaku API/],
+    ['tsmod', 'import { IMAGES } from "tsmod/assets";', /素材参照/],
+    ['tsmod', 'import { whenFlagClicked } from "tsmod/blocks";\nwhenFlagClicked(() => {});\nconst project = new Object();', /new/],
+    ['tsmod', 'import { defineProcedure } from "tsmod/blocks";', /未対応のTSMod API/],
     ['rustlaser-ts', 'class A {}', /class/],
     ['rustlaser-ts', 'async function f() {}', /async/],
     ['rustlaser-ts', 'try { } catch (e) {}', /try/],
@@ -157,5 +157,5 @@ test('reports syntax errors with line and column and enforces size, depth and to
   assert.throws(() => parseModTypeScript('rustlaser-ts', deep), /入れ子が深すぎます/);
   const many = Array.from({length: 200}, (_, i) => `const v${i} = ${i};`).join('\n');
   assert.doesNotThrow(() => parseModTypeScript('rustlaser-ts', many));
-  assert.ok(HIKKAKU_BLOCKS.has('whenFlagClicked') && HIKKAKU_BLOCKS.has('addToList'));
+  assert.ok(TSMOD_BLOCKS.has('whenFlagClicked') && TSMOD_BLOCKS.has('addToList'));
 });

@@ -2,20 +2,20 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createInterpreter, nativeFunction, createMathObject} from '../web/mod-interpreter.mjs';
 import {parseModTypeScript} from '../web/mod-ts.mjs';
-import {buildHikkakuSprite, HIKKAKU_SPRITE_NAME} from '../web/mod-hikkaku.mjs';
+import {buildTsModSprite, TSMOD_SPRITE_NAME} from '../web/mod-tsmod.mjs';
 import {compileScratchTarget, createScratchSandbox, RUNTIME_OPCODES} from '../web/mod-scratch-runtime.mjs';
 import {createModSandbox} from '../web/mod-runtime.mjs';
 import {ModUnsupportedError, ModSandboxError, ModBudgetError, ModSecurityError} from '../web/mod-errors.mjs';
 
 const ALL_RUNTIME_OPS = new Set([...Object.values(RUNTIME_OPCODES).flatMap(set => [...set])]);
 
-test('Hikkaku TypeScript lowers to a validated Scratch-shaped sprite and runs in the sandbox', () => {
-  const text = `import { Project } from 'hikkaku';
+test('TSMod TypeScript lowers to a validated Scratch-shaped sprite and runs in the sandbox', () => {
+  const text = `import { Project } from 'tsmod';
 import { whenFlagClicked, whenBroadcastReceived, whenKeyPressed, forever, repeat, ifThen, ifElse,
   gotoXY, getMouseX, getKeyPressed, say, join, changeVariableBy, changeSizeBy, gt, equals,
-  addToList, getItemOfList, lengthOfList, deleteAllOfList } from 'hikkaku/blocks';
+  addToList, getItemOfList, lengthOfList, deleteAllOfList } from 'tsmod/blocks';
 const project = new Project();
-const sprite = project.createSprite('MOD-hikkaku-demo');
+const sprite = project.createSprite('MOD-tsmod-demo');
 const score = sprite.createVariable('score', 0);
 const items = sprite.createList('items', []);
 sprite.run(() => {
@@ -37,9 +37,9 @@ sprite.run(() => {
 });
 export default project;
 `;
-  const parsed = parseModTypeScript('hikkaku-ts', text);
-  const sprite = buildHikkakuSprite(parsed);
-  assert.equal(sprite.name, 'MOD-hikkaku-demo');
+  const parsed = parseModTypeScript('tsmod', text);
+  const sprite = buildTsModSprite(parsed);
+  assert.equal(sprite.name, 'MOD-tsmod-demo');
   assert.deepEqual(Object.values(sprite.variables).map(row => row[0]), ['score']);
   assert.deepEqual(Object.values(sprite.lists).map(row => row[0]), ['items']);
   const entries = Object.values(sprite.blocks);
@@ -65,27 +65,27 @@ export default project;
   assert.deepEqual(says, ['n=2']);
   assert.deepEqual(sandbox.tick({timeMs: 64, keys: ['k']}).effects.say, ['k-hat']);
   assert.deepEqual(sandbox.tick({timeMs: 80, keys: ['k']}).effects.say, []); // key hat fires once
-  // Permission gating applies to lowered Hikkaku as well.
+  // Permission gating applies to lowered TSMod as well.
   const denied = createScratchSandbox(program, {permissions: []});
   denied.start({timeMs: 0});
   assert.throws(() => denied.tick({timeMs: 16}), /sandbox権限がありません: motion/);
 });
 
-test('Hikkaku rejects missing project/sprite, multiple sprites and unbounded build-time loops explicitly', () => {
-  const build = text => buildHikkakuSprite(parseModTypeScript('hikkaku-ts', text));
-  assert.throws(() => build(`import { Project } from 'hikkaku';
-import { whenFlagClicked } from 'hikkaku/blocks';
+test('TSMod rejects missing project/sprite, multiple sprites and unbounded build-time loops explicitly', () => {
+  const build = text => buildTsModSprite(parseModTypeScript('tsmod', text));
+  assert.throws(() => build(`import { Project } from 'tsmod';
+import { whenFlagClicked } from 'tsmod/blocks';
 const p = new Project();
 export default p;`), error => error instanceof ModUnsupportedError && /スプライトがありません/.test(error.message));
-  assert.throws(() => build(`import { Project } from 'hikkaku';
+  assert.throws(() => build(`import { Project } from 'tsmod';
 const p = new Project(); const a = p.createSprite('A'); const b = p.createSprite('B');
 export default p;`), /複数スプライトは未対応/);
-  assert.throws(() => build(`import { Project } from 'hikkaku';
+  assert.throws(() => build(`import { Project } from 'tsmod';
 const p = new Project(); const a = p.createSprite('A');
 a.run(() => { let i = 0; while (true) { i = i + 1; } });
 export default p;`), error => error instanceof ModBudgetError && /ループ回数|ステップ/.test(error.message));
   // Arbitrary function definitions called directly still run in the bounded interpreter only.
-  assert.throws(() => build(`import { Project } from 'hikkaku';
+  assert.throws(() => build(`import { Project } from 'tsmod';
 const p = new Project(); const a = p.createSprite('A');
 function boom(n: number): number { return boom(n + 1); }
 a.createVariable('x', boom(0));

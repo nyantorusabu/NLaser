@@ -1,4 +1,4 @@
-// Safe lowering of the supported Hikkaku TypeScript DSL subset to a
+// Safe lowering of the supported TSMod TypeScript DSL subset to a
 // Scratch-shaped single-sprite target. The source is executed only inside the
 // bounded AST interpreter; block functions build inert block data. No eval,
 // new Function, import or host capability is ever touched.
@@ -6,7 +6,7 @@ import {ModUnsupportedError, ModSandboxError} from './mod-errors.mjs';
 import {createInterpreter, nativeFunction, createMathObject} from './mod-interpreter.mjs';
 import {parseModTypeScript} from './mod-ts.mjs';
 
-export const HIKKAKU_SPRITE_NAME = 'MOD-hikkaku';
+export const TSMOD_SPRITE_NAME = 'MOD-tsmod';
 const MATH = createMathObject();
 
 const reporter = (opcode, inputs = {}, fields = {}) => Object.freeze({__report: true, opcode, inputs, fields});
@@ -31,7 +31,7 @@ const list = handle => {
 const varField = handle => [handle.name, handle.id];
 const listField = handle => [handle.name, handle.id];
 
-export class HikkakuBuilder {
+export class TsModBuilder {
   constructor() {
     this.state = {target: null, stack: null, ids: 0};
     this.target = null;
@@ -41,7 +41,7 @@ export class HikkakuBuilder {
     if (!this.state.stack) throw new ModUnsupportedError('ブロックはイベントハンドラの中でのみ使えます。');
     this.state.stack.push(node);
   }
-  // Convert a Hikkaku value argument (literal, reporter, variable handle) into
+  // Convert a TSMod value argument (literal, reporter, variable handle) into
   // an input value of a normalized block node.
   valueInput(value) {
     if (isReporter(value)) return value;
@@ -84,7 +84,7 @@ export class HikkakuBuilder {
     return reporter(opcode, node, fields);
   }
   command(name, fn) {
-    return nativeFunction('hikkaku.' + name, (args, ctx) => fn(args, ctx));
+    return nativeFunction('tsmod.' + name, (args, ctx) => fn(args, ctx));
   }
 }
 
@@ -319,33 +319,33 @@ function createProjectHandle(builder, ctx) {
 }
 
 /**
- * Compile parsed `hikkaku-ts` into a Scratch-shaped single-sprite target.
+ * Compile parsed `tsmod` into a Scratch-shaped single-sprite target.
  * @param {ReturnType<typeof parseModTypeScript>} parsed
  */
-export function buildHikkakuSprite(parsed, {maxSteps = 40_000} = {}) {
-  if (parsed.language !== 'hikkaku-ts') throw new ModUnsupportedError('Hikkakuソースではありません。');
-  const builder = new HikkakuBuilder();
+export function buildTsModSprite(parsed, {maxSteps = 40_000} = {}) {
+  if (parsed.language !== 'tsmod') throw new ModUnsupportedError('TSModソースではありません。');
+  const builder = new TsModBuilder();
   builder.targets = [];
   const interpreter = createInterpreter({limits: {maxStepsPerCall: maxSteps}});
   builder.interpreter = interpreter;
   const bindings = {...buildBindings(builder), Math: MATH};
   const imports = {};
   for (const info of parsed.imports) {
-    if (info.module === 'hikkaku' && info.imported === 'Project') {
+    if (info.module === 'tsmod' && info.imported === 'Project') {
       imports[info.local] = nativeFunction('Project', () => {
         throw new ModUnsupportedError('Project は new Project() として作成してください。');
       }, (args, ctx) => createProjectHandle(builder, ctx));
-    } else if (info.module === 'hikkaku/blocks') {
-      if (!(info.imported in bindings)) throw new ModUnsupportedError(`未対応のHikkaku APIです: ${info.imported}`);
+    } else if (info.module === 'tsmod/blocks') {
+      if (!(info.imported in bindings)) throw new ModUnsupportedError(`未対応のTSMod APIです: ${info.imported}`);
       imports[info.local] = bindings[info.imported];
     } else {
       throw new ModUnsupportedError(`未対応のモジュールです: ${info.module}`);
     }
   }
   const {exports} = interpreter.run(parsed.program, imports, {maxSteps});
-  if (exports.default === undefined) throw new ModUnsupportedError('Hikkakuスクリプトに export default project がありません。');
-  if (!builder.targets.length) throw new ModUnsupportedError('Hikkakuスクリプトにスプライトがありません。');
-  return serializeHikkakuSprite(builder.targets[0]);
+  if (exports.default === undefined) throw new ModUnsupportedError('TSModスクリプトに export default project がありません。');
+  if (!builder.targets.length) throw new ModUnsupportedError('TSModスクリプトにスプライトがありません。');
+  return serializeTsModSprite(builder.targets[0]);
 }
 
 const BOOLEAN_INPUTS = new Set(['CONDITION', 'OPERAND', 'OPERAND1', 'OPERAND2']);
@@ -360,7 +360,7 @@ function fieldClone(fields) {
 
 // Serialize normalized builder nodes into a Scratch-shaped sprite target so the
 // runtime and the export validation consume the same validated block data.
-export function serializeHikkakuSprite(target) {
+export function serializeTsModSprite(target) {
   const blocks = {};
   let counter = 0;
   const newId = () => 'hk' + (++counter);

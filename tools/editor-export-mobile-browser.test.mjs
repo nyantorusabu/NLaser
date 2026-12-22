@@ -83,12 +83,12 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' downloads portable a
  assert.equal(remote.length,expectedCalls);
 
  const sourceBytes=new TextEncoder().encode('export const example = true;\r\n');
- await open('Mod QA',await part('Mod QA',[{id:'local',name:'test.ts',language:'hikkaku-ts',bytes:sourceBytes}]));
+ await open('Mod QA',await part('Mod QA',[{id:'local',name:'test.ts',language:'tsmod',bytes:sourceBytes}]));
  const noNewRemote=remote.length;await exportMenu();
  const withMod=await getDownload('Ne:Laser (.rlmap)'),orig=await readRustLaserMap(withMod);
  const member=await readNativeModMember(withMod,orig.nativeMods[0].entry);
  assert.deepEqual(new Uint8Array(await member.arrayBuffer()),sourceBytes);
- assert.equal(orig.nativeMods[0].chartIndex,0);assert.equal(orig.nativeMods[0].language,'hikkaku-ts');
+ assert.equal(orig.nativeMods[0].chartIndex,0);assert.equal(orig.nativeMods[0].language,'tsmod');
  if(template){
   await scratchSetup();await btn('Scratch用に書き出す').tap();
   await page.getByText('この譜面のModはScratch版に書き出せません。.rlmapで保存してください。').waitFor();

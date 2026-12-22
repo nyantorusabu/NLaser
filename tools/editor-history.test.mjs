@@ -15,7 +15,7 @@ test('undo/redo restores notes, links, mods and selection, and Save is a history
  assert.equal(editor.dirty,false);assert.equal(editor.canUndo,false);assert.equal(editor.canRedo,false);
  editor.toggle(2,4);assert.equal(editor.dirty,true);assert.equal(editor.canUndo,true);
  const added=editor.at(2,4);assert.ok(added);
- editor.addMod({id:'mod-1',name:'a.ts',language:'hikkaku-ts',bytes:new TextEncoder().encode('export default 1;').buffer});
+ editor.addMod({id:'mod-1',name:'a.ts',language:'tsmod',bytes:new TextEncoder().encode('export default 1;').buffer});
  editor.select(added);assert.equal(editor.selected.size,1);
  assert.equal(editor.undo(),true);assert.equal(editor.mods.length,0);assert.ok(editor.at(2,4)); // undo mod only
  assert.equal(editor.undo(),true);assert.equal(editor.at(2,4),undefined);assert.equal(editor.dirty,false);

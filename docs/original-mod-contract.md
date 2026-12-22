@@ -79,7 +79,7 @@ these three would still not imply general Scratch or extension compatibility.
 
 The safe chart-local Mod runtime is now implemented and tested at the boundary described
 above, still **not wired into play** (`web/mod-scratch-runtime.mjs`, `web/mod-api.mjs`,
-`web/mod-hikkaku.mjs`, `web/mod-ts.mjs`, `web/mod-runtime.mjs`; see `docs/mod-runtime.md`).
+`web/mod-tsmod.mjs`, `web/mod-ts.mjs`, `web/mod-runtime.mjs`; see `docs/mod-runtime.md`).
 `web/mod-host-state.mjs` remains read-only and unused by a loader. `compileScratchTarget`
 rejects the pinned original sprites explicitly instead of half-executing them:
 

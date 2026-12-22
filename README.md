@@ -8,7 +8,7 @@ Re:Laserの全てをScratchVM無しで!ついでにスマホで!ついでに低�
 - SKIP INTRO / PRACTICE FC・AJ（直接シーク再生＋4秒プリロール、失敗時フェード再開。詳細: `docs/p1-skip-intro-practice.md`）
 - 公式スタジオ（Scratch）からの譜面インポート、`.rlmap` / `.rmpack` / SB3 / project.json の読み書き
 - エディタ（Re:013 / Ne:013 / NODENOTE スタイルと板ノート、全機能 Edit（リンク編集・イベント・試聴・上書き/コピー保存・モバイル縦スワイプ）、Undo/Redo、選択・コピー/貼付、保存・書き出し、編集譜面の layout hash 記録分離）
-- 譜面ローカル Mod（Sprite3 / Hikkaku TypeScript / 専用 API TypeScript）の登録・原本保存と安全な限定ランタイム
+- 譜面ローカル Mod（Sprite3 / TSMod TypeScript / 専用 API TypeScript）の登録・原本保存と安全な限定ランタイム
 - Nyaitter アカウント連携の 設定内の Canvas Account タブ（タイトル・選曲にショートカットなし。未構成でもローカルプレイはそのまま。詳細: `docs/nyaitter-account-link.md`）
 
 ## 安全な Mod ランタイム（P2）
@@ -23,8 +23,8 @@ Re:Laserの全てをScratchVM無しで!ついでにスマホで!ついでに低�
   見た目・調べる・音・ペン・クローン・`easyRenderer.line/rect/line3D` 拡張）を有界サンドボックスで
   実行します。未対応 opcode・別スプライトのプロシージャ・`easyRenderer.text/image/add` は
   コンパイル時に拒否します。
-- **Hikkaku TypeScript**: `Project` / `hikkaku/blocks` の対応サブセットを静的変換して Scratch 形
-  スプライトを作り、同じブロックサンドボックスで実行します。`hikkaku/assets`（IMAGES）・
+- **TSMod TypeScript**: `Project` / `tsmod/blocks` の対応サブセットを静的変換して Scratch 形
+  スプライトを作り、同じブロックサンドボックスで実行します。`tsmod/assets`（IMAGES）・
   `defineProcedure` 等は未対応として拒否します。
 - **専用 API TypeScript（`rustlaser`）**: `onStart` / `onSignal` / `onFrame` / `stop` と
   `draw`（line / rect / line3D）、`audio`、`input`、`host`（beat / camera / keys）を有界
@@ -40,8 +40,8 @@ Re:Laserの全てをScratchVM無しで!ついでにスマホで!ついでに低�
   （グリーンフラッグ → ブロードキャスト大小文字無視・andWait）、性能ガードを、単体テストと
   Chromium テストで確認しています。
 - **エクスポート**: `.rlmap` は 3 言語とも原本バイトをそのまま往復保存します。Scratch 書き出しは
-  Mod 付き譜面を明示的に拒否します。Hikkaku は `buildScratchModCandidate` で Scratch 形ブロックへの
-  変換まで検証します（画像・音声の素材バイトは Hikkaku ソースに無いため、SB3 コンテナ化には
+  Mod 付き譜面を明示的に拒否します。TSMod は `buildScratchModCandidate` で Scratch 形ブロックへの
+  変換まで検証します（画像・音声の素材バイトは TSMod ソースに無いため、SB3 コンテナ化には
   ホスト側の素材が別途必要）。`rustlaser-ts` は Scratch 等価物なし（`unsupported-language`）。
 - **未配線・未対応**: 実プレイの再生ループへの Mod ランタイム接続はまだありません（エディタの
   「再生未対応」表示のまま）。固定原本の `MOD-playtutorial` / `MOD-HOW2` / `MOD-STG` は未対応

@@ -54,7 +54,7 @@ import {createHash} from 'node:crypto';
 test('native Mod sources keep distinct language IDs and exact source bytes without execution',async()=>{
  const modSources=[
   {id:'vanilla',name:'Vanilla',language:'sprite3',bytes:new Uint8Array([80,75,3,4,0xff])},
-  {id:'dsl',name:'TypeScript DSL',language:'hikkaku-ts',bytes:new TextEncoder().encode('export const 日本語=1;\r\n')},
+  {id:'dsl',name:'TypeScript DSL',language:'tsmod',bytes:new TextEncoder().encode('export const 日本語=1;\r\n')},
   {id:'native',name:'Native TypeScript',language:'rustlaser-ts',bytes:new TextEncoder().encode('throw new Error("no execution");')},
  ];
  const saved=file(await writeNativeMap({...packet,modSources})),parsed=await readRustLaserMap(saved);
@@ -88,7 +88,7 @@ test('Scratch exporter rewrites equivalent native data, refuses unavailable feat
 
 test('two sibling difficulties store independent chart-owned sources, not an external shared Mod',async()=>{
  const charts=[chart,{...chart,difficulty:'Sibling'}];
- const base={id:'same-human-id',name:'A',language:'hikkaku-ts'};
+ const base={id:'same-human-id',name:'A',language:'tsmod'};
  const modSources=[{...base,chartIndex:0,bytes:new Uint8Array([11])},
   {...base,name:'B',chartIndex:1,bytes:new Uint8Array([22])}];
  const saved=file(await writeNativeMap({...packet,charts,modSources})),parsed=await readRustLaserMap(saved);
@@ -100,7 +100,7 @@ test('two sibling difficulties store independent chart-owned sources, not an ext
 });
 
 test('native v2 enforces byte and count caps before a loose archive can enter storage',async()=>{
- const code={id:'code',name:'sample.ts',language:'hikkaku-ts'};
+ const code={id:'code',name:'sample.ts',language:'tsmod'};
  await assert.rejects(writeNativeMap({...packet,modSources:[{...code,bytes:new Uint8Array(512*1024+1)}]}),/Modソース/);
  const tooMany=Array.from({length:25},(_,i)=>({...code,id:String(i),bytes:new Uint8Array([1])}));
  await assert.rejects(writeNativeMap({...packet,modSources:tooMany}),/1譜面/);

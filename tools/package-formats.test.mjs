@@ -62,7 +62,7 @@ test('rmpack v1 keeps same title, glyph IDs and Mod entry names separate by orde
  for(const entry of originals){
   const map=await writeNativeMap({title:name,charts:parseRows(song(name)),glyphs:[['猫',glyphA,3.5,4]],
    embeddedAudio:{0:audioId},files:new Map([[audioId,entry.audio],[glyphA,entry.png]]),
-   modSources:[{id:'same',name:'same.ts',language:'hikkaku-ts',bytes:entry.mod}]});
+   modSources:[{id:'same',name:'same.ts',language:'tsmod',bytes:entry.mod}]});
   members.push({name:entry.entry,body:await read(map)});
  }
  const archive=file([...members].reverse(),'Bundle.rmpack'),parsed=await readBeatmapPackage(archive);

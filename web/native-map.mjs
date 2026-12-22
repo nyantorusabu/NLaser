@@ -2,7 +2,7 @@ import {bytesOf,crc32,modEntryName,storedZip} from './beatmap-archive.mjs';
 
 const MiB=1024*1024,maxManifest=16*MiB,maxNotes=250000,maxMods=128,maxArchive=64*MiB;
 const sourceLimit=language=>language==='sprite3'?8*MiB:512*1024;
-const languages=new Set(['sprite3','hikkaku-ts','rustlaser-ts']);
+const languages=new Set(['sprite3','tsmod','rustlaser-ts']);
 const modSuffix=language=>language==='sprite3'?'sprite3':'ts';
 const recordingId=/^[0-9a-f]{32}\.(?:mp3|wav)$/,glyphId=/^[0-9a-f]{32}\.png$/;
 const encoder=new TextEncoder();

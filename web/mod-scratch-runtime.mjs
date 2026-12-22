@@ -1,5 +1,5 @@
 // Bounded, permissioned Scratch-block runtime for chart-local Mods (Sprite3
-// and Hikkaku TypeScript lowered to the same Scratch-shaped target). No
+// and TSMod TypeScript lowered to the same Scratch-shaped target). No
 // Scratch VM, no eval/new Function, no DOM, network or storage access.
 // Unsupported opcodes are rejected at compile time; running scripts are
 // driven by generators with per-tick and total step budgets.

@@ -6,7 +6,7 @@ import {roundedStroke} from './settings-stage.mjs';
 
 const formats=[
  ['sprite3','Sprite3 (.sprite3)'],
- ['hikkaku-ts','Hikkaku (.ts)'],
+ ['tsmod','TSMod (.ts)'],
  ['rustlaser-ts','専用API (.ts)'],
 ];
 const {blue,white,side,active}=PICK_COLORS;

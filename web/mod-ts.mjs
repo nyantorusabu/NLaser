@@ -8,10 +8,10 @@ export const MOD_TS_LIMITS = Object.freeze({
   maxSourceChars: 512 * 1024, maxTokens: 120_000, maxNodes: 80_000, maxDepth: 64, maxParams: 8,
 });
 
-// Hikkaku (https://github.com/pnsk-lab/hikkaku) blocks this runtime can lower
-// to Scratch-shaped blocks. Everything else imported from 'hikkaku/blocks' is
+// TSMod (https://github.com/pnsk-lab/tsmod) blocks this runtime can lower
+// to Scratch-shaped blocks. Everything else imported from 'tsmod/blocks' is
 // rejected explicitly instead of being silently ignored.
-export const HIKKAKU_BLOCKS = Object.freeze(new Set([
+export const TSMOD_BLOCKS = Object.freeze(new Set([
   // events
   'whenFlagClicked', 'whenKeyPressed', 'whenBroadcastReceived', 'broadcast', 'broadcastAndWait',
   // control
@@ -51,7 +51,7 @@ export const RUSTLASER_API = Object.freeze({
 });
 
 const ALLOWED_MODULES = Object.freeze({
-  'hikkaku-ts': Object.freeze({hikkaku: Object.freeze(new Set(['Project'])), 'hikkaku/blocks': HIKKAKU_BLOCKS}),
+  'tsmod': Object.freeze({tsmod: Object.freeze(new Set(['Project'])), 'tsmod/blocks': TSMOD_BLOCKS}),
   'rustlaser-ts': Object.freeze({rustlaser: null}), // null = dedicated API table above
 });
 
@@ -865,8 +865,8 @@ function validateProgram(program, language) {
       case 'ImportDeclaration': {
         const source = node.source;
         if (!Object.hasOwn(table, source))
-          throw new ModUnsupportedError(language === 'hikkaku-ts' && source === 'hikkaku/assets'
-            ? '未対応です: Hikkakuの素材参照(IMAGES)は安全ランタイムで未対応です。'
+          throw new ModUnsupportedError(language === 'tsmod' && source === 'tsmod/assets'
+            ? '未対応です: TSModの素材参照(IMAGES)は安全ランタイムで未対応です。'
             : `許可されていないモジュールです: "${source}"`);
         for (const {imported, local} of node.specifiers) {
           if (imports.has(local)) throw new ModUnsupportedError(`import 名が重複しています: ${local}`);
@@ -878,14 +878,14 @@ function validateProgram(program, language) {
             } else throw new ModUnsupportedError(`許可されていないAPIです: rustlaser.${imported}`);
           } else {
             const allowedNames = table[source];
-            if (!allowedNames.has(imported)) throw new ModUnsupportedError(`未対応のHikkaku APIです: ${imported}`);
+            if (!allowedNames.has(imported)) throw new ModUnsupportedError(`未対応のTSMod APIです: ${imported}`);
             imports.set(local, {module: source, imported, namespace: null});
           }
         }
         return;
       }
       case 'NewExpression': {
-        if (language === 'hikkaku-ts' && node.callee.type === 'Identifier' && node.callee.name === 'Project' &&
+        if (language === 'tsmod' && node.callee.type === 'Identifier' && node.callee.name === 'Project' &&
             imports.get(node.callee.name)?.imported === 'Project') return walkArgs(node.arguments);
         throw new ModUnsupportedError('未対応の new です: Project(...) のみ許可されています。', node.line);
       }
@@ -958,12 +958,12 @@ function validateProgram(program, language) {
 
 /**
  * Parse and statically validate chart-local TypeScript.
- * @param {'hikkaku-ts'|'rustlaser-ts'} language
+ * @param {'tsmod'|'rustlaser-ts'} language
  * @param {string} source UTF-8 text already size-checked by mod-sources
  * @returns {{language:string, program:object, imports:Array<{local:string,module:string,imported:string,namespace:string|null}>}}
  */
 export function parseModTypeScript(language, source) {
-  if (language !== 'hikkaku-ts' && language !== 'rustlaser-ts')
+  if (language !== 'tsmod' && language !== 'rustlaser-ts')
     throw new ModUnsupportedError(`未対応のMod言語です: ${language}`);
   if (typeof source !== 'string') throw new ModSyntaxError('Modスクリプトの本文が必要です。');
   if (source.length > MOD_TS_LIMITS.maxSourceChars) throw new ModSyntaxError('Modスクリプトが大きすぎます。');

@@ -10,7 +10,7 @@ import {spriteFile} from './mod-source-fixture.mjs';
 const deps=process.env.RELASER_BROWSER_DEPS,wpe=process.env.RELASER_WEBKIT_PATH;
 const sourceFiles=[
  ['Sprite3 (.sprite3)','special.sprite3','sprite3',spriteFile()],
- ['Hikkaku (.ts)','first.ts','hikkaku-ts',Buffer.from("import { Project } from 'hikkaku';\nimport { whenFlagClicked, say } from 'hikkaku/blocks';\nconst project = new Project();\nconst sprite = project.createSprite('MOD-first');\nsprite.run(() => { whenFlagClicked(() => { say('hello'); }); });\nexport default project;\n")],
+ ['TSMod (.ts)','first.ts','tsmod',Buffer.from("import { Project } from 'tsmod';\nimport { whenFlagClicked, say } from 'tsmod/blocks';\nconst project = new Project();\nconst sprite = project.createSprite('MOD-first');\nsprite.run(() => { whenFlagClicked(() => { say('hello'); }); });\nexport default project;\n")],
  ['専用API (.ts)','second.ts','rustlaser-ts',Buffer.from("import { onFrame, draw } from 'rustlaser';\nonFrame(() => { draw.line(0, 0, 10, 10, 1, '#ffffff'); });\n")],
 ];
 const chartFile=Buffer.from(JSON.stringify({kind:'rustlaser-map',version:1,title:'Mod isolation',project:{targets:[

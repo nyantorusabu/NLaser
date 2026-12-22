@@ -42,20 +42,20 @@ test('Chromium: chart-local Mod sandbox runs bounded, stays offline and returns 
     const {parseModTypeScript} = await import('/mod-ts.mjs');
     const diagnostics = {};
 
-    // 1. Hikkaku TypeScript lowering + block sandbox in Chromium.
-    const hikkaku = `import { Project } from 'hikkaku';
-import { whenFlagClicked, repeat, say, join, changeVariableBy, gt, ifThen } from 'hikkaku/blocks';
+    // 1. TSMod TypeScript lowering + block sandbox in Chromium.
+    const tsmod = `import { Project } from 'tsmod';
+import { whenFlagClicked, repeat, say, join, changeVariableBy, gt, ifThen } from 'tsmod/blocks';
 const project = new Project();
 const sprite = project.createSprite('MOD-browser');
 const score = sprite.createVariable('score', 0);
 sprite.run(() => { whenFlagClicked(() => { repeat(3, () => { changeVariableBy(score, 1); ifThen(gt(score.get(), 1), () => { say(join('score ', score.get())); }); }); }); });
 export default project;
 `;
-    const hs = createModSandbox('hikkaku-ts', {text: hikkaku}, {permissions: ['looks'], limits: {stepsPerTick: 100}});
+    const hs = createModSandbox('tsmod', {text: tsmod}, {permissions: ['looks'], limits: {stepsPerTick: 100}});
     hs.start({timeMs: 0});
-    diagnostics.hikkakuSays = [];
-    for (let i = 1; i <= 5; i++) diagnostics.hikkakuSays.push(...hs.tick({timeMs: i * 50}).effects.say);
-    diagnostics.hikkakuState = hs.state();
+    diagnostics.tsmodSays = [];
+    for (let i = 1; i <= 5; i++) diagnostics.tsmodSays.push(...hs.tick({timeMs: i * 50}).effects.say);
+    diagnostics.tsmodState = hs.state();
 
     // 2. Dedicated API drawing through the shared renderer decoder.
     const api = `import { onStart, onFrame, draw, audio, input, host } from 'rustlaser';
@@ -90,9 +90,9 @@ onFrame((t: number) => {
 
     // 4. Forever loop threads stay bounded per tick and keep the page responsive.
     const foreverStart = performance.now();
-    const fs = createModSandbox('hikkaku-ts', {
-      text: `import { Project } from 'hikkaku';
-import { whenFlagClicked, forever, changeVariableBy } from 'hikkaku/blocks';
+    const fs = createModSandbox('tsmod', {
+      text: `import { Project } from 'tsmod';
+import { whenFlagClicked, forever, changeVariableBy } from 'tsmod/blocks';
 const project = new Project();
 const sprite = project.createSprite('MOD-forever');
 const n = sprite.createVariable('n', 0);
@@ -115,8 +115,8 @@ export default project;`,
     return diagnostics;
   });
 
-  assert.deepEqual(result.hikkakuSays, ['score 2', 'score 3']);
-  assert.equal(result.hikkakuState.activeThreads, 0);
+  assert.deepEqual(result.tsmodSays, ['score 2', 'score 3']);
+  assert.equal(result.tsmodState.activeThreads, 0);
   assert.deepEqual(result.apiDraw.map(command => command.type), [4, 1]);
   assert.deepEqual(result.apiDraw[1].stroke, [[0, 0], [100, 50], 2]);
   assert.deepEqual(result.apiAudio, [{type: 'play', name: 'hit', untilDone: false}]);

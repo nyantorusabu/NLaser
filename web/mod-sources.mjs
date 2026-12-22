@@ -3,13 +3,13 @@
 import {projectText,readScratchSpriteAsset} from './charts.mjs';
 import {ModError} from './mod-errors.mjs';
 import {parseModTypeScript} from './mod-ts.mjs';
-import {buildHikkakuSprite} from './mod-hikkaku.mjs';
+import {buildTsModSprite} from './mod-tsmod.mjs';
 import {compileScratchTarget} from './mod-scratch-runtime.mjs';
 
 const MiB=1024*1024;
 export const MOD_SOURCE_FORMATS=Object.freeze({
  'sprite3':Object.freeze({suffix:'.sprite3',max:8*MiB}),
- 'hikkaku-ts':Object.freeze({suffix:'.ts',max:512*1024}),
+ 'tsmod':Object.freeze({suffix:'.ts',max:512*1024}),
  'rustlaser-ts':Object.freeze({suffix:'.ts',max:512*1024}),
 });
 export const MOD_SOURCE_TOTAL_LIMIT=8*MiB,MOD_SOURCE_COUNT_LIMIT=24;
@@ -34,7 +34,7 @@ const scratchCore=new Set(('event_whenflagclicked event_whenkeypressed event_whe
 const scratchPen=new Set(('pen_clear pen_stamp pen_penDown pen_penUp pen_setPenColorToColor pen_changePenColorParamBy pen_setPenColorParamTo pen_menu_colorParam pen_changePenSizeBy pen_setPenSizeTo').split(' '));
 
 /**
- * @typedef {'sprite3'|'hikkaku-ts'|'rustlaser-ts'} ModLanguage
+ * @typedef {'sprite3'|'tsmod'|'rustlaser-ts'} ModLanguage
  * @typedef {{id:string,name:string,language:ModLanguage,bytes:ArrayBuffer}} ModSource
  */
 
@@ -111,12 +111,12 @@ function decodeTypeScript(source){
  }catch{throw Error('ModのTypeScriptファイルをUTF-8として読み込めません。');}
 }
 
-function compileTypeScript(source){
+function convertTypeScript(source){
  // A UTF-8 BOM is common in editor files; the stored bytes stay untouched.
  const text=decodeTypeScript(source).replace(/^\uFEFF/,'');
  const parsed=parseModTypeScript(source.language,text);
- if(source.language==='hikkaku-ts'){
-  const sprite=buildHikkakuSprite(parsed);
+ if(source.language==='tsmod'){
+  const sprite=buildTsModSprite(parsed);
   const program=compileScratchTarget(sprite);
   return {language:source.language,kind:'blocks',text,parsed,sprite,program};
  }
@@ -127,23 +127,23 @@ function compileTypeScript(source){
  * Compile a stored Mod source through the safe validation boundary.
  * @returns {{language:string,kind:'blocks'|'api',text?:string,parsed?:object,sprite?:object,program?:object}}
  */
-export async function compileModSource(source){
+export async function convertModSource(source){
  validateModSourceSet([source]);
  if(source.language==='sprite3'){
   const {sprite}=await readSprite(source);
   const program=compileScratchTarget(sprite);
   return {language:'sprite3',kind:'blocks',sprite,program};
  }
- return compileTypeScript(source);
+ return convertTypeScript(source);
 }
 
 export async function inspectModSource(source){
  validateModSourceSet([source]);
  if(source.language!=='sprite3'){
   try{
-   const compiled=compileTypeScript(source);
-   return {runtime:'limited-sandbox',scratchExport:compiled.language==='hikkaku-ts'?'compiled-blocks':'unsupported-language',
-    imports:compiled.parsed.imports.map(({local,module,imported,namespace})=>({local,module,imported,namespace}))};
+   const converted=convertTypeScript(source);
+   return {runtime:'limited-sandbox',scratchExport:converted.language==='tsmod'?'sprite3':'unsupported-language',
+    imports:converted.parsed.imports.map(({local,module,imported,namespace})=>({local,module,imported,namespace}))};
   }catch(error){
    if(!(error instanceof ModError))throw error;
    return {runtime:'rejected',error:error.message};
@@ -157,20 +157,20 @@ export async function inspectModSource(source){
   opcodes,unsupported,extensions,assets:[...members]};
 }
 
-// A raw .ts file never enters an SB3. Hikkaku TypeScript is lowered to
+// A raw .ts file never enters an SB3. TSMod TypeScript is lowered to
 // validated Scratch-shaped blocks; the dedicated API has no Scratch equivalent.
 export async function buildScratchModCandidate(source){
  validateModSourceSet([source]);
  if(source.language==='rustlaser-ts')return {status:'unsupported-language'};
- if(source.language==='hikkaku-ts'){
-  let compiled;
-  try{compiled=compileTypeScript(source);}
+ if(source.language==='tsmod'){
+  let converted;
+  try{converted=convertTypeScript(source);}
   catch(error){if(!(error instanceof ModError))throw error;return {status:'rejected',message:error.message};}
-  const lower=compiled.program;
+  const lower=converted.program;
   const outside=[...lower.opcodes].filter(op=>!scratchCore.has(op)&&!scratchPen.has(op));
   if(outside.length)return {status:'unsupported-blocks',blocks:outside.sort()};
   const extensions=[...lower.opcodes].some(op=>scratchPen.has(op))?['pen']:[];
-  return {status:'compiled',target:compiled.sprite,opcodes:[...lower.opcodes].sort(),extensions,assets:[]};
+  return {status:'sprite3',target:converted.sprite,opcodes:[...lower.opcodes].sort(),extensions,assets:[]};
  }
  const {file,sprite,unsupported,extensions,members}=await readSprite(source);
  if(unsupported.length)return {status:'unsupported-blocks',blocks:unsupported};
