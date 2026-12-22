@@ -692,9 +692,9 @@ export function mountChartEditor(root){
   ctx.fillStyle='#1f1f1f';ctx.fillRect(left,offY,width,20*S);
   const offset= Number(working.meta().offset)||0;
   uiText(ctx,'OFFSET',left+4*S,offY+10*S,8.5*S,44*S,'#a3a3a1','left',700);
-  ctx.strokeStyle='#5a5a5a';ctx.lineWidth=1*S;ctx.strokeRect(left+50*S,offY+2*S,64*S,16*S);
+  ctx.strokeStyle='#5a5a5a';ctx.lineWidth=1*S;ctx.strokeRect(left+50*S,offY+2*S,72*S,16*S);
   uiText(ctx,`${offset} ms`,left+56*S,offY+10*S,10*S,52*S,'#ffffff','left',700);
-  uiText(ctx,'▲▼',left+98*S,offY+10*S,8*S,16*S,'#a3a3a1','center',600);
+  uiText(ctx,'▲▼',left+104*S,offY+10*S,8*S,28*S,'#a3a3a1','center',600);
   // seekbar
   {
    const [sx,sy,sw,sh]=dock.seek,cy=sy+sh/2;

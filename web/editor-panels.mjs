@@ -647,6 +647,7 @@ export function mountEditorPanels(root,api){
     b.y=yy+trackH+4;
    }
    // live preview strip
+   b.line('プレビュー（背景・レーン・ノーツ）',{size:10.5,color:theme.sub});
    {
     const yy=b.y;const hh=30;
     b.draws.push(g=>{
@@ -655,7 +656,7 @@ export function mountEditorPanels(root,api){
      const notes=s.color.notes.kind==='int'?intToHexRgb(s.color.notes.value):'#6666ff';
      roundRect(g,0,yy,contentW,hh,theme.fieldRadius);g.fillStyle=bg;g.fill();g.strokeStyle=theme.line;g.lineWidth=1;g.stroke();
      g.fillStyle=lane;for(let i=1;i<4;i++)g.fillRect(contentW*i/4-1,yy+4,2,hh-8);
-     g.fillStyle=notes;for(let i=1;i<=4;i++){roundRect(g,contentW*i/4-9,yy+hh/2-5,18,10,3);g.fill();}
+     g.fillStyle=notes;for(let i=1;i<=4;i++){roundRect(g,contentW*(i-.5)/4-9,yy+hh/2-5,18,10,3);g.fill();}
     });
     b.y=yy+hh+8;
    }
