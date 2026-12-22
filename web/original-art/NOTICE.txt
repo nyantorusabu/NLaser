@@ -27,6 +27,12 @@ The sort direction arrows (sort-up.png / sort-down.png) are the original
 author's Re:LASER project / NYADDON archive. The IDs are
 e039981fb69fe0e9e88badc80ba464a3 and 158d7dfa7fdcab58d1c9c5a07023c5d4.
 The same CC BY-SA 2.0 attribution above applies; the game only tints them.
+
+The tutorial arrow (arrow.png, asset 176eb89592d8f154b63a5e345772db85.png,
+12x16 bitmapResolution 2, rotation center 6,8): the original `arrow` costume
+referenced by MOD-playtutorial `easyRenderer.image` in pinned project
+388537072; bytes unchanged, tinted by Canvas at runtime. The same CC BY-SA
+2.0 attribution above applies.
 EDITicon, SAVEicon, MOVEicon, HOMEicon, ADDNOTESicon: same original Re:LASER costume identifiers in pinned project 388537072; unchanged bytes verified against the original costume IDs.
 
 AUTO toggle icon (auto.png, asset 5ed6a8f44343ffc039ec7c3bbb004ad5.png,

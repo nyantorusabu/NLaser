@@ -3,7 +3,7 @@ const art={
  creator:['creator',24,10],icon:['icon',328,328],logo:['logo',49,11],
  back:['back',8,8],settings:['settings',8,8],miss:['miss',8,8],auto:['auto',7,7],
  'option-game':['option-game',8,5],'option-voice':['option-voice',6,5],
- resultCharacter:['result-character',476,206],
+ resultCharacter:['result-character',476,206],arrow:['arrow',6,8],
  'sort-up':['sort-up',3,3],'sort-down':['sort-down',3,3],
  edit:['edit',8,8],'editor-save':['editor-save',8,8],'editor-move':['editor-move',8,8],
  'editor-home':['editor-home',8,8],'editor-note':['editor-note',8,2],
