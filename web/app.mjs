@@ -13,7 +13,7 @@ import {nextPickerSortType,comparePickerSort,pickerSongRows,pickerDifficultyRows
 import {createTitleMusic} from './title-music.mjs';
 import {createMenuPreview} from './menu-preview.mjs';
 import {audioPreferences,sfxTiming} from './audio-preferences.mjs';
-import {bindSfxControls,createSfxBus,createNoteCues,createResumeCues,preloadSfxBank} from './sfx.mjs';
+import {bindSfxControls,createSfxBus,createNoteCues,createResumeCues,preloadSfxBank,defaultSfxOffsetMs} from './sfx.mjs';
 import {approvedAudio,isScratchSoundAsset} from './original-audio.mjs';
 import {drawStageText,importedGlyphsFrom,setImportedGlyphs,loadGlyphAssets} from './glyph-stage.mjs';
 import {studioProject} from './studio.mjs';
@@ -30,7 +30,7 @@ import {loadOriginalArt} from './original-art.mjs';
 import {playbackTimeMs,playEntryOpacity,LEAD_IN_BEATS,bpmAtBeat,resumeCountInPlan,firstNoteCountPlan,initialCountSchedule,firstCountDigit,skipIntroStart,tempoBeatSpanMs,presentedContextTime} from './playback-clock.mjs';
 import {PRACTICE_FADE_MS,PRACTICE_LABELS,cyclePracticeMode,normalizeSkipIntroSeconds,practiceFadeAlpha,practiceFailure,practiceRestartTargetMs,readPracticeMode,readSkipIntroMs,writePracticeMode,writeSkipIntroMs} from './practice-mode.mjs';
 import {cameraProjection, laneX, noteEdges, authoredNoteDepth, DEFAULT_SCROLL, normalizeScrollSpeed, LANE_START, LANE_END, drawPlayHud, formatScore, judgmentLife, playHudColor, drawPlaybackProgress, drawTimingErrorBar, formatTimingErrorMs, addPlaybackJudgment, progressHover, readTimingBarPreference, writeTimingBarPreference, addTimingTick, visitAuthoredNote, visitAuthoredLink, compileDrawableLinks, visitDrawableLinks, paintNotePen, touchLayoutBoundaries, normalizeTouchLayout, touchContactMask, sampleTouchRearm} from './playfield.mjs';
-import {MAX_EXACT_TOUCH_IDS,coveredProjectedLinks,pickProjectedNote,touchCanvasPoint} from './note-touch.mjs';
+import {MAX_EXACT_TOUCH_IDS,NOTE_TOUCH_SLOT,coveredProjectedLinks,pickProjectedNote,touchCanvasPoint} from './note-touch.mjs';
 import {drawPauseButton,hitPauseButton,pauseButtonLayout,drawPauseStage,drawResumeCountIn,pauseStageLayout,pauseOptionAt,PAUSE_OPTIONS,countInState} from './pause-stage.mjs';
 import {formatJustPercent,roundJustPercent,createJustPercentTracker,JUST_PERCENT_MISS_MS,readJustDisplayPreference,writeJustDisplayPreference} from './just-percent.mjs';
 import {createNyaitterAccountClient,consumeNyaitterLinkOutcome} from './nyaitter-account.mjs';
@@ -477,6 +477,36 @@ function resize(){
   if(syncCanvasGeometry()&&(phase!=='playing'||tapLayout==='note'&&(w!==canvas.width||h!==canvas.height)))draw(drawnTime);
 }
 function depthBound(a,x,inclusive=false){let l=0,r=a.length;while(l<r){const m=(l+r)>>>1;if(a[m]<x||inclusive&&a[m]===x)l=m+1;else r=m;}return l;}
+// Re-sample the projected note view at the latest played clock (pointerdown or
+// a held contact) instead of reusing the previous animation frame's depth.
+function refreshNoteTouchView(at=now()){
+ const view=noteTouchView;
+ if(!view||!records||!camera||!wasm||!Number.isFinite(at))return view;
+ const w=canvas.width,h=canvas.height;
+ if(view.w!==w||view.h!==h)return view;
+ const base=wasm.position(at),scroll=DEFAULT_SCROLL*scrollSpeed/4;
+ const zOf=n=>(n.z-base)*scroll;
+ const lo=depthBound(zValues,base+LANE_START/scroll),hi=depthBound(zValues,base+LANE_END/scroll,true);
+ const visible=[];
+ for(let j=hi-1;j>=lo;j--){
+  const n=drawOrder[j],z=authoredNoteDepth(zOf(n),n.edges.length!==0);
+  if(z!==null&&!wasm.note_state(n.index))visible.push([n,z]);
+ }
+ const spans=[];
+ visitDrawableLinks(wasm,drawableLinks,base,scroll,link=>{
+  const [i,k]=chart.edges[link],first=records[i],second=records[k];
+  spans.push([link,first,zOf(first),second,zOf(second)]);
+ });
+ noteTouchView={...view,projection:cameraProjection(camera.sample(at),w,h),visible,spans};
+ return noteTouchView;
+}
+function noteTouchSlot(view,rect){
+ const unit=view?.unit??0,width=rect?.width??0;
+ if(!(unit>0&&width>0&&canvas.width>0))return NOTE_TOUCH_SLOT;
+ // NOTE_TOUCH_SLOT is expressed at the 480-wide stage; scale it like a CSS
+ // pixel slot so high-DPR phones keep the same finger tolerance.
+ return NOTE_TOUCH_SLOT*(canvas.width/width)/unit;
+}
 function draw(t,palette,presentedAt){
   noteTouchView=null;
   const active=phase==='playing'||phase==='paused'||phase==='ended'||phase==='replay';
@@ -701,10 +731,16 @@ function setFieldTouch({pointerId,clientX,clientY},down=false){
   fieldPointers.set(pointerId,point);
   const rect=canvas.getBoundingClientRect();
   if(tapLayout==='note'){
-   if(down&&noteTouchView&&noteTouchView.w===canvas.width&&noteTouchView.h===canvas.height&&exactPresses.size<MAX_EXACT_TOUCH_IDS){
+   // A pointerdown must project the current clock (not the last painted
+   // frame's z), and a held contact that missed can still pick one note as it
+   // enters the slot and timing window (delayed pick, once per contact).
+   if((down||phase==='playing'&&point.note===null)&&noteTouchView&&noteTouchView.w===canvas.width&&noteTouchView.h===canvas.height&&exactPresses.size<MAX_EXACT_TOUCH_IDS){
+    const at=now(),view=refreshNoteTouchView(at);
     const screen=touchCanvasPoint(point,rect,canvas.width,canvas.height);
-    if(screen){
-     const id=pickProjectedNote(screen,noteTouchView,now(),wasm.touch_note_window_ms(),wasm.touch_note_candidate,exactPresses);
+    if(screen&&view){
+     const reserved=new Set(exactPresses);
+     for(const other of fieldPointers.values())if(other.note!==null)reserved.add(other.note);
+     const id=pickProjectedNote(screen,view,at,wasm.touch_note_window_ms(),wasm.touch_note_candidate,reserved,noteTouchSlot(view,rect));
      if(id!==null){point.note=id;exactPresses.add(id);}
     }
    }
@@ -712,15 +748,28 @@ function setFieldTouch({pointerId,clientX,clientY},down=false){
   }
   if(updateTouchLane(point,rect))updateKeys();
 }
-function sampleExactTouch(){
+function sampleExactTouch(at=now()){
  const notes=[...exactPresses];exactPresses.clear();
- const view=noteTouchView;
+ let view=noteTouchView;
  if(!view||view.w!==canvas.width||view.h!==canvas.height||!fieldPointers.size)return {notes,links:[]};
+ const rect=canvas.getBoundingClientRect();
+ view=refreshNoteTouchView(at)??view;
+ const reserved=new Set(notes),windowMs=wasm.touch_note_window_ms(),slot=noteTouchSlot(view,rect);
+ for(const point of fieldPointers.values()){
+  if(point.note!==null)reserved.add(point.note);
+ }
+ for(const point of fieldPointers.values()){
+  if(point.note!==null||exactPresses.size>=MAX_EXACT_TOUCH_IDS)continue;
+  const screen=touchCanvasPoint(point,rect,canvas.width,canvas.height);
+  if(!screen)continue;
+  const id=pickProjectedNote(screen,view,at,windowMs,wasm.touch_note_candidate,reserved,slot);
+  if(id!==null){point.note=id;reserved.add(id);notes.push(id);}
+ }
  const active=new Set();
  for(let i=0;i<wasm.active_link_count();i++){
   const id=wasm.active_link_index(i);if(wasm.touch_link_active(id))active.add(id);
  }
- const links=active.size?coveredProjectedLinks(fieldPointers.values(),view,active,canvas.getBoundingClientRect(),view.w,view.h):[];
+ const links=active.size?coveredProjectedLinks(fieldPointers.values(),view,active,rect,view.w,view.h):[];
  return {notes,links};
 }
 fieldElement.addEventListener('pointerdown',e=>{
@@ -824,7 +873,7 @@ function frame(stamp,firstPlaybackTime){
   for(const lane of held)keyMask|=1<<lane;
   touchInterrupted=tap.release&~keyMask;
   const heldMask=mask&~touchInterrupted, pressedMask=(pressed|(tap.repress&~keyMask))&~touchInterrupted;
-  const exact=tapEnabled&&tapLayout==='note'?sampleExactTouch():null;
+  const exact=tapEnabled&&tapLayout==='note'?sampleExactTouch(t):null;
   recordAttempt?.recorder.frame(t,heldMask,pressedMask,exact);
   pressed=0;
   const {count,palette}=judgeAndPresent(t,heldMask,pressedMask,true,exact);
@@ -1273,14 +1322,17 @@ function scheduleAttempt(epoch,requestedSkipMs,ticket,adjustment=sfxTiming.get()
   const skip=clock.skipMs>0?clock.skipMs:0;
   if(skip>0)wasm.skip_before(chart.offset+skip);
   if(announce&&initialCountEnabled){
-    const plan=firstNoteCountPlan(records,b=>wasm.beat_time(b),n=>wasm.note_state(n.index)===0);
-    // Never stretch training, an authored skip, or an automatic practice restart.
-    const canExtendPreparation=imported&&requested===0&&practiceMode==='off';
-    const count=initialCountSchedule(clock,plan,epoch,canExtendPreparation);
-    clock=count.clock;initialDisplay=count.display;
+    const plan=firstNoteCountPlan(records,b=>wasm.beat_time(b),n=>wasm.note_state(n.index)===0,inputOffset);
+    // Overlay the counts on the original start timeline. Never move the
+    // transport; beats before this epoch are simply dropped.
+    const count=initialCountSchedule(clock,plan,epoch,{sfxLeadMs:defaultSfxOffsetMs+adjustment,inputOffsetMs:inputOffset});
+    initialDisplay=count.display;
     if(initialDisplay){
-      const {steps}=initialDisplay,begin=steps[0].when;
-      resumeCues.start(effectsBus?.schedule,begin,steps.map(c=>(c.when-begin)*1000));
+      // Keep the count audible on the note hit-sound basis and never schedule
+      // a cue in the past (a beat sitting exactly on the epoch).
+      const cues=count.cues.map(when=>Math.max(when,epoch));
+      const begin=cues[0];
+      resumeCues.start(effectsBus?.schedule,begin,cues.map(w=>(w-begin)*1000));
     }
   }
   audioOrigin=clock.audioOrigin;audioStartMs=clock.audioStartMs;activeSkipMs=skip;

@@ -76,7 +76,7 @@ async function launchPage(t,name,{seed,engine='Chromium'}={}){
 }
 
 for(const engine of ['Chromium','WPE WebKit']){
- test(engine+' SKIP INTRO starts directly at the skipped point with the four-beat preroll and skips cues/notes',{skip:!deps||(engine==='WPE WebKit'&&!webkitPath),timeout:220_000},async t=>{
+ test(engine+' SKIP INTRO starts directly at the skipped point with the fixed four-second preroll and skips cues/notes',{skip:!deps||(engine==='WPE WebKit'&&!webkitPath),timeout:220_000},async t=>{
   const {page,errors}=await launchPage(t,'skip',{engine});
   const phase=phaseWaiter(page);
   const step=seconds=>page.evaluate(s=>window.step(s),seconds);
@@ -127,7 +127,8 @@ for(const engine of ['Chromium','WPE WebKit']){
     const expected=mode==='off'?[255,255,255,255]:[102,102,255,255];
     assert.deepEqual(await pixel(80,262),expected,`PRACTICE ${label} is drawn on the Canvas`);
   }
-  // Skip to chart 5.0s: 120 BPM allows 1.8s of normal playback before the target.
+  // Skip to chart 5.0s: the target arrives four seconds after launch, so the
+  // recording starts directly at 1340 ms (5140 - 3800).
   await page.getByRole('button',{name:'Skip Test',exact:true}).click();
   await phase('difficulty');
   await page.waitForFunction(()=>!document.querySelector('#song-picker').inert,null,{polling:25,timeout:8000});
@@ -137,30 +138,30 @@ for(const engine of ['Chromium','WPE WebKit']){
   let music=await page.evaluate(()=>window.musicSources().map(s=>({when:s.when,offset:s.offset,duration:s.buffer.duration,stopped:!!s.stopped})));
   assert.equal(music.length,1);
   assert.equal(music[0].when,0.2,'skip start schedules at launch + 200 ms');
-  assert.ok(Math.abs(music[0].offset-3.34)<1e-9,'recording starts directly at 3340 ms');
+  assert.ok(Math.abs(music[0].offset-1.34)<1e-9,'recording starts directly at 1340 ms');
   assert.equal(music[0].stopped,false);
   // Skipped notes (rel 500 and 1000 ms; note times 640 and 1140) produce no hit cues;
   // only the four playable notes after the 5000 ms target get cues.
   const cues=await page.evaluate(()=>window.hitCues().map(s=>({when:s.when,offset:s.offset,stopped:!!s.stopped})));
   assert.equal(cues.length,4,'hit cues for notes before the skip target are never scheduled');
-  // audioOrigin = startAt - audioStart = 0.2 - 3.34 = -3.14; cue = origin + (note_time - 90)/1000.
-  const expectedCues=[5140,5640,6140,6640].map(t=>Math.round((-3.14+(t-90)/1000)*1000)/1000);
+  // audioOrigin = startAt - audioStart = 0.2 - 1.34 = -1.14; cue = origin + (note_time - 90)/1000.
+  const expectedCues=[5140,5640,6140,6640].map(t=>Math.round((-1.14+(t-90)/1000)*1000)/1000);
   assert.deepEqual(cues.map(c=>Math.round(c.when*1000)/1000).sort((a,b)=>a-b),expectedCues);
   assert.equal(cues.every(c=>!c.stopped),true);
-  // First frame at chart rel 3000 (skipMs-2000): no MISS from the skipped notes.
+  // Early frames before the target: no MISS from the skipped notes.
   await step(0.5);
   assert.equal(await page.locator('#combo').textContent(),'');
-  await step(1.9); // chart rel 4900, still before the target
+  await step(3.5); // chart rel 4500, still before the 5000 ms target
   assert.equal(await page.locator('#combo').textContent(),'');
-  // At launch+2 s the chart time is exactly 5000 ms: the note at rel 5000 (lane 3) is JUST.
-  await page.keyboard.down('j');await step(2);await page.keyboard.up('j');
+  // At launch+4 s the chart time is exactly 5000 ms: the note at rel 5000 (lane 3) is JUST.
+  await page.keyboard.down('j');await step(4);await page.keyboard.up('j');
   assert.equal(await page.locator('#combo').textContent(),'1 COMBO');
   assert.equal(await page.locator('#play-timing-error').textContent(),'JUST 0ms');
-  await page.keyboard.down('k');await step(2.5);await page.keyboard.up('k');
-  await page.keyboard.down('d');await step(3);await page.keyboard.up('d');
-  await page.keyboard.down('f');await step(3.5);await page.keyboard.up('f');
+  await page.keyboard.down('k');await step(4.5);await page.keyboard.up('k');
+  await page.keyboard.down('d');await step(5);await page.keyboard.up('d');
+  await page.keyboard.down('f');await step(5.5);await page.keyboard.up('f');
   assert.equal(await page.locator('#combo').textContent(),'4 COMBO');
-  await step(4.1);await phase('ended');
+  await step(6.1);await phase('ended');
   assert.equal(await page.locator('#result-just').textContent(),'4');
   assert.equal(await page.locator('#result-far').textContent(),'0');
   assert.equal(await page.locator('#result-miss').textContent(),'0');
@@ -211,7 +212,7 @@ for(const engine of ['Chromium','WPE WebKit']){
   const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-7,`${a} != ${b}`);
   const at=(s,ms)=>s.when-s.offset+3+ms/1000;
   let sources=await music();
-  const initial=sources[0];near(initial.when,.2);near(initial.offset,0); // 3s native intro already covers prep
+  const initial=sources[0];near(initial.when,1);near(initial.offset,0); // fixed 4 s preroll: 4 - 3 s authored offset
   await hit('k',at(initial,500));
   await hit('d',at(initial,1000)-.08);
   assert.equal(await page.locator('#play-timing-error').textContent(),'EARLY -80ms');
@@ -226,7 +227,7 @@ for(const engine of ['Chromium','WPE WebKit']){
   assert.deepEqual(await canvasPixel(240,180),[255,255,255,255]);
   const restart=firstMiss+.55;await step(restart);
   sources=await music();assert.equal(sources.length,2);
-  near(sources[1].when,restart+.2);near(sources[1].offset,0);
+  near(sources[1].when,restart+1);near(sources[1].offset,0);
   assert.equal(await page.locator('#combo').textContent(),'');
   assert.deepEqual(await records(),{});
   await page.keyboard.press('Escape');await phase('paused');
@@ -237,13 +238,13 @@ for(const engine of ['Chromium','WPE WebKit']){
   assert.equal(await page.locator('#picker-practice').getAttribute('data-mode'),'aj');
   await page.getByRole('button',{name:/^normal\b/i}).click();await phase('playing');
   await page.waitForFunction(()=>window.musicSources().length===3,null,{polling:25,timeout:8000});
-  const aj=(await music())[2];near(aj.when,restart+.2);
+  const aj=(await music())[2];near(aj.when,restart+1);
   await hit('k',at(aj,500));assert.equal(await page.locator('#combo').textContent(),'1 COMBO');
   const early=at(aj,1000)-.08;await hit('d',early);
   assert.equal((await music())[2].stopped,true,'AJ fails on EARLY');
   await step(early+.25);await step(early+.499);assert.equal((await music()).length,3);
   const ajAgain=early+.53;await step(ajAgain);
-  sources=await music();assert.equal(sources.length,4);near(sources[3].when,ajAgain+.2);near(sources[3].offset,0);
+  sources=await music();assert.equal(sources.length,4);near(sources[3].when,ajAgain+1);near(sources[3].offset,0);
   const live=sources[3];
   for(const [key,ms] of [['k',500],['d',1000],['f',1500],['j',2000]])await hit(key,at(live,ms));
   assert.equal(await page.locator('#combo').textContent(),'4 COMBO');
@@ -252,8 +253,8 @@ for(const engine of ['Chromium','WPE WebKit']){
   await step(miss+.25);await step(miss+.499);assert.equal((await music()).length,4);
   const rewind=miss+.55;
   await step(rewind);sources=await music();assert.equal(sources.length,5);
-  const resumed=sources[4];near(resumed.when,rewind+.2);near(resumed.offset,2.2);
-  near(at(resumed,1000),rewind+2);
+  const resumed=sources[4];near(resumed.when,rewind+.2);near(resumed.offset,.2);
+  near(at(resumed,1000),rewind+4);
   const cueList=await cues();
   const liveCues=cueList.filter(c=>!c.stopped).map(c=>Math.round(c.when*1000)/1000);
   const expectedLive=[1000,1500,2000,2500,3000].map(t=>Math.round((at(resumed,t)-.09)*1000)/1000);

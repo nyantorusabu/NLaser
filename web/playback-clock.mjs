@@ -1,5 +1,7 @@
-// Scratch 2.17 used four wall-clock seconds. Ne:Laser's preparation follows
-// four musical beats; no Scratch-style pitch fast-forward.
+// Scratch 2.17 used four wall-clock seconds before the chart target. Ne:Laser
+// keeps that fixed preroll for starts; only resume from pause counts four
+// musical beats. No Scratch-style pitch fast-forward.
+export const RELASER_PREROLL_SECONDS = 4;
 const SCHEDULE_AHEAD_SECONDS = .2;
 
 // Resume from pause counts in four beats at the paused position's BPM.
@@ -87,7 +89,7 @@ export function resumeLeadInMs(bpm, tempo = [], beat = 0, beats = LEAD_IN_BEATS,
   return Math.min(max, Math.max(min, raw));
 }
 
-// Initial preparation and pause/resume use the same four-beat span.
+// Resume from pause uses four beats at the paused position's BPM.
 export function leadInMs(bpm, tempo = [], beats = LEAD_IN_BEATS, options = {}) {
   return resumeLeadInMs(bpm, tempo, 0, beats, options);
 }
@@ -102,21 +104,23 @@ export function resumeCountInPlan(bpm,tempo=[],beat=0){
 
 // Music, note times and scheduled hit sounds use one audio-zero origin.
 // Authored offset stays separate from both input calibration and SFX offset.
-export function skipIntroStart(contextTime, chartOffsetMs, skipMs, imported = true, audioDurationMs = Infinity,
-    {bpm=FALLBACK_BPM,tempo=[],targetBeat=0}={}) {
+// Imported starts always reach the chart target (beat 0 or the SKIP target)
+// four seconds after the context epoch, independent of BPM and tempo changes.
+export function skipIntroStart(contextTime, chartOffsetMs, skipMs, imported = true, audioDurationMs = Infinity) {
   const offset = Number.isFinite(Number(chartOffsetMs)) ? Number(chartOffsetMs) : 0;
   const requested = Number.isFinite(Number(skipMs)) ? Math.max(0, Number(skipMs)) : 0;
   const duration = Number.isFinite(Number(audioDurationMs)) && audioDurationMs > 0 ? Number(audioDurationMs) : Infinity;
   const skip=imported&&requested>0&&offset+requested<=duration?requested:0;
-  const prepare=imported?resumeLeadInMs(bpm,tempo,skip?targetBeat:0)/1000:SCHEDULE_AHEAD_SECONDS;
   const targetAudioMs=offset+skip;
-  // Early audio or the skipped passage can contribute to preparation. For
+  // Early audio or the skipped passage occupies part of the four seconds. For
   // normal Play always start the recording at sample zero, never cut an intro
   // just because the chart puts beat 0 further into the audio.
-  const audioStartMs=skip?Math.max(0,targetAudioMs-(prepare-SCHEDULE_AHEAD_SECONDS)*1000):0;
-  const startAt=imported?contextTime+Math.max(SCHEDULE_AHEAD_SECONDS,prepare-targetAudioMs/1000):contextTime+SCHEDULE_AHEAD_SECONDS;
+  const audioStartMs=imported&&skip?Math.max(0,targetAudioMs-(RELASER_PREROLL_SECONDS-SCHEDULE_AHEAD_SECONDS)*1000):0;
+  const startAt=imported
+    ? contextTime+Math.max(SCHEDULE_AHEAD_SECONDS,RELASER_PREROLL_SECONDS-targetAudioMs/1000)
+    : contextTime+SCHEDULE_AHEAD_SECONDS;
   return {startAt,audioStartMs,audioOrigin:startAt-audioStartMs/1000,skipMs:skip,
-    prepareMs:prepare*1000};
+    prepareMs:imported?RELASER_PREROLL_SECONDS*1000:SCHEDULE_AHEAD_SECONDS*1000};
 }
 
 export function playbackTimeMs(adjustedContextTime, musicStart, inputOffsetMs) {
@@ -145,27 +149,34 @@ export function presentedContextTime(contextNow,performanceNow,timestamp){
 
 // First actual input note on the judge's authored clock. No hit test, judgement,
 // prediction from scroll distance, or beat-clock reimplementation here.
-export function firstNoteCountPlan(records,beatTime,isPlayable=()=>true){
+// `times` and `end` are display steps on the presented-audio timeline, so the
+// judgement input calibration (`inputOffsetMs`) moves the digits with the note
+// the player actually taps. The authored beat times stay recoverable by
+// subtracting that offset for the hit-sound-aligned count cues.
+export function firstNoteCountPlan(records,beatTime,isPlayable=()=>true,inputOffsetMs=0){
   let first;
   for(const n of records)if(Number.isFinite(n.beat)&&Number.isFinite(n.time)&&isPlayable(n)&&(!first||n.time<first.time))first=n;
   if(!first)return null;
-  const times=Array.from({length:LEAD_IN_BEATS},(_,i)=>Number(beatTime(first.beat-LEAD_IN_BEATS+i)));
-  if(!times.every((v,i)=>Number.isFinite(v)&&(i===0||times[i-1]<v))||!(times.at(-1)<first.time))return null;
-  return {times,end:first.time};
+  const authored=Array.from({length:LEAD_IN_BEATS},(_,i)=>Number(beatTime(first.beat-LEAD_IN_BEATS+i)));
+  if(!authored.every((v,i)=>Number.isFinite(v)&&(i===0||authored[i-1]<v))||!(authored.at(-1)<first.time))return null;
+  const offset=Number.isFinite(inputOffsetMs)?inputOffsetMs:0;
+  return {times:authored.map(v=>v+offset),end:first.time+offset};
 }
 
-// Fresh starts may need more pre-audio time if the four preceding beats
-// exceed the existing preparation (e.g. a tempo change exactly on beat 0).
-// A seek / mid-play entry never moves the transport: only future beats count.
-export function initialCountSchedule(clock,plan,epoch,allowPrepare){
- if(!plan)return {clock,display:null};
- const earliest=clock.audioOrigin+plan.times[0]/1000;
- const shift=allowPrepare?Math.max(0,epoch-earliest):0;
- const origin=clock.audioOrigin+shift;
+// Overlay the counts on the existing start timeline without moving it. Beats
+// before `epoch` are dropped. Count cues use the authored beat times plus the
+// same `defaultSfxOffsetMs + sfxTiming` lead as the chart's hit sounds, so the
+// last count lands exactly one musical beat before the first note's hit sound.
+export function initialCountSchedule(clock,plan,epoch,{sfxLeadMs=0,inputOffsetMs=0}={}){
+ if(!plan)return {clock,display:null,cues:[]};
+ const origin=clock.audioOrigin;
+ const rawOffset=Number.isFinite(inputOffsetMs)?inputOffsetMs:0;
+ const lead=Number.isFinite(sfxLeadMs)?sfxLeadMs:0;
  const steps=plan.times.map((ms,i)=>({digit:LEAD_IN_BEATS-i,when:origin+ms/1000}))
    .filter(c=>c.when>=epoch-1e-7);
- return {clock:shift?{...clock,startAt:clock.startAt+shift,audioOrigin:origin,prepareMs:clock.prepareMs+shift*1000}:clock,
-   display:steps.length?{steps,end:origin+plan.end/1000}:null};
+ if(!steps.length)return {clock,display:null,cues:[]};
+ const cues=steps.map(({digit})=>origin+(plan.times[LEAD_IN_BEATS-digit]-rawOffset+lead)/1000);
+ return {clock,display:{steps,end:origin+plan.end/1000},cues};
 }
 export function firstCountDigit(display,at){
  if(!display||!Number.isFinite(at)||at>=display.end-1e-7)return 0;

@@ -51,7 +51,9 @@ for(const engine of ['Chromium','WPE'])test(engine+' native source, four distinc
  const u=await page.waitForFunction(()=>{const t=countAudit;return t.samples.at(-1)?.[0]>t.music?.when+2.3;},null,{timeout:14000,polling:50});await u.dispose();
  const {hits,samples,music}=await page.evaluate(()=>{const {hits,samples,music}=countAudit;return {hits,samples,music}});
  const times=hits.map(x=>x.when-music.when);assert.equal(hits.length,4);assert.equal(music.offset,0);
- const expected=[.625,1.125,1.375,1.625],end=2.125;
+ // Count cues follow the note hit-sound lead (-90 ms default): beat times
+ // 625/1125/1375/1625 ms become 535/1035/1285/1535 ms after music start.
+ const expected=[.535,1.035,1.285,1.535],end=2.125;
  for(let i=0;i<4;i++)assert.ok(Math.abs(times[i]-expected[i])<.00002);
  const proof=expected.map((s,i)=>{
   const inWin=samples.filter(([at])=>at>=music.when+s-.02&&at<music.when+s+.2);

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import test from 'node:test';
 import {cameraProjection,laneX,touchContactMask,normalizeTouchLayout} from '../web/playfield.mjs';
-import {touchCanvasPoint,hitProjectedNote,pickProjectedNote,coveredProjectedLinks} from '../web/note-touch.mjs';
+import {touchCanvasPoint,hitProjectedNote,pickProjectedNote,coveredProjectedLinks,NOTE_TOUCH_SLOT} from '../web/note-touch.mjs';
 import {createReplayRecorder,createReplayPlayer,loadReplayJudger,validateReplay,replayCanSubmitScore,replayTouchTargetsFit,replayJudgementSummary} from '../web/replay.mjs';
 
 const note=(index,beat,lane,height=0,width=1)=>({index,time:beat*500,beat,lane,height,width});
@@ -25,8 +25,10 @@ test('projected tapping selects a face at its actual height, not the lane or hid
  }
  const g=geometry(480,360,[[front,0],[{...front,index:3},0]]);
  assert.equal(hitProjectedNote(foot(geometry(480,360),ground,0),g.projection,g.unit,front,0),false,'same authored lane at wrong y is not a tap');
+ assert.equal(hitProjectedNote(foot(geometry(480,360),ground,0),g.projection,g.unit,front,0,NOTE_TOUCH_SLOT),false,'the finger slot still rejects a clearly different height in the same lane');
  const [raisedX]=foot(g,front,0),[,groundY]=foot(g,ground,0);
  assert.equal(hitProjectedNote([raisedX,groundY],g.projection,g.unit,front,0),false,'even the identical screen X does not bypass projected Y');
+ assert.equal(hitProjectedNote([raisedX,groundY],g.projection,g.unit,front,0,NOTE_TOUCH_SLOT),false);
  const pick=(t,reserved=new Set())=>pickProjectedNote(foot(g,front,0),g,t,133,()=>true,reserved);
  assert.equal(pick(1000),3,'paint-front wins same-time overlap');
  assert.equal(pick(1000,new Set([3])),1,'a second pointer can take the other chord note');
@@ -35,6 +37,27 @@ test('projected tapping selects a face at its actual height, not the lane or hid
  assert.equal(hitProjectedNote([240,180],gone,1,front,0),false,'behind the camera does not hit');
  assert.equal(normalizeTouchLayout('dynamic'),'note');
  assert.equal(touchContactMask(240,{left:0,width:480,height:360},[],'note'),0);
+});
+
+test('a near miss inside the finger slot picks the note only after exact shapes fail',()=>{
+ const g=geometry(480,360),eligible=()=>true;
+ const [x,y]=foot(g,ground,0);
+ // 10 stage units above the ground note's centre: outside the exact face/pen
+ // (its half depth is about 5 px and the pen about 3 px), inside the 18 px slot.
+ const near=[x,y-10];
+ assert.equal(hitProjectedNote(near,g.projection,g.unit,ground,0),false);
+ assert.equal(hitProjectedNote(near,g.projection,g.unit,ground,0,NOTE_TOUCH_SLOT),true);
+ assert.equal(pickProjectedNote(near,g,1000,133,eligible,new Set()),0);
+ // The same offset still misses outside the timing window.
+ assert.equal(pickProjectedNote(near,g,1200,133,eligible,new Set()),null);
+ // Exact projection wins even when another slot note is nearer in time.
+ const exactAt=note(5,2.2,1,0); // same lane/height, time 1100
+ const g2=geometry(480,360,[[ground,0],[exactAt,0]]);
+ assert.equal(pickProjectedNote(foot(g2,ground,0),g2,1000,133,eligible,new Set()),0);
+ // Two candidates inside the slot choose the nearest time (paint order on tie).
+ const other=note(6,2.2,1,0);
+ const g3=geometry(480,360,[[ground,0],[other,0]]);
+ assert.equal(pickProjectedNote(near,g3,1040,133,eligible,new Set()),0);
 });
 
 test('moving link coverage follows the active projected slice and exact link id',()=>{

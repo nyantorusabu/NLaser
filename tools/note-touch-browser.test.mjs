@@ -18,6 +18,12 @@ const catalogue=parseProject({targets:[{isStage:true},{name:'main',
  ]]},sounds:[{name:'Note Touch Study',md5ext:asset}]}]});
 assert.deepEqual(catalogue.charts[0].edges,[[4,5],[6,7]]);
 
+const slotCatalogue=parseProject({targets:[{isStage:true},{name:'main',
+ lists:{chart:['songsdata',['#Slot Study/120/0','*EASY/1',
+  '2/1/0/1/null','4/2/0/1/null',
+  'cam/0/0/abs/-14/130/-200/0/-15/16',
+ ]]},sounds:[{name:'Slot Study',md5ext:asset}]}]});
+
 for(const [engine,mode] of [['Chromium','scratch'],['WPE WebKit','native']]){
  test(engine+' '+mode+': real touch chooses raised note; moving Long needs x/y tracking; skips, keyboard and replay',{skip:!deps||engine!=='Chromium'&&!wpe,timeout:150_000},async t=>{
   const {createNe013Handler}=await import('../dist/server/index.js');
@@ -112,3 +118,71 @@ for(const [engine,mode] of [['Chromium','scratch'],['WPE WebKit','native']]){
   assert.deepEqual(errors,[]);
  });
 }
+
+test('Chromium scratch: a finger slot accepts a near miss and one delayed held pick',{skip:!deps,timeout:120_000},async t=>{
+ const {createNe013Handler}=await import('../dist/server/index.js');
+ const packed=createNe013Handler({mountPath:'/'});
+ const server=createServer(async(req,res)=>{
+  const url=new URL(req.url,'http://127.0.0.1'),reference=fixtureOriginal(slotCatalogue,url);
+  if(reference){res.setHeader('content-type',reference[1]);res.end(reference[0]);return;}
+  const response=await packed.fetch(new Request(url));
+  res.writeHead(response.status,Object.fromEntries(response.headers));res.end(Buffer.from(await response.arrayBuffer()));
+ }).listen(0,'127.0.0.1');
+ t.after(()=>{server.closeAllConnections();server.close();});await once(server,'listening');
+ const {chromium}=await import(pathToFileURL(join(deps,'playwright-core/index.mjs')));
+ const browser=await chromium.launch({executablePath:process.env.RELASER_CHROMIUM_PATH,args:['--disable-quic']});
+ t.after(()=>browser.close());
+ const page=await browser.newPage({viewport:{width:480,height:640},deviceScaleFactor:1,hasTouch:true,reducedMotion:'reduce'});
+ const errors=[];page.on('pageerror',error=>errors.push(error.message));
+ await routeScratchFixtureAudio(page);
+ await initWithFixtureAudio(page,()=>{
+  localStorage.setItem('rustlaser-screen-mode','scratch');
+  localStorage.setItem('rustlaser-touch-layout','dynamic');
+  localStorage.setItem('rustlaser-offset','0');
+  window.sourceTime=t=>{const source=fixtureAudio.music().at(-1);fixtureAudio.time=source.when-source.offset+t/1000;};
+ },'scratch',{playClock:true});
+ const wait=phaseWaiter(page);
+ await page.goto('http://127.0.0.1:'+server.address().port);await wait('title',45000);
+ await page.getByRole('button',{name:'PRESS START'}).click();await wait('packs');
+ await page.getByRole('button',{name:'Re:LASER'}).click();await wait('songs');
+ await page.getByRole('button',{name:'Slot Study'}).click();await wait('difficulty');
+ const skip=page.locator('#picker-skip-intro');await skip.fill('0');await skip.press('Tab');
+ await page.getByRole('button',{name:/^EASY\b/i}).click();await wait('playing',25000);
+ await page.evaluate(async()=>{
+  const p=await import('/playfield.mjs');
+  const canvas=document.querySelector('#canvas'),field=document.querySelector('#game-field');
+  const rect=canvas.getBoundingClientRect(),projection=p.cameraProjection([-14,130,-200,0,-15,16],canvas.width,canvas.height);
+  window.notePoint=(lane,height,z=0)=>{const [x,y]=projection.point([p.laneX(lane),height*.75,z]);return {x:rect.left+x*rect.width/canvas.width,y:rect.top+y*rect.height/canvas.height};};
+  const capture=field.setPointerCapture.bind(field);
+  field.setPointerCapture=id=>{if(id!==443)capture(id);};
+  window.longContact=(kind,p)=>field.dispatchEvent(new PointerEvent('pointer'+kind,{
+   bubbles:true,cancelable:true,pointerType:'touch',pointerId:443,clientX:p.x,clientY:p.y,isPrimary:true,
+   buttons:kind==='up'?0:1,
+  }));
+ });
+ const at=t=>page.evaluate(t=>{sourceTime(t);fixturePlayClock.paint();},t);
+ const point=(lane,height)=>page.evaluate(([lane,height])=>notePoint(lane,height),[lane,height]);
+ // 1) Tap 10 px above the note centre: outside the exact projected face/pen,
+ //    inside the 18-stage-unit finger slot, still judged JUST at t=1000.
+ await at(1000);const p0=await point(1,0);
+ await page.touchscreen.tap(p0.x,p0.y-10);
+ await at(1000.1);
+ // 2) Hold the second note's hit position long before the timing window. The
+ //    pointerdown must not pick; a single delayed pick happens only once the
+ //    moving note enters the slot inside the 133 ms window.
+ await at(1700);const p1=await point(2,0);
+ await page.evaluate(p=>longContact('down',p),p1);
+ await at(1700);
+ for(let t=1720;t<=2000;t+=20)await at(t);
+ await page.evaluate(()=>longContact('up',{x:1,y:1}));
+ await at(2100);await at(2600);await wait('ended');
+ assert.deepEqual(await page.evaluate(()=>['just','far','miss'].map(key=>document.querySelector('#result-'+key).textContent)),['2','0','0']);
+ const rows=await page.evaluate(async()=>{const lib=await import('/replay-library.mjs');const list=await lib.listReplayHistory();return list.length?lib.readReplay(list[0].id):null;});
+ assert.ok(rows);
+ const presses=rows.frames.filter(row=>row[3]?.length);
+ assert.deepEqual(presses.flatMap(row=>row[3]),[0,1],'one exact note per contact; the near miss and delayed pick each chose once');
+ assert.equal(presses.length,2);
+ assert.ok(presses[0][0]>=990&&presses[0][0]<=1010,'slot tap press at '+presses[0][0]);
+ assert.ok(presses[1][0]>=1867&&presses[1][0]<=2001,'delayed pick only inside the timing window at '+presses[1][0]);
+ assert.deepEqual(errors,[]);
+});
