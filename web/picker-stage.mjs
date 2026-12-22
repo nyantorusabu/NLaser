@@ -112,20 +112,28 @@ export function pickerLayout(w,h,mode,phase,isAll=false,uiStyle='nelaser'){
  const {width,height,sx,sy,px,py}=uiStageViewport(w,h,mode);
  const edge=0;
  const isDifficulty=phase==='difficulty',isSongs=phase==='songs';
- const top=isDifficulty||isSongs?104:11;
+ // WS1: the Maps header is gone on every picker screen (user decision
+ // 2026-12-22 22:44 JST, B1/B3). The song list starts at the top edge:
+ // top=11 puts the first row centre at 37, the original
+ // MENU.scroll.senkyoku rest position (scroll 143). No header band, no
+ // back plate, no header chips; railStart is the packs value everywhere.
+ const top=11;
  const right=width-20;
- const header=isDifficulty||isSongs?[0,0,width,95]:null;
- const railTop=header?header[3]:0;
- const railStart=header?railTop+22:RAIL_START;
+ const header=null;
+ const railTop=0;
+ const railStart=RAIL_START;
  return {sx,sy,px,py,width,height,mode,wipeWidth:width,wipeHeight:height,edge,top,right,first:top+26,isDifficulty,isSongs,header,railTop,
   rail:[railStart,Math.max(0,height-railStart-RAIL_END_PAD)],
   rows:[edge+LEFT,top,right-edge-LEFT,height-top],
   controls:{
-   ...(header?{'pick-back':[64,8,86,70],
+   // Sort stays at the original rightBar position, now inside the list
+   // area instead of a header row; the white chip is the original's
+   // 50x20 rect centred (450,20).
+   ...((isDifficulty||isSongs)?{
     'picker-sort-type':[right-35,10,30,20],'picker-sort-order':[right-5,10,20,20]}:{}),
-   // Unified FILTER chip in the header row, aligned with the sort wedge (same
-   // 20-unit height) instead of a floating pill under it.
-   ...(isAll?{'picker-filter':[right-42-96-8,10,96,20]}:{}),
+   // FILTER (Ne:Laser-only, the original has none) sits in the list
+   // footer, below the rows, together with sort (B3: inside the list).
+   ...(isAll?{'picker-filter':[right-96,height-30,96,20]}:{}),
    'picker-edit':[0,Math.max(0,height-90),110,90],
    ...(isDifficulty?{'picker-song-info':[4,116,80,32]}:{}),
    // 2.17 MENU.draw.leftBar/o|: centre (30,25), size 60×50. The flat skin owns its full rectangular plate.
@@ -228,57 +236,22 @@ export function drawPicker(ctx,L,state){
  const {width,height,edge,top,right,first,isDifficulty,isSongs}=L;
  const motion=state.motion??{rows:0,top:0,left:0,right:0};
  ctx.fillStyle=white;ctx.fillRect(0,0,width,height);
- // The scrolling header (back, title, sort and view controls) follows the
- // authored top motion; the left operation panel and right scroll rail stay
- // fixed so neither disappears during a selection transition.
- ctx.save();ctx.translate(0,motion.top);
- if(L.header){
-  ctx.fillStyle=flat?nodeInk:blue;ctx.fillRect(...L.header);
-  // The gear is painted and hit-tested above the bar. Keep the enlarged
-  // song Back artwork clear of that independently operable corner.
-  const backX=isSongs?Math.max(100,L.controls['picker-settings'][2]+36):edge+100;
-  const filterChip=L.controls['picker-filter'];
-  // Clear title-return button: a labelled flat plate around the authored
-  // back arrow. Only this plate is tappable; header whitespace stays inert.
-  const backBox=L.controls['pick-back'];
-  if(backBox){
-   const [bx,by,bw,bh]=backBox,bhot=state.hover==='pick-back'||state.focus==='pick-back';
-   if(flat){ctx.fillStyle=bhot?active:nodeInk;ctx.fillRect(bx,by,bw,bh);}
-   else{ctx.fillStyle=bhot?active:white;ctx.beginPath();ctx.roundRect(bx,by,bw,bh,4);ctx.fill();}
-   const backColor=flat?nodeInk:bhot?white:ink;
-   drawOriginalArt(ctx,'back',bx+bw/2,by+29,560,{color:backColor});
-   text(ctx,state.backLabel??(isSongs?'タイトル':'一覧へ'),bx+bw/2,by+bh-13,8.5,bw-12,'center',backColor);
-   if(state.focus==='pick-back')focus(ctx,bx,by,bw,bh);
-  }
-  const backEnd=backBox?backBox[0]+backBox[2]:0;
-  const titleLeft=isSongs?(backBox?backEnd+14:backX+50):edge+164;
-  text(ctx,state.title,titleLeft,isSongs?54:60,isSongs?23:18,right-titleLeft-48-(filterChip?filterChip[2]+12:0),'left','#fff');
-  if(filterChip){
-   // Flat header chip aligned with the sort wedge: same white rectangle, ink
-   // pixel label. Selected/active fills with the vivid menu blue.
-   const [x,y,w,h]=filterChip,hot=state.hover==='picker-filter'||state.focus==='picker-filter';
-   const activeFilter=Boolean(state.filterCount);
-   if(flat){ctx.fillStyle=activeFilter?active:hot?NODE_CHROME.blue:white;ctx.fillRect(x,y,w,h);}
-   else{
-    ctx.beginPath();ctx.roundRect(x,y,w,h,2);
-    ctx.fillStyle=activeFilter?active:hot?'#dfeaff':white;ctx.fill();
-   }
-   const label='FILTER'+(activeFilter?' '+state.filterCount:'');
-   if(flat)nodeLabel(ctx,label,x+w/2,y+h/2,9.5,w-10,'center',activeFilter?white:nodeInk);
-   else text(ctx,label,x+w/2,y+h/2,9.5,w-10,'center',activeFilter?white:hot?active:ink);
-   if(state.focus==='picker-filter')focus(ctx,x,y,w,h);
-  }
- }
- ctx.restore();
+ // WS1: no header on any picker screen. The left operation panel and
+ // right scroll rail stay fixed and are painted below; the rows start at
+ // the top edge (top=11).
  // Fixed left operation panel: OFFSET, SKIP INTRO, PRACTICE and the EDIT disk
  // ignore the row/rail transition motion and stay painted on every selection
  // screen, including the Paint/Pack list.
  if(flat){ctx.fillStyle=side;ctx.fillRect(edge,110,88,height-110);}
  else{
-  ctx.fillStyle=blue;ctx.beginPath();
-  ctx.moveTo(edge,110);ctx.lineTo(edge+80,140);
-  ctx.quadraticCurveTo(edge+88,143,edge+88,150);
-  ctx.lineTo(edge+88,height);ctx.lineTo(edge,height);ctx.closePath();ctx.fill();
+  // Original MENU.draw.leftBar l~/C/ma: two 15-wide lines and a 125-wide
+  // fill, drawn as round-capped pen strokes. The round join at the slope's
+  // foot is the gentle curve the single angular polygon lacked.
+  ctx.strokeStyle=blue;ctx.lineCap='round';ctx.lineJoin='round';
+  ctx.lineWidth=15;ctx.beginPath();
+  ctx.moveTo(edge,120);ctx.lineTo(edge+80,149);ctx.lineTo(edge+80,height);ctx.stroke();
+  ctx.lineWidth=125;ctx.beginPath();
+  ctx.moveTo(edge+20,187);ctx.lineTo(edge+20,height);ctx.stroke();
  }
  const field=L.controls['picker-skip-intro'],practiceBox=L.controls['picker-practice'];
  const [sx,sy,sw,sh]=field,[px,py,pw,ph]=practiceBox;
@@ -317,7 +290,15 @@ export function drawPicker(ctx,L,state){
  if(state.focus==='picker-practice')focus(ctx,...practiceBox);
  const gear=state.hover==='picker-settings'?active:side;
  if(flat){ctx.fillStyle=gear;ctx.fillRect(...L.controls['picker-settings']);}
- else poly(ctx,gear,[[0,0],[edge+62,0],[edge+62,34],[0,58]]);
+ else{
+  // Original MENU.draw.leftBar g?/g@/o}: two 15-wide grey lines and a
+  // 108-wide dot at the corner, behind the settings icon. Same backing as
+  // the original's left-panel gear, now that the header band is gone.
+  ctx.strokeStyle=gear;ctx.lineCap='round';ctx.lineJoin='round';
+  ctx.lineWidth=15;ctx.beginPath();
+  ctx.moveTo(edge,50);ctx.lineTo(edge+55,30);ctx.lineTo(edge+55,0);ctx.stroke();
+  ctx.fillStyle=gear;ctx.beginPath();ctx.arc(edge,0,54,0,Math.PI*2);ctx.fill();
+ }
  drawOriginalArt(ctx,'settings',edge+30,22,400,{color:nodeInk});
  if(state.focus==='picker-settings')focus(ctx,...L.controls['picker-settings']);
  // Replay history shortcut: the original scoreboard circle slot above the
@@ -434,12 +415,16 @@ export function drawPicker(ctx,L,state){
  if(isSongs||isDifficulty){
   // MENU.draw.rightBar aZO/aZ[ draws a single square white chip containing
   // independent sort_type and sort_order hit regions above the scroll rail.
+  // The classic base is the original's strokes, not a polygon: the 40-wide
+  // grey rail (already painted above) plus l[/l] two 15-wide lines and the
+  // IY 108-wide dot at the corner. The white chip is the original's 50x20
+  // rect, so it sits inside its base by construction.
   if(flat)poly(ctx,active,[[right-42,0],[width,0],[width,40],[right-30,40],[right-42,28]]);
   else{
-   ctx.fillStyle=side;ctx.beginPath();
-   ctx.moveTo(right-42,0);ctx.lineTo(width,0);ctx.lineTo(width,55);
-   ctx.lineTo(right-35,37);ctx.quadraticCurveTo(right-42,34,right-42,28);
-   ctx.closePath();ctx.fill();
+   ctx.strokeStyle=side;ctx.lineCap='round';ctx.lineJoin='round';
+   ctx.lineWidth=15;ctx.beginPath();
+   ctx.moveTo(width,50);ctx.lineTo(right-35,30);ctx.lineTo(right-35,0);ctx.stroke();
+   ctx.fillStyle=side;ctx.beginPath();ctx.arc(width,0,54,0,Math.PI*2);ctx.fill();
   }
   const [chipX,chipY,typeWidth,chipHeight]=L.controls['picker-sort-type'];
   const chipWidth=typeWidth+L.controls['picker-sort-order'][2];
@@ -450,6 +435,23 @@ export function drawPicker(ctx,L,state){
   drawOriginalArt(ctx,state.sortOrder==='↓'?'sort-down':'sort-up',right+5,20,
    state.hover===order?250:300,{color:flat?nodeInk:state.hover===order?active:side});
   for(const id of [type,order])if(state.focus===id)focus(ctx,...L.controls[id]);
+ }
+ // FILTER chip in the list footer (B3: inside the list, with sort), painted
+ // above the scrolling rows in the fixed section. Same white rectangle and
+ // ink pixel label as before, only the position changed.
+ const filterChip=L.controls['picker-filter'];
+ if(filterChip){
+  const [x,y,w,h]=filterChip,hot=state.hover==='picker-filter'||state.focus==='picker-filter';
+  const activeFilter=Boolean(state.filterCount);
+  if(flat){ctx.fillStyle=activeFilter?active:hot?NODE_CHROME.blue:white;ctx.fillRect(x,y,w,h);}
+  else{
+   ctx.beginPath();ctx.roundRect(x,y,w,h,2);
+   ctx.fillStyle=activeFilter?active:hot?'#dfeaff':white;ctx.fill();
+  }
+  const label='FILTER'+(activeFilter?' '+state.filterCount:'');
+  if(flat)nodeLabel(ctx,label,x+w/2,y+h/2,9.5,w-10,'center',activeFilter?white:nodeInk);
+  else text(ctx,label,x+w/2,y+h/2,9.5,w-10,'center',activeFilter?white:hot?active:ink);
+  if(state.focus==='picker-filter')focus(ctx,x,y,w,h);
  }
 
  const [railStart,railHeight]=L.rail;
@@ -786,8 +788,7 @@ export function mountPickerStage(root,canvas,getWasm,options={}){
    uiStyle:document.body.dataset.uiStyle,
    filterCount:+(elements['picker-filter']?.dataset.count??0),
    editMode:elements['picker-edit']&&!elements['picker-edit'].hidden?elements['picker-edit'].getAttribute('aria-pressed')==='true':null,
-   title:root.querySelector('#pick-title').textContent,offset:root.querySelector('#offset-readout').textContent,
-   backLabel:document.body.dataset.phase==='songs'?(root.dataset.all==='true'?'タイトル':'もどる'):'一覧へ',
+   offset:root.querySelector('#offset-readout').textContent,
    skipIntro:elements['picker-skip-intro']?.value,practice:elements['picker-practice']?.dataset.mode??'off',
    practiceLabel:elements['picker-practice']?.textContent?.replace(/^PRACTICE\s*/,''),
    autoPlay:elements['picker-auto']?.getAttribute('aria-pressed')==='true',

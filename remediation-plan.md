@@ -108,6 +108,21 @@
 - Tests: existing picker tests updated (no PACKS / split-row / `.open`
   assumptions); new tests for header absence, list starting at top, sort
   and settings reachability, portrait + landscape + 4:3 + Full.
+- Done: header gone on every picker screen (list top=11, first row
+  centre 37), rail redrawn as the original three strokes, sort at the
+  original positions, FILTER in the list footer `[right-96, height-30,
+  96, 20]`, AUTO/history anchors kept, EDIT single-draw and ACCOUNT
+  absence verified in portrait/landscape/4:3/Full screenshots.
+  Evidence: picker subset 25 tests, 20 pass, 0 fail, 5 skipped (WPE
+  WebKit); `cargo test --locked` 35 passed; `sh build.sh` and
+  `node tools/package.mjs` succeed; `git diff --check` clean.
+  Notes: `picker-exit-browser` had to drop its 503 audio-failure
+  recovery — the chart/audio are preloaded at boot and no play-time
+  fetch exists to fail (audio now loads via the relay, not
+  `assets.scratch.mit.edu/.../get`); the test now covers the exit
+  animation, cancel, and starts-once instead. Pre-existing stale
+  `'Pack一覧'` / `'#picker-packs'` references in other tests were left
+  untouched.
 
 ### WS2 — Screen transitions (white circular wipe + entry motions)
 - Title→songs: restore the original white circular wipe (white circle
@@ -297,3 +312,13 @@
   API for Mods; B6 hit-sound provenance permanently settled, never
   reopen. WS1/WS4/WS5/WS7 sections and Tasks.md D03 updated to match;
   WS1 agent notified of B1/B3.
+- 2026-12-22 23:49 JST: WS1 done on branch `muse/remediation-1222`
+  (unpushed). Header removed on every picker screen; rail redrawn as the
+  original three strokes; sort at original positions; FILTER in the list
+  footer; AUTO/history anchors kept; EDIT single-draw and ACCOUNT absence
+  verified in portrait/landscape/4:3/Full screenshots. Picker subset 25
+  tests, 20 pass, 0 fail, 5 skipped (WPE WebKit); cargo 35 passed; build
+  and package succeed. `picker-exit-browser` drops the 503 audio-failure
+  recovery (audio is preloaded at boot; no play-time fetch exists to
+  fail). Tasks.md D01/D06 updated. Full-suite regression count is being
+  established before the commits land.
