@@ -50,9 +50,12 @@ export const MOD_KNOWN_DISABLED_CHANNELS = Object.freeze({
 // 0.25-4x zoom; anything outside is clamped, never rejected, so a wild Mod
 // cannot break the playfield.
 export const MOD_LENS_BOUNDS = Object.freeze({offsetX: 480, offsetY: 360, minZoom: 0.25, maxZoom: 4});
+// The Mod writes list items as Scratch values, so lens items arrive as
+// strings ("-50", "0.7917"); coerce before clamping, falling back to the
+// neutral value when the text is not a finite number.
 const clamp = (value, min, max, fallback) => {
-  const n = Number.isFinite(value) ? value : fallback;
-  return Math.max(min, Math.min(max, n));
+  const n = Number(value);
+  return Math.max(min, Math.min(max, Number.isFinite(n) ? n : fallback));
 };
 
 /** Clamp a raw [offsetX, offsetY, zoom] lens to the visual-only bounds. */

@@ -1,0 +1,120 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {originalOracle} from './mod-scratch-trace.mjs';
+import {decodeModDrawCommands} from '../web/mod-renderer.mjs';
+import {createTutorialModSession, TUTORIAL_MOD_PERMISSIONS, TUTORIAL_MOD_MAX_SUBTICKS} from '../web/mod-play.mjs';
+
+const CHART = {modReferences: ['how2play']};
+const KEY_CODES = ['KeyD', 'KeyF', 'KeyJ', 'KeyK'];
+const CAMERA_AXES = [0, 250, 80, 0, -90, 0];
+const fakeWasm = (beat = ms => ms / 100, axes = [...CAMERA_AXES]) => ({
+  chart_beat: beat,
+  camera_event_axis: i => axes[i],
+});
+
+async function startSession(wasm = fakeWasm()) {
+  const session = await createTutorialModSession({chart: CHART, wasm, keyCodes: KEY_CODES, enabled: true});
+  assert.ok(session);
+  assert.equal(session.start(), true);
+  return session;
+}
+
+test('session stays off unless enabled and the chart references how2play', async () => {
+  assert.equal(await createTutorialModSession({chart: CHART, wasm: fakeWasm(), keyCodes: KEY_CODES}), null);
+  assert.equal(await createTutorialModSession({chart: {modReferences: []}, wasm: fakeWasm(), keyCodes: KEY_CODES, enabled: true}), null);
+  assert.equal(await createTutorialModSession({chart: {modReferences: ['how2mod']}, wasm: fakeWasm(), keyCodes: KEY_CODES, enabled: true}), null);
+  assert.equal(await createTutorialModSession({chart: CHART, wasm: {}, keyCodes: KEY_CODES, enabled: true}), null);
+  const session = await createTutorialModSession({chart: CHART, wasm: fakeWasm(), keyCodes: KEY_CODES, enabled: true});
+  assert.deepEqual(session.sandbox.permissions, [...TUTORIAL_MOD_PERMISSIONS]);
+});
+
+test('two ticks run setup then draw, matching the oracle rows and lens', {skip: !process.env.RELASER_REFERENCE}, async () => {
+  const bytes = readFileSync(process.env.RELASER_REFERENCE);
+  assert.equal(createHash('sha256').update(bytes).digest('hex'), '7eff6921b08fdabab94f8c197926375140614bdaf63ad2d5adf6ef882d8b2b68');
+  const oracle = originalOracle(JSON.parse(bytes));
+  const session = await startSession();
+  const first = session.tick({chartMs: 0});
+  assert.equal(first.framesCompleted, 1);
+  assert.deepEqual(first.drawRows, []);
+  for (const haku of [50, 183.09]) {
+    const {rows, camera} = oracle.traceTutorial(haku, ['d', 'f', 'j', 'k']);
+    const result = session.tick({chartMs: haku * 100});
+    assert.deepEqual(result.drawRows, decodeModDrawCommands(rows), `haku=${haku} rows`);
+    // The oracle keeps Scratch text; the session lens is the same values
+    // coerced to numbers for cameraProjection. The host axes the loader
+    // pushes are numbers (wasm returns numbers); the Mod-written lens items
+    // stay Scratch text. Compare values, not representations.
+    assert.deepEqual(session.lens, camera.slice(6, 9).map(Number), `haku=${haku} lens`);
+    assert.deepEqual(session.sandbox.snapshot().lists['3D.camera'].map(String), camera.map(String), `haku=${haku} camera list`);
+  }
+  // At haku 400 no frame range is active, so draw() writes no lens: in
+  // continuous play the lens persists from the last frame that wrote it
+  // (the oracle resets the camera per call, so its 0/0/1 there is the reset
+  // value, not a Mod write). The rows still match the oracle.
+  const {rows} = oracle.traceTutorial(400, ['d', 'f', 'j', 'k']);
+  const last = session.tick({chartMs: 400 * 100});
+  assert.deepEqual(last.drawRows, decodeModDrawCommands(rows), 'haku=400 rows');
+  assert.deepEqual(session.lens, [-50, 37.5, 0.7917], 'haku=400 lens persists');
+  assert.deepEqual(session.sandbox.snapshot().lists['3D.camera'].map(String),
+    ['0', '250', '80', '0', '-90', '0', '-50', '37.5', '0.7917'], 'haku=400 camera list');
+  assert.equal(session.state().framesCompleted, 4);
+});
+
+test('host camera axes refresh each tick while the Mod lens survives the push', async () => {
+  const axes = [...CAMERA_AXES];
+  const session = await startSession(fakeWasm(undefined, axes));
+  session.tick({chartMs: 0});
+  const drawn = session.tick({chartMs: 5000});
+  assert.ok(drawn.drawRows.length > 0);
+  const lensAfterDraw = session.lens.slice();
+  assert.notDeepEqual(lensAfterDraw, [0, 0, 1]);
+  axes[1] = 100; axes[4] = -45;
+  session.tick({chartMs: 6000});
+  const camera = session.sandbox.snapshot().lists['3D.camera'];
+  assert.deepEqual(camera.slice(0, 6), axes);
+  // At haku 60 no frame range is active, so the Mod itself resets the lens
+  // to 0/0/1 (as Scratch text); the session lens is the numeric form.
+  assert.deepEqual(camera.slice(6, 9).map(Number), session.lens);
+});
+
+test('draw paints the tick rows through the glyph stage; no rows means no paint', async () => {
+  const session = await startSession();
+  const calls = [];
+  const ctx = new Proxy({}, {get: (_, name) => (...args) => calls.push([name, ...args]),
+    set: (_, name, value) => (calls.push([name, value]), true)});
+  session.draw(ctx, 960, 720);
+  assert.deepEqual(calls, []);
+  session.tick({chartMs: 0});
+  session.tick({chartMs: 5000});
+  session.draw(ctx, 960, 720);
+  const fills = calls.filter(x => x[0] === 'fillText').map(x => x[1]);
+  assert.ok(fills.includes('d') && fills.includes('k'));
+  // drawStageText issues one fillText per letter; the tutorial text is
+  // readable only in the joined call order.
+  assert.ok(fills.join('').includes('いくわよ'));
+});
+
+test('a host error disables the Mod for the chart and never throws out', async () => {
+  let fail = false;
+  const session = await startSession(fakeWasm(ms => { if (fail) throw Error('wasm down'); return ms / 100; }));
+  session.tick({chartMs: 0});
+  fail = true;
+  assert.equal(session.tick({chartMs: 5000}), null);
+  assert.equal(session.state().disabled, true);
+  assert.equal(session.state().error?.message, 'wasm down');
+  assert.equal(session.tick({chartMs: 6000}), null);
+  session.draw(new Proxy({}, {get: () => () => { throw Error('must not paint'); }}), 960, 720);
+  assert.equal(session.start(), false);
+  assert.equal(session.stop(), false);
+});
+
+test('stop broadcasts stopPlayer and ends the session', async () => {
+  const session = await startSession();
+  session.tick({chartMs: 0});
+  assert.equal(session.stop(), true);
+  assert.equal(session.state().started, false);
+  assert.equal(session.tick({chartMs: 5000}), null);
+  assert.equal(TUTORIAL_MOD_MAX_SUBTICKS, 32);
+});

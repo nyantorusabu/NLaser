@@ -209,6 +209,13 @@ export function drawModCommands(ctx, list, width, height, camera) {
   paintModCommands(ctx,decodeModDrawCommands(list),width,height,camera);
 }
 
+// Paint commands already decoded by a sandbox tick. The loader keeps the
+// decoded rows from its tick instead of re-parsing the raw 20-cell list.
+export function drawModDrawCommands(ctx, commands, width, height, camera) {
+  if (!Array.isArray(commands)) return;
+  paintModCommands(ctx, commands, width, height, camera);
+}
+
 function paintModCommands(ctx,commands,width,height,camera) {
   // No implicit camera for callers using only the original 2D commands.
   const hasCamera=typeof camera?.toCamera==='function';

@@ -37,8 +37,10 @@ arbitrary variable name matching case-insensitive.
 readable tutorial channels. It does not pass the WASM exports, typed-array
 memory, DOM, network, storage, or a general JS object for a Scratch program to
 execute. No loader or runtime uses this module yet. The original tutorial
-writes camera items 7/8/9 for screen X, screen Y, and zoom, and resets them to
-`0/0/1`. The next step is an explicit bounded *visual-only* lens output,
+writes camera items 7/8/9 for screen X, screen Y, and zoom inside `frame()`
+when a frame window is active, and resets them to `0/0/1` when the chart is
+inside the tutorial span but no window is active; outside the span the last
+lens persists. The next step is an explicit bounded *visual-only* lens output,
 applied to projection after the trusted camera sample. It must not let a Mod
 change the six Rust camera axes, chart clock, or score.
 

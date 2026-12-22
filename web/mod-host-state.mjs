@@ -24,6 +24,11 @@ function scratchKey(code){
  if(code==='Space')return 'space';
  throw TypeError('Invalid Re:LASER lane key');
 }
+
+// A lane key code (KeyboardEvent.code) as the Scratch key name the original
+// uses in PLAYER.keys.config and sensing_keypressed. The loader feeds the
+// currently held lanes in this form.
+export {scratchKey as scratchKeyName};
 function finite(value,label){
  if(typeof value!=='number'||!Number.isFinite(value))throw RangeError('Invalid Mod host '+label);
  return value;

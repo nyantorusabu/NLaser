@@ -22,6 +22,8 @@ test('lens bounds clamp wild Mod output instead of rejecting it',()=>{
   assert.deepEqual(boundLens([10,-20,2]),[10,-20,2]);
   assert.deepEqual(boundLens([]),[0,0,1]);
   assert.deepEqual(boundLens(['a',null,NaN]),[0,0,1]);
+  // The Mod writes list items as Scratch text; string numbers coerce.
+  assert.deepEqual(boundLens(['-50','37.5','0.7917']),[-50,37.5,0.7917]);
 });
 
 test('camera merge keeps host axes and the Mod lens apart',()=>{
