@@ -31,7 +31,7 @@ import {loadOriginalArt} from './original-art.mjs';
 import {playbackTimeMs,playEntryOpacity,LEAD_IN_BEATS,bpmAtBeat,resumeCountInPlan,firstNoteCountPlan,initialCountSchedule,firstCountDigit,skipIntroStart,tempoBeatSpanMs,presentedContextTime} from './playback-clock.mjs';
 import {PRACTICE_FADE_MS,PRACTICE_LABELS,cyclePracticeMode,normalizeSkipIntroSeconds,practiceFadeAlpha,practiceFailure,practiceRestartTargetMs,readPracticeMode,readSkipIntroMs,writePracticeMode,writeSkipIntroMs} from './practice-mode.mjs';
 import {cameraProjection, laneX, noteEdges, authoredNoteDepth, DEFAULT_SCROLL, normalizeScrollSpeed, LANE_START, LANE_END, drawPlayHud, formatScore, judgmentLife, playHudColor, drawPlaybackProgress, drawTimingErrorBar, formatTimingErrorMs, addPlaybackJudgment, progressHover, readTimingBarPreference, writeTimingBarPreference, addTimingTick, visitAuthoredNote, visitAuthoredLink, compileDrawableLinks, visitDrawableLinks, paintNotePen, touchLayoutBoundaries, normalizeTouchLayout, touchContactMask, sampleTouchRearm} from './playfield.mjs';
-import {MAX_EXACT_TOUCH_IDS,NOTE_TOUCH_SLOT,coveredProjectedLinks,pickProjectedNote,touchCanvasPoint} from './note-touch.mjs';
+import {MAX_EXACT_TOUCH_IDS,NOTE_TOUCH_SLOT,indexTouchChains,jointTargets,coveredProjectedLinks,pickProjectedNote,touchCanvasPoint} from './note-touch.mjs';
 import {drawPauseButton,hitPauseButton,pauseButtonLayout,drawPauseStage,drawResumeCountIn,pauseStageLayout,pauseOptionAt,PAUSE_OPTIONS,countInState} from './pause-stage.mjs';
 import {formatJustPercent,roundJustPercent,createJustPercentTracker,JUST_PERCENT_MISS_MS,readJustDisplayPreference,writeJustDisplayPreference} from './just-percent.mjs';
 import {createNyaitterAccountClient,consumeNyaitterLinkOutcome} from './nyaitter-account.mjs';
@@ -491,6 +491,7 @@ function routeChart(c){
   records=c.notes.map((n,i)=>({...n,index:i,z:wasm.note_z(i),time:wasm.note_time(i),edges:[]}));
   noteCues=c===practice?null:createNoteCues(records);
   c.edges.forEach(([i,j],link)=>{records[i].longHead=true;records[i].edges.push([j,link]);records[j].edges.push([i,link]);});
+  indexTouchChains(records,c.edges);
   drawableLinks=compileDrawableLinks(c.edges,records);
   drawOrder=records.slice().sort((a,b)=>a.z-b.z);
   zValues=drawOrder.map(n=>n.z);
@@ -537,6 +538,7 @@ function refreshNoteTouchView(at=now()){
  for(let j=hi-1;j>=lo;j--){
   const n=drawOrder[j],z=authoredNoteDepth(zOf(n),n.edges.length!==0);
   if(z!==null&&!wasm.note_state(n.index))visible.push([n,z]);
+  else if(z===null&&n.joint&&Math.abs(n.time-at)<=wasm.touch_note_window_ms()&&wasm.touch_note_candidate(n.index))visible.push([n,0]);
  }
  const spans=[];
  visitDrawableLinks(wasm,drawableLinks,base,scroll,link=>{
@@ -644,6 +646,13 @@ function draw(t,palette,presentedAt,target=null){
       ctx.restore();
     };
     drawNoteLayer(true,laneColor);
+    if(tapEnabled&&tapLayout==='note'&&noteColor&&scene==='playing'){
+      ctx.save();ctx.globalAlpha*=.24;ctx.fillStyle=ctx.strokeStyle=noteColor;ctx.lineCap='round';
+      for(const [note] of visible){
+        if(note.height>0&&Math.abs(note.time-t)<=wasm.touch_note_window_ms())visitAuthoredNote(note,0,true,edge);
+      }
+      ctx.restore();
+    }
     drawNoteLayer(false,noteColor);
     if(!target&&noteColor&&tapEnabled&&tapLayout==='note'&&(scene==='playing'||pausedInfo?.resuming)&&!practiceFade&&
       (playEntryEpoch===null||playEntryOpacity(audio.currentTime-playEntryEpoch)<.99)){
@@ -808,7 +817,12 @@ function setFieldTouch({pointerId,clientX,clientY},down=false){
      const reserved=new Set(exactPresses);
      for(const other of fieldPointers.values())if(other.note!==null)reserved.add(other.note);
      const id=pickProjectedNote(screen,view,at,wasm.touch_note_window_ms(),wasm.touch_note_candidate,reserved,noteTouchSlot(view,rect));
-     if(id!==null){point.note=id;exactPresses.add(id);}
+     if(id!==null){
+      point.note=id;
+      if(records[id].joint)point.jointChain=records[id].chain;
+      point.pending=jointTargets(id,screen,view,records,at,wasm.touch_note_window_ms(),wasm.touch_note_candidate,reserved,noteTouchSlot(view,rect));
+      for(const target of point.pending)if(exactPresses.size<MAX_EXACT_TOUCH_IDS)exactPresses.add(target);
+     }
     }
    }
    return;
@@ -826,17 +840,24 @@ function sampleExactTouch(at=now()){
   if(point.note!==null)reserved.add(point.note);
  }
  for(const point of fieldPointers.values()){
-  if(point.note!==null||exactPresses.size>=MAX_EXACT_TOUCH_IDS)continue;
+  if(point.note!==null||notes.length>=MAX_EXACT_TOUCH_IDS)continue;
   const screen=touchCanvasPoint(point,rect,canvas.width,canvas.height);
   if(!screen)continue;
   const id=pickProjectedNote(screen,view,at,windowMs,wasm.touch_note_candidate,reserved,slot);
-  if(id!==null){point.note=id;reserved.add(id);notes.push(id);}
+  if(id!==null){
+   point.note=id;
+   if(records[id].joint)point.jointChain=records[id].chain;
+   for(const target of jointTargets(id,screen,view,records,at,windowMs,wasm.touch_note_candidate,reserved,slot)){
+    if(notes.length>=MAX_EXACT_TOUCH_IDS)break;
+    reserved.add(target);notes.push(target);
+   }
+  }
  }
  const active=new Set();
  for(let i=0;i<wasm.active_link_count();i++){
   const id=wasm.active_link_index(i);if(wasm.touch_link_active(id))active.add(id);
  }
- const links=active.size?coveredProjectedLinks(fieldPointers.values(),view,active,rect,view.w,view.h):[];
+ const links=active.size?coveredProjectedLinks(fieldPointers.values(),view,active,rect,view.w,view.h,slot):[];
  return {notes,links};
 }
 fieldElement.addEventListener('pointerdown',e=>{
@@ -850,7 +871,7 @@ fieldElement.addEventListener('pointermove',e=>{
 });
 for(const type of ['pointerup','pointercancel','lostpointercapture']) {
  fieldElement.addEventListener(type,e=>{
-  if(type==='pointercancel')exactPresses.delete(fieldPointers.get(e.pointerId)?.note);
+  if(type==='pointercancel')for(const id of fieldPointers.get(e.pointerId)?.pending??[])exactPresses.delete(id);
   fieldPointers.delete(e.pointerId);
   if(fingers.delete(e.pointerId))updateKeys();
  });

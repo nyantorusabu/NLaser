@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import test from 'node:test';
 import {cameraProjection,laneX,touchContactMask,normalizeTouchLayout} from '../web/playfield.mjs';
-import {touchCanvasPoint,hitProjectedNote,pickProjectedNote,coveredProjectedLinks,NOTE_TOUCH_SLOT} from '../web/note-touch.mjs';
+import {touchCanvasPoint,hitProjectedNote,pickProjectedNote,coveredProjectedLinks,NOTE_TOUCH_SLOT,indexTouchChains,jointTargets,JOINT_TOUCH_SLOT} from '../web/note-touch.mjs';
 import {createReplayRecorder,createReplayPlayer,loadReplayJudger,validateReplay,replayCanSubmitScore,replayTouchTargetsFit,replayJudgementSummary} from '../web/replay.mjs';
 
 const note=(index,beat,lane,height=0,width=1)=>({index,time:beat*500,beat,lane,height,width});
@@ -43,7 +43,7 @@ test('a near miss inside the finger slot picks the note only after exact shapes 
  const g=geometry(480,360),eligible=()=>true;
  const [x,y]=foot(g,ground,0);
  // 10 stage units above the ground note's centre: outside the exact face/pen
- // (its half depth is about 5 px and the pen about 3 px), inside the 18 px slot.
+ // (its half depth is about 5 px and the pen about 3 px), inside the finger slot.
  const near=[x,y-10];
  assert.equal(hitProjectedNote(near,g.projection,g.unit,ground,0),false);
  assert.equal(hitProjectedNote(near,g.projection,g.unit,ground,0,NOTE_TOUCH_SLOT),true);
@@ -108,4 +108,27 @@ test('real WASM exact notes, wrong-identity coverage, keyboard coexistence, V2 r
  frame(broken,1500,0,0,{notes:[3],links:[]});
  frame(broken,1710,0,0,{notes:[],links:[1]});
  assert.equal(broken.active_link_count(),0,'nonexistent/unrelated edge cannot hold by lane');
+});
+
+test('joints have a larger touch area and cover only connected in-range branches',()=>{
+ const records=[note(0,1,2),note(1,2,2),note(2,2,2,120),note(3,2,4),note(4,2,2,90),note(5,4,2)];
+ const edges=[[0,1],[1,2],[1,3],[1,5]];
+ records.forEach(n=>n.edges=[]);
+ edges.forEach(([a,b],i)=>{records[a].edges.push([b,i]);records[b].edges.push([a,i])});
+ indexTouchChains(records,edges);
+ assert.equal(records[1].joint,true);
+ assert.equal(records[0].joint,false);
+ assert.ok(JOINT_TOUCH_SLOT>NOTE_TOUCH_SLOT&&NOTE_TOUCH_SLOT>18);
+ const g={projection:cameraProjection([0,130,-200,0,-15,0],480,360),unit:1,visible:records.map(n=>[n,0])};
+ const at=foot(g,records[1],0);
+ const lower=[at[0],at[1]+43];
+ const pick=n=>pickProjectedNote(lower,{...g,visible:[[n,0]]},1000,133,()=>true,new Set());
+ assert.equal(pick(records[1]),1);
+ assert.equal(pick({...records[1],joint:false}),null);
+ assert.deepEqual(jointTargets(1,at,g,records,1000,133,()=>true,new Set(),24),[1,2]);
+ assert.deepEqual(jointTargets(1,at,g,records,1000,133,()=>true,new Set([2]),24),[1]);
+ const contact={clientX:at[0],clientY:at[1],jointChain:records[1].chain};
+ g.spans=[[0,records[1],-10,records[2],10],[1,records[2],-10,records[2],10],[2,records[3],-10,records[3],10],[3,records[4],-10,records[4],10]];
+ const links=coveredProjectedLinks([contact,contact],g,new Set([0,1,2,3]),{left:0,top:0,width:480,height:360},480,360,24);
+ assert.deepEqual(links,[0,1]);
 });

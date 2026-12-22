@@ -3,12 +3,49 @@ import {LANE_END,NOTE_HALF_DEPTH,noteEdges,projectNotePen,visitAuthoredNote} fro
 import {MAX_EXACT_TOUCH_IDS} from './replay.mjs';
 export {MAX_EXACT_TOUCH_IDS};
 
-// Slack around the exact projected note in stage units (18 at a 480-wide
+// Slack around the exact projected note in stage units (24 at a 480-wide
 // stage is about 18 CSS px; the app converts the current canvas scale so a
 // phone finger still gets a comparable CSS-pixel slot). It expands the whole
 // projected face/pen rather than the lane, so a clearly different height in
 // the same lane stays a miss.
-export const NOTE_TOUCH_SLOT=18;
+export const NOTE_TOUCH_SLOT=24;
+export const JOINT_TOUCH_SLOT=40;
+
+// Mark only joints with both incoming and outgoing links. Group branches once
+// at chart load, so matching a held contact never walks an entire long chain.
+export function indexTouchChains(records,edges){
+ const seen=new Set();
+ for(const [from,to] of edges){
+  records[from].hasNext=true;records[to].hasPrev=true;
+ }
+ for(const note of records){
+  if(!note.edges.length||seen.has(note))continue;
+  const queue=[note];seen.add(note);
+  for(const next of queue){
+   next.chain=note.index;next.joint=Boolean(next.hasNext&&next.hasPrev);
+   for(const [i] of next.edges){
+    if(seen.has(records[i]))continue;
+    seen.add(records[i]);queue.push(records[i]);
+   }
+  }
+ }
+}
+function horizontalHit(x,projection,note,depth,reach){
+ const [l,r]=noteEdges(note.lane,note.width);
+ const y=note.height*.75;
+ const segment=projection.segment([l,y,depth],[r,y,depth]);
+ return Boolean(segment&&x>=Math.min(segment[0][0],segment[1][0])-reach&&x<=Math.max(segment[0][0],segment[1][0])+reach);
+}
+export function jointTargets(id,point,{visible,projection,unit},records,at,window,eligible,reserved,slot){
+ const picked=records[id],out=[id];
+ if(!picked?.joint)return out;
+ for(const [note,depth] of visible){
+  if(out.length>=MAX_EXACT_TOUCH_IDS)break;
+  if(note.chain!==picked.chain||note.index===id||reserved.has(note.index)||!eligible(note.index)||Math.abs(note.time-at)>window)continue;
+  if(horizontalHit(point[0],projection,note,depth,slot*unit))out.push(note.index);
+ }
+ return out;
+}
 
 export function touchCanvasPoint({clientX,clientY},{left,top,width,height},w,h){
  if(!(width>0&&height>0&&w>0&&h>0))return null;
@@ -66,7 +103,7 @@ export function pickProjectedNote(point,{projection,unit,visible},t,window,eligi
   for(let i=visible.length-1;i>=0;i--){
    const [note,z]=visible[i],dt=Math.abs(note.time-t);
    if(!(dt<=window)||dt>=delta||reserved.has(note.index)||!eligible(note.index))continue;
-   if(hitProjectedNote(point,projection,unit,note,z,margin)){id=note.index;delta=dt;}
+   if(hitProjectedNote(point,projection,unit,note,z,note.joint?margin*JOINT_TOUCH_SLOT/NOTE_TOUCH_SLOT:margin)){id=note.index;delta=dt;}
   }
   return id;
  };
@@ -76,7 +113,7 @@ export function pickProjectedNote(point,{projection,unit,visible},t,window,eligi
  if(exact!==null)return exact;
  return Number.isFinite(slot)&&slot>0?pick(slot):null;
 }
-function spanDistance(point,projection,unit,[,from,a,to,b]){
+function spanDistance(point,projection,unit,[,from,a,to,b],slot=0){
  const near=Math.min(a,b),far=Math.max(a,b);
  if(far<-.001||near>LANE_END)return Infinity;
  const depth=Math.max(0,near),back=Math.min(far,depth+2*NOTE_HALF_DEPTH,LANE_END);
@@ -87,22 +124,43 @@ function spanDistance(point,projection,unit,[,from,a,to,b]){
   return {left:[left,y,z],right:[right,y,z],thin:Math.abs(width-.12)<1e-6};
  };
  const first=cross(depth),last=cross(Math.max(depth,back));
- if(first.thin&&last.thin)return penDistance(point,projection,unit,first.left,last.left);
+ if(first.thin&&last.thin)return penDistance(point,projection,unit,first.left,last.left,slot);
  const corners=[first.left,last.left,last.right,first.right];
  if(containsFace(point,projection.polygon(corners)))return 0;
- return Math.min(...corners.map((p,i)=>penDistance(point,projection,unit,p,corners[(i+1)%4])));
+ return Math.min(...corners.map((p,i)=>penDistance(point,projection,unit,p,corners[(i+1)%4],slot)));
 }
 
-export function coveredProjectedLinks(points,{projection,unit,spans},active,rect,w,h){
+export function coveredProjectedLinks(points,{projection,unit,spans},active,rect,w,h,slot=0){
  const result=new Set();
  for(const contact of points){
   if(result.size>=MAX_EXACT_TOUCH_IDS)break;
   const point=touchCanvasPoint(contact,rect,w,h);if(!point)continue;
   let best=null,bestHead=null,distance=Infinity;
+  const jointReach=slot*JOINT_TOUCH_SLOT/NOTE_TOUCH_SLOT;
+  let chain=contact.jointChain;
+  if(chain===undefined&&slot>0){
+   for(const [id,,a,to,b] of spans){
+    if(!active.has(id)||!to.joint||b<0||b>NOTE_HALF_DEPTH*2)continue;
+    if(hitProjectedNote(point,projection,unit,to,b,jointReach)){
+     chain=to.chain;contact.jointChain=chain;break;
+    }
+   }
+  }
+  if(chain!==undefined){
+   for(const [id,head,a,tail,b] of spans){
+    if(result.size>=MAX_EXACT_TOUCH_IDS)break;
+    if(result.size>=MAX_EXACT_TOUCH_IDS)break;
+    if(!active.has(id)||head.chain!==chain)continue;
+    const f=a===b?0:Math.max(0,Math.min(1,-a/(b-a)));
+    const lerp=k=>head[k]+(tail[k]-head[k])*f;
+    if(horizontalHit(point[0],projection,{lane:lerp('lane'),width:lerp('width'),height:lerp('height')},0,jointReach*unit))result.add(id);
+   }
+   continue;
+  }
   for(const span of spans){
    const [id,head]=span;
    if(!active.has(id)||result.has(id))continue;
-   const d=spanDistance(point,projection,unit,span);
+   const d=spanDistance(point,projection,unit,span,slot);
    if(d===Infinity)continue;
    if(id===contact.link){best=id;break;}
    const prior=best!==null&&bestHead===contact.note;
