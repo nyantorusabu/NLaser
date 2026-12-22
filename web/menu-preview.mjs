@@ -1,6 +1,6 @@
 // The Scratch menu controller lives in Rust. This adapter only translates
 // named tracks to handles and owns the browser's source/decoder lifetime.
-export function createMenuPreview({engine,audio,volume,settings,decode,discard}){
+export function createMenuPreview({engine,audio,volume,settings,decode,discard,blocked}){
  let sequence=0,wanted=null,audible=null,playing=null,started=null;
  let output=null,ready=null,loading=null,prepared=null,raf=0,last=null,exitAt=null;
  function disconnect(){
@@ -64,13 +64,23 @@ export function createMenuPreview({engine,audio,volume,settings,decode,discard})
     }catch{source?.disconnect();}
    }else if(!loading&&started!==wanted)load(wanted);
   }
-  if(exitAt!==null&&now-exitAt>=800)return;
+  if(exitAt!==null&&now-exitAt>=800){
+   // The 0.8s play-exit fade is over: stop the preview source instead of
+   // leaving it playing silently to the end of its buffer. Clearing started
+   // lets a later wake() reload and restart the same track on demand.
+   disconnect();started=null;
+   return;
+  }
   if(exitAt!==null||!wasm.menu_music_settled(inSettings)){
    raf=requestAnimationFrame(frame);
   }
  }
  function wake(){
-  if(wanted&&!raf){last=performance.now();raf=requestAnimationFrame(frame);}
+  // A blocked phase (the title screen, where the title music owns audio)
+  // must never start a preview, even when a track is still wanted: stray
+  // wake() calls from audio unlock, volume changes and state changes would
+  // otherwise play the preview over the title music.
+  if(wanted&&!raf&&!blocked?.()){last=performance.now();raf=requestAnimationFrame(frame);}
  }
  function request(track,{replay=false}={}){
   const wasm=engine();

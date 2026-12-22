@@ -1,6 +1,7 @@
 import {drawScratchText,loadGlyphAssets,onGlyphAssets,setStageTextMode} from './glyph-stage.mjs';
 import {drawOriginalArt,loadOriginalArt} from './original-art.mjs';
 import {glyph,uiStageViewport,titleWipeScale} from './picker-stage.mjs';
+import {titleGlitchFrame} from './title-glitch.mjs';
 import {mountTitleAudio} from './title-audio.mjs';
 
 const versionPattern=/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
@@ -93,8 +94,24 @@ export function mountTitleStage(root,canvas,wasm,onMusic=()=>{}){
    drawOriginalArt(ctx,'icon',-150,-50,state.iconSize,{color:'#aaccff',angle:state.angle});
    // Same authored zoom, baseline and palette; the original logo bitmap is
    // retained as original artwork, not turned into an apparent new brand.
+   // The wordmark itself glitches like the original costume's broken bottom
+   // rows: frame-varying offset, colour shift, ghost copy and speckles.
+   // The icon/logo overlap is authored in the original and stays as placed.
+   const glitch=titleGlitchFrame(reduce.matches?0:now-initial,{reducedMotion:reduce.matches});
    const wordmarkWidth=state.zoom*99/200;
-   glyph(ctx,brand,20,state.logoY,wordmarkWidth/Array.from(brand).length,wordmarkWidth,'center','#6666ff');
+   const wordmarkSize=wordmarkWidth/Array.from(brand).length;
+   if(glitch.ghostAlpha>0){
+    ctx.save();ctx.globalAlpha=glitch.ghostAlpha;
+    glyph(ctx,brand,20+glitch.ghostDx,state.logoY,wordmarkSize,wordmarkWidth,'center',glitch.ghostColor);
+    ctx.restore();
+   }
+   ctx.save();ctx.translate(glitch.dx,glitch.dy);
+   glyph(ctx,brand,20,state.logoY,wordmarkSize,wordmarkWidth,'center',glitch.color);
+   ctx.restore();
+   for(const speckle of glitch.speckles){
+    ctx.fillStyle=speckle.color;
+    ctx.fillRect(20+speckle.x,state.logoY+speckle.y,speckle.w,speckle.h);
+   }
    ctx.save();ctx.globalAlpha=state.press;glyph(ctx,'PRESS START',0,50,12,260,'center','#777');ctx.restore();
    ctx.save();ctx.translate(-cornerX,cornerY);audioPanel.draw(ctx);ctx.restore();
    if(document.activeElement===start && start.matches(':focus-visible')){

@@ -214,6 +214,7 @@ function rememberImportedRecordings(pack,validated,{freshLocal}){
 const menuPreview=createMenuPreview({
  engine:()=>wasm,audio:()=>audio,volume:()=>audioPreferences.get('music'),
  settings:()=>phase==='settings',decode:decodeTrack,discard:discardTrackDecode,
+ blocked:()=>phase==='title',
 });
 try {
  const saved=globalThis.localStorage?.getItem('rustlaser-screen-mode');
