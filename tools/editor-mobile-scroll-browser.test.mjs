@@ -38,7 +38,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' scrolls the timeline
   const tap=name=>button(name).tap({timeout:20000});
   await page.goto(address);
   await page.locator('#boot-loader').waitFor({state:'hidden',timeout:50000});
-  await tap('PRESS START');await phase('packs');
+  await tap('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
   await tap('Manage Package');await phase('nyaddon');
   await page.locator('#project').setInputFiles({name:'offset-grid.rlmap',mimeType:'application/json',
    buffer:await readFile(new URL('./fixtures/rustlaser-example.rlmap',import.meta.url))});

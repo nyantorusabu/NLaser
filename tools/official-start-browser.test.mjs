@@ -49,7 +49,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' starts the packaged 
   assert.equal(await page.locator('.entry-content').evaluate(el=>getComputedStyle(el,'::before').content),'none');
   await page.waitForFunction(()=>!document.querySelector('#start').disabled&&!document.querySelector('.entry').classList.contains('title-intro'),null,{polling:30,timeout:20000});
   await page.getByRole('button',{name:'PRESS START'}).tap();
-  await wait('packs');
+  await wait('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await wait('packs');
   assert.equal(await page.locator('body').getAttribute('data-screen-mode'),'native');
   const back=page.locator('#pick-back');
   const checkPacksBack=async()=>{

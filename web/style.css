@@ -86,7 +86,7 @@ body:not([data-phase=title]) .entry{display:none}
 .song-picker button{opacity:0;-webkit-tap-highlight-color:transparent}
 .song-picker input#picker-skip-intro{position:absolute;opacity:0;min-width:0;min-height:0;margin:0;padding:0;border:0;background:transparent;color:transparent;caret-color:transparent;font-size:16px;z-index:1;appearance:textfield;-moz-appearance:textfield}
 .song-picker input#picker-skip-intro::-webkit-outer-spin-button,.song-picker input#picker-skip-intro::-webkit-inner-spin-button{appearance:none;margin:0}
-body:not([data-phase=songs]):not([data-phase=difficulty]) :is(#picker-practice,#picker-skip-intro){display:none}
+body:not([data-phase=songs]):not([data-phase=difficulty]):not([data-phase=packs]) :is(#picker-practice,#picker-skip-intro){display:none}
 .song-picker button svg{display:none}
 .song-picker:is(.pick-entering,.pick-exiting) :is(button,input,#pick-list,.pick-scroll-rail){pointer-events:none}
 .song-picker button[id]{position:absolute;min-width:0;min-height:0;padding:0;z-index:1}
@@ -100,7 +100,7 @@ body[data-ui-style=nodenote]:is([data-phase=songs],[data-phase=difficulty]) #pic
 body[data-phase=settings] :is(.field,.song-picker,.entry){display:none}
 /* Original OPTION stage drawing lives in Canvas. DOM is only the native
    input/focus, readout and scroll layer, shared by all settings panels. */
-.settings-stage{width:100%;height:100dvh;position:relative;overflow:hidden;background:#fff}
+.settings-stage{width:100%;height:100dvh;position:relative;overflow:hidden;background:#fff;--settings-safe-bottom:env(safe-area-inset-bottom,0px)}
 #settings-canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;aspect-ratio:auto}
 .settings-stage :is(.settings-head,.settings-body,.settings-nav,.timing-controls,.timing-controls>div,.key-guide,.screen-modes,#settings-panels,#settings-view-panel){display:contents}
 .settings-stage :is(h2,legend,.timing-controls label,.key-guide>span,#settings-status,.timing-controls output){position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
@@ -142,8 +142,6 @@ body[data-screen-mode=scratch]:is([data-picker-exit],:not([data-phase=playing],[
  width:min(100vw,calc(100dvh * 4 / 3));height:min(100dvh,calc(100vw * 3 / 4));overflow:hidden
 }
 body[data-screen-mode=scratch] :is(.entry,.song-picker,.result,.settings-stage){height:100%;min-height:0}
-
-body[data-phase=packs] :is(#offset-minus,#offset-plus){display:none}
 
 body[data-phase=editor] :is(.entry,.field,.song-picker,#status,.keys){display:none}
 #chart-editor{position:relative;width:100%;height:100dvh;overflow:hidden;background:#fff}

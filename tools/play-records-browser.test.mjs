@@ -102,7 +102,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' saves record on resu
   await begin('HARD 4');await result();await back();
   assert.equal(await record('HARD 4'),'0 F · 1回');
   await page.close();page=await context.newPage();
-  await go();await tap('PRESS START');await phase('packs');
+  await go();await tap('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
   await tap(filename);await phase('songs');await tap('Local Count');await phase('difficulty');
   assert.equal(await record('EASY 2'),'1000000 AJ · 2回');
   assert.equal(await record('HARD 4'),'0 F · 1回');

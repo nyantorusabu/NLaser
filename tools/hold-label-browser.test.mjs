@@ -63,7 +63,7 @@ for(const [engine,mode] of [['Chromium','scratch'],['WPE WebKit','native']]){
     },mode,{playClock:true});
     const wait=phaseWaiter(page),click=name=>page.getByRole('button',{name,exact:true}).click();
     await page.goto(url);await wait('title',45000);
-    await click('PRESS START');await wait('packs');await click('Re:LASER');await wait('songs');
+    await click('PRESS START');await wait('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await wait('packs');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');await click('Re:LASER');await wait('songs');
     await page.evaluate(async()=>{
      const {default:glyphs}=await import('./original-glyphs.mjs');
      const just=[...'just'].map(char=>glyphs[char].slice(0,4).join(','));

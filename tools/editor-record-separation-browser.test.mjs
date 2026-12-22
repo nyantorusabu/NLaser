@@ -88,7 +88,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' keeps edited-chart r
   };
   await page.goto(address);
   await page.locator('#boot-loader').waitFor({state:'hidden',timeout:50000});
-  await tap('PRESS START');await phase('packs');
+  await tap('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
   await tap('Manage Package');await phase('nyaddon');
   await page.locator('#project').setInputFiles({name:'record-sep.rlmap',mimeType:'application/json',
    buffer:await readFile(new URL('./fixtures/rustlaser-example.rlmap',import.meta.url))});

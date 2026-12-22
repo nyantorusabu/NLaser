@@ -30,7 +30,7 @@ for(const engine of ['chromium','webkit'])test(engine+' packed game: result → 
  };
  const click=name=>page.getByRole('button',{name,exact:true}).click();
  await page.goto('http://127.0.0.1:'+server.address().port);await page.locator('#boot-loader').waitFor({state:'hidden',timeout:85000});
- await click('PRESS START');await phase('packs');await click('Re:LASER');await phase('songs');
+ await click('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');await click('Re:LASER');await phase('songs');
  await click(song);await phase('difficulty');await page.getByRole('button',{name:/^EASY\b/i}).click();
  await phase('playing');await phase('ended');const score=()=>page.locator('#result-score').textContent();
  const a=await score();const history=()=>page.evaluate(async()=>(await (await import('/replay-library.mjs')).listReplayHistory()).length);

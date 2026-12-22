@@ -78,15 +78,13 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' animates nanido_out 
   const step=ms=>page.evaluate(ms=>window.stepUi(ms),ms);
   const wait=phase=>page.waitForFunction(x=>document.body.dataset.phase===x,phase,{polling:25,timeout:7000});
   const picker=page.locator('#song-picker'), stop=page.locator('#stop');
-  const easy=page.getByRole('button',{name:/^easy/i}),hard=page.getByRole('button',{name:/^hard/i});
+  const easy=page.getByRole('button',{name:'ライアーダンサー EASY 3 Re:LASER',exact:true}),hard=page.getByRole('button',{name:'ライアーダンサー HARD 11 Re:LASER',exact:true});
   const pixel=()=>page.locator('#picker-canvas').evaluate(c=>
     [136,196].map(y=>[...c.getContext('2d').getImageData(142,y,1,1).data].slice(0,3)));
   await step(2600);
   await page.locator('#start').tap();
-  await step(801);await wait('packs');
-  await page.getByRole('button',{name:'Re:LASER',exact:true}).tap();await wait('songs');
-  await step(600);await page.getByRole('button',{name:'ライアーダンサー',exact:true}).tap();await step(600);await wait('difficulty');
-  await step(600);
+  await step(801);await step(0);await wait('songs');
+  await step(650); // finish the title landing ring and Map list entrance
 
   const chartRequested=page.waitForRequest(r=>r.url().includes('/api/original-chart/'));
   await easy.tap();await chartRequested;
@@ -105,12 +103,12 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' animates nanido_out 
   assert.equal(await picker.isVisible(),false);
   assert.equal(await stop.isVisible(),true);
   assert.equal(await page.locator('#status').textContent(),'音源を読み込み中…');
-  await stop.tap();await wait('difficulty');releaseCancelledAudio();
+  await stop.tap();await wait('songs');releaseCancelledAudio();
   assert.deepEqual(await page.evaluate(()=>chartStarts),[]);
 
   await step(600);
   const failed=page.waitForResponse(r=>r.url().endsWith(asset+'/get')&&r.status()===503);
-  await easy.tap();await failed;await wait('difficulty');
+  await easy.tap();await failed;await wait('songs');
   await page.locator('#status').getByText('再生できません', {exact:false}).waitFor();
   assert.equal(await picker.evaluate(el=>el.inert),false);
   assert.deepEqual(await page.evaluate(()=>chartStarts),[]);

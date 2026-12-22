@@ -100,7 +100,8 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' starts the editor re
  const btn=name=>page.getByRole('button',{name,exact:typeof name==='string'});
  const tap=name=>btn(name).tap();
  await phase('title',50000);
- await tap('PRESS START');await phase('packs');
+ await tap('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
+ await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
  await tap('Re:LASER');await phase('songs');await tap(title);await phase('difficulty');
  await tap('EDIT');await tap(/^EASY\b/i);await phase('editor');
  const style=page.getByRole('combobox',{name:'Edit Style'});

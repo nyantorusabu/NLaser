@@ -58,7 +58,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' preserves original p
  };
  await page.goto('http://127.0.0.1:'+server.address().port);
  await page.locator('#boot-loader').waitFor({state:'hidden'});
- await btn('PRESS START').tap();await phase('packs');await btn('Re:LASER').tap();await phase('songs');
+ await btn('PRESS START').tap();await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');await btn('Re:LASER').tap();await phase('songs');
  await btn('ライアーダンサー').waitFor();
  assert.equal(await page.locator('#picker-account').count(),0,'no invisible Account shortcut either');
  // Samples are stage units. The original slopes into the vertical rail over

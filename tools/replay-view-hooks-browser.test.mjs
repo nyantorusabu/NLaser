@@ -54,7 +54,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' recorder hooks see t
  await initWithFixtureAudio(page,()=>localStorage.setItem('rustlaser-screen-mode','scratch'),null,{playClock:true});
  const wait=phaseWaiter(page),click=name=>page.getByRole('button',{name}).click();
  await page.goto('http://127.0.0.1:'+server.address().port);await wait('title',45000);
- await click('PRESS START');await wait('packs');await click('Re:LASER');await wait('songs');
+ await click('PRESS START');await wait('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await wait('packs');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');await click('Re:LASER');await wait('songs');
  await click('Replay Hooks');await wait('difficulty');await click(/^EASY\b/i);await wait('playing');
  await page.evaluate(()=>{fixturePlayClock.setAt(1600);fixturePlayClock.paint();});await wait('ended');
  const normal=await page.locator('#canvas').evaluate(e=>({css:[e.clientWidth,e.clientHeight],pixels:[e.width,e.height]}));

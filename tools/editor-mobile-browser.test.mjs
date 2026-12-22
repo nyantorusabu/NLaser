@@ -47,7 +47,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' reflows Native Edit 
   const pressLane=(bounds,lane,beatFromBase,scale)=>page.touchscreen.tap(
    bounds.x+bounds.width*(lane-.5)/4,bounds.y+bounds.height-(30+beatFromBase*90)*scale);
   await page.goto(address);await page.locator('#boot-loader').waitFor({state:'hidden',timeout:45000});
-  await tap('PRESS START');await phase('packs');
+  await tap('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
   await tap('Manage Package');await phase('nyaddon');
   await page.locator('#project').setInputFiles(fileURLToPath(new URL('fixtures/rustlaser-example.rlmap',import.meta.url)));
   await phase('songs');

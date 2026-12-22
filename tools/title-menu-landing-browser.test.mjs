@@ -56,10 +56,11 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' paints the original 
  const armed=()=>page.waitForFunction(()=>document.body.dataset.phase==='title'&&!document.querySelector('.entry').classList.contains('title-intro'),null,{polling:25,timeout:20000});
  const advance=at=>page.evaluate(at=>window.landingAdvance(at),at);
  const frame=async at=>{
-  await page.waitForFunction(at=>window.landingFrames.some(r=>r.at===at&&r.phase==='packs'),at,{polling:25,timeout:16000});
-  return page.evaluate(at=>window.landingFrames.filter(r=>r.at===at&&r.phase==='packs').at(-1),at);
+  await page.waitForFunction(at=>window.landingFrames.some(r=>r.at===at&&r.phase==='songs'),at,{polling:25,timeout:16000});
+  return page.evaluate(at=>window.landingFrames.filter(r=>r.at===at&&r.phase==='songs').at(-1),at);
  };
  const near=(actual,expected)=>assert.ok(Math.abs(actual-expected)<.001,actual+' ≈ '+expected);
+ const hasShift=(frame,value)=>frame.shifts.some(x=>Math.abs(x-value)<.01);
  await routeScratchFixtureAudio(page);
  await page.goto('http://127.0.0.1:'+server.address().port);
  await page.waitForFunction(()=>window.landingTitleReady,null,{polling:25,timeout:20000});
@@ -74,31 +75,34 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' paints the original 
    ([x,y])=>[...ctx.getImageData(x,y,1,1).data].slice(0,3));
  });
  assert.deepEqual(samples,Array.from({length:4},()=>[170,204,255]));
- await advance(3801);await phase('packs');
+ await advance(3801);await phase('songs');
  let f=await frame(3801);
  assert.equal(f.locked,true);assert.equal(f.ring.diameter,300);assert.equal(f.ring.points.length,20);
  assert.deepEqual(f.ring.points[0],[240,30]);
  near(f.ring.points[1][0]-240,46.35254916);near(180-f.ring.points[1][1],142.658477445);
- near(f.shifts[1],-144);near(f.shifts.at(-1),144);
+ // The left operation panel and right scrollbar stay fixed: the only x
+ // translations are the forward row shifts (no negative left-rail motion).
+ assert.ok(f.shifts.every(x=>x>=0),'no left/right rail translates out of view');
+ assert.ok(hasShift(f,360),'rows keep their authored forward shift');
  await page.mouse.click(150,37);
- assert.equal(await page.locator('body').getAttribute('data-phase'),'packs');
+ assert.equal(await page.locator('body').getAttribute('data-phase'),'songs');
  await advance(4001);f=await frame(4001);
  assert.equal(f.ring.diameter,220);near(f.ring.points[0][1],-10);
- near(f.shifts[1],-64);near(f.shifts.at(-1),64);
+ assert.ok(f.shifts.every(x=>x>=0));assert.ok(hasShift(f,160));
  await page.setViewportSize({width:960,height:540});
  assert.equal((await frame(4001)).ring.diameter,220);
  await advance(4201);f=await frame(4201);
- assert.equal(f.ring,null);assert.equal(f.locked,true);near(f.shifts[1],-16);
+ assert.equal(f.ring,null);assert.equal(f.locked,true);assert.ok(f.shifts.every(x=>x>=0));assert.ok(hasShift(f,40));
  await advance(4401);assert.equal((await frame(4401)).locked,true);
  await advance(4402);assert.equal((await frame(4402)).locked,false);
  assert.equal(await page.locator('#pick-title').evaluate(el=>el===document.activeElement),true);
 
  // The title ring is independent of the two regular, separately-clocked
  // menu legs. Finish them before trying another user action.
- await page.getByRole('button',{name:'Re:LASER',exact:true}).click({timeout:20000});
- await advance(5003);await advance(5037);await phase('songs');await advance(5638);
- await page.getByRole('button',{name:'Package一覧に戻る',exact:true}).click({timeout:20000});
- await advance(6239);await advance(6273);await phase('packs');await advance(6874);
+ await page.getByRole('button',{name:'Pack一覧',exact:true}).click({timeout:20000});
+ await advance(5003);await advance(5037);await phase('packs');await advance(5638);
+ await page.getByRole('button',{name:'ALL',exact:true}).click({timeout:20000});
+ await advance(6239);await advance(6273);await phase('songs');await advance(6874);
  await page.setViewportSize({width:720,height:450});
  f=await frame(6874);assert.equal(f.ring,null);assert.equal(f.locked,false);
  await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));
@@ -106,7 +110,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' paints the original 
  assert.deepEqual(errors,[]);
 
  await page.emulateMedia({reducedMotion:'reduce'});await page.reload();
- await phase('title');await armed();await page.locator('#start').click({timeout:20000});await phase('packs');
+ await phase('title');await armed();await page.locator('#start').click({timeout:20000});await phase('songs');
  assert.equal(await page.locator('#song-picker').evaluate(el=>el.inert),false);
  assert.equal(await page.evaluate(()=>window.landingFrames.some(f=>f.ring)),false);
 });

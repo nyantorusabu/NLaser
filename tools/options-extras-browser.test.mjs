@@ -29,7 +29,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' keeps extras in Opti
  const phase=value=>page.waitForFunction(p=>document.body.dataset.phase===p,value,{timeout:10000,polling:25});
  const openFromSongs=async()=>{
   await page.waitForFunction(()=>!document.getElementById('start').disabled,null,{polling:25});
-  await button('PRESS START').tap();await phase('packs');
+  await button('PRESS START').tap();await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
   await button('Re:LASER').tap();await phase('songs');
   assert.equal(await button('NYADDON').count(),0);
   assert.equal(await page.locator('#picker-nyaddon').count(),0);

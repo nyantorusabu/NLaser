@@ -180,6 +180,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' decodes and starts t
   await page.goto('http://127.0.0.1:'+server.address().port);
   await phaseWaiter(page)('title',85_000);
   await page.getByRole('button',{name:'PRESS START'}).click();
+  await page.waitForFunction(()=>document.body.dataset.phase==='songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();
   await page.waitForFunction(()=>document.body.dataset.phase==='packs');
   const original=page.getByRole('button',{name:'Re:LASER',exact:true});
   await original.hover();

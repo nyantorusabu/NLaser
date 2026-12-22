@@ -59,7 +59,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' renders local and St
   const start=async()=>{
     await page.waitForFunction(()=>document.querySelector('#boot-loader').hidden||!document.querySelector('#boot-retry').hidden);
     assert.equal(await page.locator('#boot-loader').isHidden(),true,JSON.stringify(bootErrors));
-    await btn('PRESS START').click();await phase('packs');
+    await btn('PRESS START').click();await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
   };
   await page.goto('http://127.0.0.1:'+server.address().port);
   await phase('title');await start();await choose('Re:LASER');

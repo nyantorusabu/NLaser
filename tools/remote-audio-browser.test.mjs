@@ -69,7 +69,8 @@ for(const [engine,webkitMode] of [['Chromium',false],['WPE WebKit',true]])test(e
     };
     request.onerror=()=>fail(request.error);
   }),{id:'studio:'+id,title:'Older Studio pack',songs:[{title:'Original remote',charts:original.charts}]});
-  await page.reload();await phase('title');await tap('PRESS START');await phase('packs');
+  await page.reload();await phase('title');await tap('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
+  await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
   await tap('Re:LASER');assert.equal(music,0);
   fail=true;
   const failed=page.waitForResponse(r=>r.url().endsWith('/'+asset+'/get')&&r.status()===404);

@@ -60,7 +60,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' edits a real local c
   await page.goto(address);
   try{await page.locator('#boot-loader').waitFor({state:'hidden',timeout:50000});}
   catch(error){t.diagnostic('Boot reached '+await page.locator('#boot-progress').evaluate(p=>p.value+'/'+p.max)+' with '+remoteRequests.length+' mocked requests');throw error;}
-  await tap('PRESS START');await phase('packs');await tap('Manage Package');await phase('nyaddon');
+  await tap('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');await tap('Manage Package');await phase('nyaddon');
   const initialMap=await readFile(fileURLToPath(new URL('fixtures/rustlaser-example.rlmap',import.meta.url)));
   const pkg=packageZipFixture([
    {name:'package.json',body:Buffer.from(JSON.stringify({kind:'rustlaser-package',version:1,title:'Editor fixture',maps:['track.rlmap']}))},
@@ -160,7 +160,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' edits a real local c
   assert.equal(await edit.getAttribute('aria-pressed'),'false');
   assert.equal((await records()).find(p=>p.edited).songs[0].charts[0].notes.length,5);
   assert.equal((await inspect('song-audio')).find(r=>JSON.parse(r.id)[0]===copy.id).name,'edited-recording.wav');
-  await page.reload();await tap('PRESS START');await phase('packs');
+  await page.reload();await tap('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
   await tap('ALL');await phase('songs');
   assert.equal(await edit.getAttribute('aria-pressed'),'false');
   await tap('Offset Grid EASY 1 Unpackaged · Offset Grid（編集コピー）');await phase('playing');
@@ -171,7 +171,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' edits a real local c
   if(engine==='Chromium'){
    // Built-in source uses preparedCatalogue rather than reading a recording on
    // editor entry or replay. Save its exact prepared Blob to the fork sidecar.
-   await page.reload();await tap('PRESS START');await phase('packs');
+   await page.reload();await tap('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
    const afterBoot=remoteRequests.length;
    await tap('Re:LASER');await phase('songs');
    await tap('ライアーダンサー');await phase('difficulty');

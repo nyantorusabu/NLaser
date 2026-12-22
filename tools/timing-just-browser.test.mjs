@@ -284,7 +284,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' colors timing-bar ti
   assert.equal(await page.evaluate(()=>localStorage.getItem('rustlaser-timing-bar-display')),'1');
   await page.reload();
   await phaseWaiter(page)('title',85_000);
-  await page.getByRole('button',{name:'PRESS START'}).click();await phase('packs');
+  await page.getByRole('button',{name:'PRESS START'}).click();await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
   await page.getByRole('button',{name:'timing.sb3',exact:true}).click();await phase('songs');
   await page.getByRole('button',{name:'Timing Test',exact:true}).click();await phase('difficulty');
   await settings();

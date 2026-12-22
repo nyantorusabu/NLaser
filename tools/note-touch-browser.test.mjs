@@ -58,7 +58,7 @@ for(const [engine,mode] of [['Chromium','scratch'],['WPE WebKit','native']]){
   assert.equal(await page.evaluate(()=>localStorage.getItem('rustlaser-touch-layout')),'note');
   assert.match(await page.locator('#option-touch-note').textContent(),/ノート/);
   assert.equal(await page.locator('#option-touch-dynamic').count(),0);
-  await click('PRESS START');await wait('packs');await click('Re:LASER');await wait('songs');
+  await click('PRESS START');await wait('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await wait('packs');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');await click('Re:LASER');await wait('songs');
   await click('Note Touch Study');await wait('difficulty');
   const skip=page.locator('#picker-skip-intro');
   await skip.fill('1');await skip.press('Tab');
