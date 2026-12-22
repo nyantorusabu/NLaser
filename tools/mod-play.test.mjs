@@ -4,7 +4,7 @@ import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 import {originalOracle} from './mod-scratch-trace.mjs';
 import {decodeModDrawCommands} from '../web/mod-renderer.mjs';
-import {createTutorialModSession, TUTORIAL_MOD_PERMISSIONS, TUTORIAL_MOD_MAX_SUBTICKS} from '../web/mod-play.mjs';
+import {createTutorialModSession, drawModMonitors, TUTORIAL_MOD_PERMISSIONS, TUTORIAL_MOD_MAX_SUBTICKS} from '../web/mod-play.mjs';
 
 const CHART = {modReferences: ['how2play']};
 const KEY_CODES = ['KeyD', 'KeyF', 'KeyJ', 'KeyK'];
@@ -60,6 +60,8 @@ test('two ticks run setup then draw, matching the oracle rows and lens', {skip: 
   assert.deepEqual(session.sandbox.snapshot().lists['3D.camera'].map(String),
     ['0', '250', '80', '0', '-90', '0', '-50', '37.5', '0.7917'], 'haku=400 camera list');
   assert.equal(session.state().framesCompleted, 4);
+  // The tutorial shows no monitors; HOW2's appear only when it is wired.
+  assert.deepEqual(session.monitors, {variables: [], lists: []});
 });
 
 test('host camera axes refresh each tick while the Mod lens survives the push', async () => {
@@ -108,6 +110,30 @@ test('a host error disables the Mod for the chart and never throws out', async (
   session.draw(new Proxy({}, {get: () => () => { throw Error('must not paint'); }}), 960, 720);
   assert.equal(session.start(), false);
   assert.equal(session.stop(), false);
+});
+
+test('monitors draw at their original positions with live values', () => {
+  const calls = [];
+  const ctx = new Proxy({}, {get: (_, name) => (...args) => calls.push([name, ...args]),
+    set: (_, name, value) => (calls.push([name, value]), true)});
+  drawModMonitors(ctx, {
+    variables: [{name: 'CHART.haku', value: 50}, {name: 'PLAYER.score.combo', value: 12}, {name: 'UNKNOWN', value: 1}],
+    lists: [{name: 'PLAYER.keys.now', items: ['d', 'f', 'j', 'k']},
+      {name: 'PLAYER.keys.config', items: ['d', 'f', 'j', 'k', 'x', 'x', 'x', 'x', 'x', 'x']}],
+  }, 960, 720);
+  const translates = calls.filter(x => x[0] === 'translate').map(x => [x[1], x[2]]);
+  assert.deepEqual(translates, [
+    [516, 360], [466, 474],
+    [708, 64], [708, 92], [708, 120], [708, 148], [708, 176],
+    [754, 126], [754, 154], [754, 182], [754, 210], [754, 238], [754, 266], [754, 294], [754, 322], [754, 350]]);
+  const text = calls.filter(x => x[0] === 'fillText').map(x => x[1]).join('');
+  // Spaces advance without a fillText call in the fallback path.
+  assert.ok(text.includes('CHART.haku') && text.includes('50'));
+  assert.ok(text.includes('PLAYER.score.combo') && text.includes('12'));
+  assert.ok(text.includes('PLAYER.keys.now'));
+  assert.ok(!text.includes('UNKNOWN'));
+  // List items cap at 8: the 10-item config list draws name + 8 items.
+  assert.equal(translates.filter(([x]) => x === 754).length, 9);
 });
 
 test('stop broadcasts stopPlayer and ends the session', async () => {

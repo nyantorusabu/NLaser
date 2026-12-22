@@ -22,8 +22,32 @@
 // passes; createTutorialModSession returns null unless enabled.
 import {createModSandbox} from './mod-runtime.mjs';
 import {captureHow2PlayState, scratchKeyName, HOW2PLAY_HOST} from './mod-host-state.mjs';
-import {boundLens, mergeCameraLens, MOD_VARIABLE_CHANNELS} from './mod-variable-api.mjs';
+import {boundLens, mergeCameraLens, MOD_VARIABLE_CHANNELS, MOD_MONITOR_LAYOUT} from './mod-variable-api.mjs';
 import {drawModDrawCommands} from './mod-renderer.mjs';
+import {drawStageText} from './glyph-stage.mjs';
+
+// Monitor presentation: one line per visible monitor, at its original
+// position, as text only (no widget background). Variable monitors show
+// `name value`; list monitors show the name, then up to 8 items. Stage
+// text size 12, line step 14 stage units. Names without a pinned layout
+// entry are not drawn.
+export function drawModMonitors(ctx, monitors, width, height) {
+  if (!monitors || !(width > 0 && height > 0) || !Number.isFinite(width + height)) return;
+  const scale = Math.min(width / 480, height / 360);
+  const ox = (width - 480 * scale) / 2, oy = (height - 360 * scale) / 2;
+  const line = (text, x, y) => drawStageText(ctx, text, ox + x * scale, oy + y * scale, 12 * scale, 480 * scale, 'left', '#ffffff');
+  for (const {name, value} of monitors.variables ?? []) {
+    const layout = MOD_MONITOR_LAYOUT[name];
+    if (!layout || layout.mode !== 'default') continue;
+    line(`${name} ${String(value ?? '')}`, layout.x, layout.y);
+  }
+  for (const {name, items} of monitors.lists ?? []) {
+    const layout = MOD_MONITOR_LAYOUT[name];
+    if (!layout || layout.mode !== 'list') continue;
+    line(name, layout.x, layout.y);
+    (items ?? []).slice(0, 8).forEach((item, i) => line(String(item ?? ''), layout.x, layout.y + (i + 1) * 14));
+  }
+}
 
 export const TUTORIAL_MOD_SIGNAL = HOW2PLAY_HOST.signal;
 export const TUTORIAL_MOD_PERMISSIONS = Object.freeze(['draw']);
@@ -102,11 +126,13 @@ class TutorialModSession {
     } catch (error) { return this.disable(error); }
   }
 
-  // Paint this frame's Mod rows. camera is the playfield's screenProjection.
+  // Paint this frame's Mod rows, then its visible monitors. camera is the playfield's screenProjection.
   draw(ctx, width, height, camera) {
-    if (this.disabled || !this.drawRows.length) return;
-    try { drawModDrawCommands(ctx, this.drawRows, width, height, camera); }
-    catch (error) { this.disable(error); }
+    if (this.disabled) return;
+    try {
+      if (this.drawRows.length) drawModDrawCommands(ctx, this.drawRows, width, height, camera);
+      drawModMonitors(ctx, this.monitors, width, height);
+    } catch (error) { this.disable(error); }
   }
 
   stop() {

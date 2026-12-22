@@ -203,15 +203,21 @@ setPenColorTo changePenSizeBy setPenSizeTo`。
 
 ## まだ配線していない / 未検証
 
-- 実プレイ（`app.mjs` の再生ループ）への Mod ランタイム接続は**していない**。編集 UI の
-  「再生未対応」表示はそのまま。
+- 実プレイへの Mod 接続は配線済み（`web/mod-play.mjs`、再生ループの tick /
+  draw / 停止）。ただし有効化は off（`app.mjs` の `MOD_PLAY_ENABLED=false`）
+  で、Chromium の画素ゲートが通った段階。正式な有効化はコーディネーター判断。
+  編集 UI の「再生未対応」表示はそのまま。
 - 固定原本 `MOD-playtutorial` / `MOD-HOW2` はサンドボックスでコンパイルできる
   （`// %s` は no-op、ローカルプロシージャ優先、warp 対応）。`MOD-STG` は未対応ブロック
   `sensing_of` で明示拒否される。Node のチュートリアルゲート
   （`tools/mod-tutorial-gate.test.mjs`）が原本の行とレンズを独立オラクルと
-  haku 0 / 50 / 183.09 / 400 でセル単位に比較して通る。ブラウザの画素ゲートは未実施。
+  haku 0 / 50 / 183.09 / 400 でセル単位に比較して通る。ブラウザの画素ゲート
+  （`tools/mod-tutorial-gate-browser.test.mjs`）も Chromium で通る。
 - `mod-renderer` の type 2（text）/ type 3（image）描画を実装済み。原文書の型番号は
   逆だったので `docs/original-mod-contract.md` とともに修正した。
+- モニタ表示は実装済み（`drawModMonitors`、原本の `monitors` 配列の位置に
+  テキストのみで描画）。HOW2 が表示するモニタの値（スコア・色・キー状態）は
+  まだローダーから供給しておらず、HOW2 自体の配線は未着手。
 - WPE WebKit / iOS Safari / 低性能 Android 実機での確認は未実施。Chromium のみ実行。
   デスクトップ環境の実時間聴感・実機タッチも未確認。
 - テスト結果は `README.md` を参照。

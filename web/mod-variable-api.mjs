@@ -44,6 +44,31 @@ export const MOD_KNOWN_DISABLED_CHANNELS = Object.freeze({
     'PLAYER.color.lanePressed', 'PLAYER.color.notes', 'PLAYER.log.notesHit']),
 });
 
+// Monitor layout (HOW2) pinned to the original project's top-level
+// `monitors` array: name -> {mode, x, y} in stage coordinates, origin at
+// the stage's top-left corner. The sandbox reports which monitors the Mod
+// showed and their live values; the loader draws them at these positions.
+// Only the names HOW2 shows are listed; a monitor with no entry here is
+// not drawn. The original's grey widget background is not reproduced:
+// monitors draw as text only, at the original position with the live value.
+export const MOD_MONITOR_LAYOUT = Object.freeze({
+  'CHART.haku': Object.freeze({mode: 'default', x: 258, y: 180}),
+  'CHART.hakuΔ': Object.freeze({mode: 'default', x: 258, y: 250}),
+  'PLAYER.color.backGround': Object.freeze({mode: 'default', x: 38, y: 254}),
+  'PLAYER.color.lane': Object.freeze({mode: 'default', x: 38, y: 276}),
+  'PLAYER.color.lanePressed': Object.freeze({mode: 'default', x: 38, y: 298}),
+  'PLAYER.color.notes': Object.freeze({mode: 'default', x: 38, y: 320}),
+  'PLAYER.score': Object.freeze({mode: 'default', x: 233, y: 337}),
+  'PLAYER.score.chartCombo': Object.freeze({mode: 'default', x: 234, y: 205}),
+  'PLAYER.score.combo': Object.freeze({mode: 'default', x: 233, y: 237}),
+  'PLAYER.score.far': Object.freeze({mode: 'default', x: 234, y: 291}),
+  'PLAYER.score.just': Object.freeze({mode: 'default', x: 234, y: 268}),
+  'PLAYER.score.miss': Object.freeze({mode: 'default', x: 233, y: 314}),
+  'PLAYER.keys.config': Object.freeze({mode: 'list', x: 377, y: 63}),
+  'PLAYER.keys.before': Object.freeze({mode: 'list', x: 365, y: 47}),
+  'PLAYER.keys.now': Object.freeze({mode: 'list', x: 354, y: 32}),
+});
+
 // The lens (3D.camera items 7-9) is visual-only: it shifts and zooms the
 // projected notes and lanes, and never touches the camera axes, the chart
 // clock or the score. Bounds are one full stage (480x360) of offset and a
