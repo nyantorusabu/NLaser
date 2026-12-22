@@ -1,26 +1,15 @@
 import {drawScratchText,drawStageText,loadGlyphAssets,onGlyphAssets,setStageTextMode} from './glyph-stage.mjs';
 import {drawOriginalArt,loadOriginalArt,loadEditorArt} from './original-art.mjs';
+import {NODE_CHROME,nodeText} from './nodenote-style.mjs';
+export {NODE_CHROME};
 // Re:LASER 2.17: MENU.draw.sub / topBar / senkyokuBar / nanidoBar.
 // Original Scratch coordinates: x=-100, a 50-unit pen stroke from x-4
 // towards +300, a 60-unit row pitch, and the difficulty divider at x+64.
 // Here the stage origin is top-left. Canvas commands own the visible scene;
 // transparent, focusable hit regions preserve native scrolling and activation.
 export const PICK_COLORS={blue:'#aaccff',active:'#6666ff',side:'#aaaaaa',white:'#ffffff'};
-// NODENOTE 1.0.2 window field, ink, button and sort accent.
-export const NODE_CHROME=Object.freeze({white:'#f7f9fa',blue:'#bfbfbd',active:'#99d9f9',side:'#dce1e4',ink:'#262626'});
 export function nodeLabel(ctx,value,x,y,size,max,align='left',color=NODE_CHROME.ink){
- if(!value||max<=0)return;
- ctx.save();ctx.fillStyle=color;ctx.font='700 '+size+'px system-ui,sans-serif';
- ctx.textAlign=align;ctx.textBaseline='middle';
- // Fit text by truncating at a character boundary, not stretching glyphs.
- let copy=String(value);
- if(ctx.measureText(copy).width>max){
-  const chars=Array.from(copy);
-  while(chars.length&&ctx.measureText(chars.join('')+'…').width>max)chars.pop();
-  copy=chars.length?chars.join('')+'…':'';
- }
- if(copy)ctx.fillText(copy,x,y);
- ctx.restore();
+ nodeText(ctx,value,x,y,size,max,align,color);
 }
 
 const ink='#25324d';

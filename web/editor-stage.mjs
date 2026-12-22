@@ -737,7 +737,7 @@ export function mountChartEditor(root){
   const saveLabel=saving?'…':dirty()?'not saved':'saved!';
   uiText(ctx,title,8*S,15*S,13*S,158*S,'#ffffff','left',800);
   uiText(ctx,`${diff}  Lv.${level}`,8*S,31*S,10*S,112*S,'#cfcfcf','left',600);
-  uiText(ctx,saveLabel,122*S,31*S,10*S,50*S,dirty()||changed?'#ffdd88':'#99d9f9','left',700);
+  uiText(ctx,saveLabel,122*S,31*S,10*S,50*S,dirty()||changed?'#ffdd88':'#88ddff','left',700);
   for(const id of ['back','undo','redo','playHere','playStart']){
    const [x,y,w,h]=dock[id];if(!w)continue;
    const cx=x+w/2,cy=y+h/2,disabled=(id==='undo'&&!working.canUndo)||(id==='redo'&&!working.canRedo);
@@ -772,7 +772,7 @@ export function mountChartEditor(root){
    const [x,y,w,h]=rect;
    uiText(ctx,label,x,y+7*S,8.5*S,w,'#262626','left',700);
    const cy=y+h-8*S,trackL=x+2*S,trackR=x+w-2*S;
-   ctx.fillStyle='#bfbfbd';ctx.fillRect(trackL,cy-1*S,trackR-trackL,2*S);
+   ctx.fillStyle='#a3a3a1';ctx.fillRect(trackL,cy-1*S,trackR-trackL,2*S);
    ctx.fillStyle='#262626';ctx.beginPath();ctx.arc(trackL+Math.max(0,Math.min(1,fraction))*(trackR-trackL),cy,3.2*S,0,Math.PI*2);ctx.fill();
   };
   const xRow=50,yRow=84,xr=60,yrow=94;
@@ -836,7 +836,7 @@ export function mountChartEditor(root){
    const rect=dock[id];if(!rect)continue;
    const [x,y,w,h]=rect,disabled=buttons[id]?.disabled;
    ctx.beginPath();ctx.roundRect(x,y,w,h,2*S);ctx.fillStyle='#ffffff';ctx.fill();
-   ctx.strokeStyle=disabled?'#bfbfbd':'#262626';ctx.lineWidth=1.2*S;ctx.stroke();
+   ctx.strokeStyle=disabled?'#a3a3a1':'#262626';ctx.lineWidth=1.2*S;ctx.stroke();
    uiText(ctx,label,x+w/2,y+h/2,Math.min(9.5*S,w/4.6),w-4*S,disabled?'#b0b0b0':'#262626','center',700);
   }
   // ---- bottom tool row
@@ -845,13 +845,13 @@ export function mountChartEditor(root){
    const rect=dock[id];if(!rect||buttons[id].hidden)continue;
    const [x,y,w,h]=rect;
    ctx.beginPath();ctx.roundRect(x,y,w,h,2*S);ctx.fillStyle=id==='save'&&dirty()?'#ff4d55':'#e6ebee';ctx.fill();
-   ctx.strokeStyle='#bfbfbd';ctx.lineWidth=1*S;ctx.stroke();
+   ctx.strokeStyle='#a3a3a1';ctx.lineWidth=1*S;ctx.stroke();
    uiText(ctx,label,x+w/2,y+h/2,id==='recording'?8*S:9.5*S,w-4*S,id==='save'&&dirty()?'#ffffff':'#262626','center',700);
   }
   // export glyph button
   {
    const [x,y,w,h]=geometry.exportBox,cx=x+w/2,cy=y+h/2;
-   ctx.beginPath();ctx.roundRect(x,y,w,h,2*S);ctx.fillStyle='#e6ebee';ctx.fill();ctx.strokeStyle='#bfbfbd';ctx.lineWidth=1*S;ctx.stroke();
+   ctx.beginPath();ctx.roundRect(x,y,w,h,2*S);ctx.fillStyle='#e6ebee';ctx.fill();ctx.strokeStyle='#a3a3a1';ctx.lineWidth=1*S;ctx.stroke();
    ctx.strokeStyle='#262626';ctx.lineWidth=1.6*S;ctx.lineJoin='round';ctx.lineCap='round';
    ctx.beginPath();ctx.moveTo(cx-6*S,cy+1*S);ctx.lineTo(cx-6*S,cy+5*S);ctx.lineTo(cx+6*S,cy+5*S);ctx.lineTo(cx+6*S,cy+1*S);
    ctx.moveTo(cx,cy+1*S);ctx.lineTo(cx,cy-6*S);ctx.moveTo(cx-3*S,cy-3*S);ctx.lineTo(cx,cy-6*S);ctx.lineTo(cx+3*S,cy-3*S);ctx.stroke();
@@ -1093,7 +1093,7 @@ export function mountChartEditor(root){
   // Guides are drawn in every style: the guide tool is no longer hidden
   // in Ne:013, so its points and links must be visible there too.
   {
-   const guideColor=palette.graph?'#99d9f9':'#eeaa00';
+   const guideColor=palette.graph?'#88ddff':'#eeaa00';
    const drawGuideMark=(x,y,tint=guideColor)=>{ctx.fillStyle=tint;ctx.beginPath();
     if(classic)ctx.arc(x,y,5,0,Math.PI*2);
     else{ctx.moveTo(x,y-4);ctx.lineTo(x+4,y);ctx.lineTo(x,y+4);ctx.lineTo(x-4,y);ctx.closePath();}
@@ -1161,7 +1161,7 @@ export function mountChartEditor(root){
   if(palette.graph){
    const trackX=left,trackW=pitch*4,trackY=fieldGrid.height-1;
    const limitBeat=Math.max(1,working.notes.reduce((peak,n)=>Math.max(peak,n.beat),0)+16);
-   ctx.fillStyle='#bfbfbd';ctx.fillRect(trackX,trackY-3,trackW,3);
+   ctx.fillStyle='#a3a3a1';ctx.fillRect(trackX,trackY-3,trackW,3);
    ctx.fillStyle='#ff4d55';ctx.fillRect(trackX,trackY-3,trackW*Math.max(0,Math.min(1,base/limitBeat)),3);
   }
   if(buttons.grid.matches(':focus-visible')){
@@ -1246,7 +1246,7 @@ export function mountChartEditor(root){
    const [x,y,w,h]=rect,tint=el.disabled?disabledInk:(geometry.slidersOnPanel?panelInk:canvasInk);
    const fraction=(+el.value-(+el.min))/(+el.max-(+el.min)),trackLeft=x+7,trackRight=x+w-7,cy=y+h*.68;
    color(ctx,label,x+2,y+h*.20,w<80?7:9,w-4,tint);
-   ctx.fillStyle=palette.graph?'#bfbfbd':grey;ctx.fillRect(trackLeft,cy-1,trackRight-trackLeft,2);
+   ctx.fillStyle=palette.graph?'#a3a3a1':grey;ctx.fillRect(trackLeft,cy-1,trackRight-trackLeft,2);
    ctx.fillStyle=tint;ctx.beginPath();ctx.arc(trackLeft+fraction*(trackRight-trackLeft),cy,4,0,Math.PI*2);ctx.fill();
    if(el.matches(':focus-visible')){ctx.strokeStyle=tint;ctx.lineWidth=2;ctx.strokeRect(x+1,y+1,w-2,h-2);}
   }

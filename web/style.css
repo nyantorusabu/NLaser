@@ -240,7 +240,7 @@ body[data-ui-style=nodenote] #picker-info-dialog{border-radius:0;box-shadow:0 0 
 body[data-ui-style=nodenote] #picker-info-title{background:#262626;color:#fff;font:700 15px system-ui,sans-serif}
 body[data-ui-style=nodenote] #picker-info-dialog footer button{border-radius:0;background:#e6ebee;color:#262626}
 body[data-ui-style=nodenote] #picker-info-dialog footer button#picker-info-save{background:#262626;color:#fff}
-body[data-ui-style=nodenote] #picker-info-fields input{border-radius:0;border-color:#bfbfbd}
+body[data-ui-style=nodenote] #picker-info-fields input{border-radius:0;border-color:#a3a3a1}
 #chart-editor .editor-panel-fixed :is(button,input){position:absolute;margin:0;padding:0;border:0;opacity:0;min-width:0;min-height:0;background:transparent;color:transparent;pointer-events:auto;touch-action:manipulation}
 #picker-filter-title{display:block;padding:14px 18px;background:var(--relaser-light);color:#fff;font:16px MenuPixel,MenuJapanese,system-ui,sans-serif;letter-spacing:.04em}
 #picker-filter-options{overflow:auto;overscroll-behavior:contain;padding:8px 12px;display:grid;gap:2px}
