@@ -19,11 +19,11 @@ test('draws difficulty pills at the Scratch renderer positions and clips the lis
  const target={};
  const ctx=new Proxy(target,{get(t,key){return key==='drawImage'?undefined:t[key]??((...a)=>ops.push([key,...a]));}});
  drawPicker(ctx,pickerLayout(480,360,'scratch','difficulty'),{
-  title:'あそびかた / HOWTO',offset:'+350',scroll:0,focus:'',selected:-1,hovered:-1,
+  offset:'+350',scroll:0,focus:'',selected:-1,hovered:-1,
   rows:[{name:'START!',level:'–'},{name:'MODをつくろう',level:'–'}],
  });
- assert.ok(ops.some(x=>x[0]==='rect'&&x[2]===104&&x[3]===460));
- for(const y of [130,190])assert.ok(ops.some(x=>x[0]==='arc'&&x[1]===136&&x[2]===y&&x[3]===25));
+ assert.ok(ops.some(x=>x[0]==='rect'&&x[2]===11&&x[3]===460));
+ for(const y of [37,97])assert.ok(ops.some(x=>x[0]==='arc'&&x[1]===136&&x[2]===y&&x[3]===25));
  assert.ok(ops.some(x=>x[0]==='fillText'&&x[1]==='START!'&&x[2]===230));
  assert.equal(PICK_COLORS.blue,'#aaccff');
 });
@@ -49,30 +49,82 @@ test('difficulty exit delays only the highlighted row by 0.15s',()=>{
  assert.deepEqual(difficultyExit(1500),end);
 });
 
-test('only the arrow in the song header returns; packs have no header',()=>{
+test('no header on any picker screen; the list starts at the top',()=>{
  for(const [w,h,mode] of [[480,360,'scratch'],[390,780,'full'],[844,390,'full']]){
   for(const phase of ['packs','songs','difficulty']){
-   const layout=pickerLayout(w,h,mode,phase),ops=[],fills=[];
-   assert.equal(Object.hasOwn(layout.controls,'pick-back'),phase!=='packs');
-   assert.equal(Object.hasOwn(layout.controls,'picker-packs'),false);
-   assert.equal(Object.hasOwn(layout.controls,'picker-audio'),false);
-   assert.equal(layout.top,phase==='packs'?11:104);
-   if(phase==='packs'){
+   for(const isAll of [false,true]){
+    const layout=pickerLayout(w,h,mode,phase,isAll),ops=[],fills=[];
+    // WS1 (B1/B3, user decision 2026-12-22 22:44 JST): no header band, no
+    // back plate, no header chips on any picker screen.
     assert.equal(layout.header,null);
+    assert.equal(Object.hasOwn(layout.controls,'pick-back'),false);
+    assert.equal(Object.hasOwn(layout.controls,'picker-packs'),false);
+    assert.equal(Object.hasOwn(layout.controls,'picker-audio'),false);
+    // First row centre 37: the original MENU.scroll.senkyoku rest position.
+    assert.equal(layout.top,11);
+    assert.equal(layout.first,37);
     assert.equal(layout.railTop,0);
-   }else{
-    assert.deepEqual(layout.header,[0,0,layout.width,95]);
-    assert.deepEqual(layout.controls['pick-back'],[64,8,86,70]);
-    assert.equal(layout.railTop,95);
+    assert.equal(layout.rail[0],59);
+    assert.deepEqual(layout.rows,[111,11,layout.right-111,layout.height-11]);
+    // Sort stays at the original rightBar position for songs/difficulty;
+    // packs has none. FILTER sits in the list footer, only in ALL.
+    if(phase==='packs'){
+     assert.equal(Object.hasOwn(layout.controls,'picker-sort-type'),false);
+     assert.equal(Object.hasOwn(layout.controls,'picker-sort-order'),false);
+    }else{
+     assert.deepEqual(layout.controls['picker-sort-type'],[layout.right-35,10,30,20]);
+     assert.deepEqual(layout.controls['picker-sort-order'],[layout.right-5,10,20,20]);
+    }
+    assert.equal(Object.hasOwn(layout.controls,'picker-filter'),isAll);
+    if(isAll)assert.deepEqual(layout.controls['picker-filter'],[layout.right-96,layout.height-30,96,20]);
+    const target={};
+    const ctx=new Proxy(target,{get(t,key){return key==='drawImage'?undefined:t[key]??((...a)=>{
+     ops.push([key,...a]);
+     if(key==='fillRect')fills.push([t.fillStyle,...a]);
+    });},set(t,key,value){ops.push(['set',key,value]);t[key]=value;return true;}});
+    drawPicker(ctx,layout,{offset:'0',scroll:0,focus:'picker-settings',selected:-1,hovered:-1,rows:[]});
+    // No blue header band, and the settings focus ring still draws.
+    assert.equal(fills.some(([color,...box])=>color===PICK_COLORS.blue&&box[0]===0&&box[1]===0&&box[3]===95&&box[2]===layout.width),false);
+    assert.ok(ops.some(op=>op[0]==='strokeRect'));
    }
-   const ctx=new Proxy({}, {get(t,key){return key==='drawImage'?undefined:t[key]??((...a)=>{
-    ops.push([key,...a]);
-    if(key==='fillRect')fills.push([t.fillStyle,...a]);
-   });}});
-   drawPicker(ctx,layout,{title:phase==='packs'?'パック':'Title',offset:'0',scroll:0,focus:'pick-back',selected:-1,hovered:-1,rows:[]});
-   assert.equal(ops.some(op=>op[0]==='strokeRect'),phase!=='packs');
-   assert.equal(fills.some(([color,...box])=>color===PICK_COLORS.blue&&box[0]===0&&box[1]===0&&box[3]===95&&box[2]===layout.width),phase!=='packs');
   }
+ }
+});
+
+test('the left rail is the original three pen strokes, not one polygon',()=>{
+ const layout=pickerLayout(480,360,'scratch','songs'),ops=[];
+ const target={};
+ const ctx=new Proxy(target,{get(t,key){return key==='drawImage'?undefined:t[key]??((...a)=>ops.push([key,...a]));},
+  set(t,key,value){ops.push(['set',key,value]);t[key]=value;return true;}});
+ drawPicker(ctx,layout,{offset:'0',scroll:0,focus:'',selected:-1,hovered:-1,rows:[]});
+ // Original MENU.draw.leftBar l~/C/ma: 15-wide diagonal+vertical with round
+ // caps/joins, then the 125-wide fill. No filled polygon for the rail.
+ assert.ok(ops.some(o=>o[0]==='set'&&o[1]==='lineCap'&&o[2]==='round'));
+ assert.ok(ops.some(o=>o[0]==='set'&&o[1]==='lineJoin'&&o[2]==='round'));
+ const width15=ops.findIndex(o=>o[0]==='set'&&o[1]==='lineWidth'&&o[2]===15);
+ const stroke1=ops.findIndex((o,i)=>i>width15&&o[0]==='stroke');
+ assert.ok(width15>=0&&stroke1>width15);
+ assert.deepEqual(ops.slice(width15,stroke1).filter(o=>o[0]==='moveTo'||o[0]==='lineTo'),
+  [['moveTo',0,120],['lineTo',80,149],['lineTo',80,360]]);
+ const width125=ops.findIndex((o,i)=>i>stroke1&&o[0]==='set'&&o[1]==='lineWidth'&&o[2]===125);
+ const stroke2=ops.findIndex((o,i)=>i>width125&&o[0]==='stroke');
+ assert.ok(width125>stroke1&&stroke2>width125);
+ assert.deepEqual(ops.slice(width125,stroke2).filter(o=>o[0]==='moveTo'||o[0]==='lineTo'),
+  [['moveTo',20,187],['lineTo',20,360]]);
+ // The sort base is likewise the original's strokes plus the corner dot.
+ const sortMove=ops.findIndex((o,i)=>i>stroke2&&o[0]==='moveTo'&&o[1]===480&&o[2]===50);
+ const stroke3=ops.findIndex((o,i)=>i>sortMove&&o[0]==='stroke');
+ assert.ok(sortMove>stroke2&&stroke3>sortMove);
+ assert.deepEqual(ops.slice(sortMove,stroke3).filter(o=>o[0]==='moveTo'||o[0]==='lineTo'),
+  [['moveTo',480,50],['lineTo',425,30],['lineTo',425,0]]);
+ assert.ok(ops.some(o=>o[0]==='arc'&&o[1]===480&&o[2]===0&&o[3]===54));
+});
+
+test('AUTO and replay history keep their authored rail anchors',()=>{
+ for(const phase of ['packs','songs','difficulty']){
+  const controls=pickerLayout(480,360,'scratch',phase).controls;
+  assert.deepEqual(controls['picker-auto'],[57.5,107.5,25,25]);
+  assert.deepEqual(controls['picker-replay-history'],[3,60,30,30]);
  }
 });
 

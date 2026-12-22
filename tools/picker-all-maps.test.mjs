@@ -28,7 +28,11 @@ test('sorting cycles keep song and difficulty order while ALL offers Pack order 
  assert.equal(pickerLayout(390,760,'native','songs').controls['picker-filter'],undefined);
  assert.equal(pickerLayout(390,760,'native','songs').controls['picker-packs'],undefined);
  const L=pickerLayout(390,760,'native','songs',true);
- assert.deepEqual(L.controls['picker-filter'],pickerLayout(480,360,'scratch','songs',true).controls['picker-filter']);
+ // FILTER sits in the list footer, so its y depends on the stage height;
+ // each layout gets its own expected footer value, below the sort chip.
+ assert.deepEqual(L.controls['picker-filter'],[L.right-96,L.height-30,96,20]);
+ assert.deepEqual(pickerLayout(480,360,'scratch','songs',true).controls['picker-filter'],[364,330,96,20]);
  assert.equal(L.controls['picker-packs'],undefined);
- assert.ok(L.controls['picker-filter'][0]+L.controls['picker-filter'][2]<L.controls['picker-sort-type'][0]);
+ assert.ok(L.controls['picker-filter'][1]>L.controls['picker-sort-type'][1]+20);
+ assert.ok(L.controls['picker-filter'][1]+20<=L.height-10);
 });
