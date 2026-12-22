@@ -6,12 +6,12 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {readFileSync,writeFileSync,mkdirSync} from 'node:fs';
 import {fixtureOriginal} from './original-pack.mjs';
-import {wav} from './scratch-audio-fixture.mjs';
+import {routeScratchFixtureAudio,initWithFixtureAudio,phaseWaiter} from './scratch-audio-fixture.mjs';
 import {originalLiarEasy} from './link-visibility-fixture.mjs';
 
 const ref=process.env.RELASER_REFERENCE,deps=process.env.RELASER_BROWSER_DEPS;
 const baseline=process.env.RELASER_BASE_RENDER,output=process.env.RELASER_QA_OUT;
-const wk=process.env.RELASER_WEBKIT_PATH,frames=[10800,11125];
+const wk=process.env.RELASER_WEBKIT_PATH,frames=[10800,11100,11125];
 for(const engine of ['Chromium','WPE WebKit'])test(engine+' paints the source-selected authored Liar Dancer links', {
  skip:!ref||!deps||(engine==='WPE WebKit'&&!wk),timeout:150_000
 },async t=>{
@@ -26,9 +26,9 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' paints the source-se
      const file=url.pathname.slice(1),dir=old?baseline:new URL('../web',import.meta.url).pathname;
      let js=readFileSync(join(dir,file),'utf8');
      if(file==='app.mjs'){
-      assert.ok(js.includes('spans.push([first,zOf(first),second,zOf(second)]);'));
-      js=js.replace('spans.push([first,zOf(first),second,zOf(second)]);',
-       'globalThis.__observedLinks?.push([first.id,second.id,zOf(first),zOf(second)]);spans.push([first,zOf(first),second,zOf(second)]);');
+      const statement='spans.push([link,first,zOf(first),second,zOf(second)]);';
+      assert.ok(js.includes(statement));
+      js=js.replace(statement,'globalThis.__observedLinks?.push([first.id,second.id,zOf(first),zOf(second)]);'+statement);
      }
      res.setHeader('content-type','text/javascript');res.end(js);return;
     }
@@ -39,39 +39,25 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' paints the source-se
   return 'http://127.0.0.1:'+host.address().port;
  };
  const {chromium,webkit}=await import(pathToFileURL(join(deps,'playwright-core/index.mjs')));
- const {default:chrome}=await import(pathToFileURL(join(deps,'@sparticuz/chromium/build/index.js')));
- const browser=engine==='Chromium'?await chromium.launch({executablePath:await chrome.executablePath(),args:chrome.args})
+ const chromiumPath=process.env.RELASER_CHROMIUM_PATH;
+ const chrome=engine==='Chromium'&&!chromiumPath?(await import(pathToFileURL(join(deps,'@sparticuz/chromium/build/index.js')))).default:null;
+ const browser=engine==='Chromium'?await chromium.launch(chromiumPath?{executablePath:chromiumPath,args:['--no-sandbox']}:{executablePath:await chrome.executablePath(),args:chrome.args})
   :await webkit.launch({executablePath:wk});
  t.after(()=>browser.close());
  const render=async old=>{
   const page=await browser.newPage({viewport:{width:480,height:360},reducedMotion:'reduce'});
-  await page.addInitScript(()=>{
+  await routeScratchFixtureAudio(page);
+  await initWithFixtureAudio(page,()=>{
    localStorage.setItem('rustlaser-screen-mode','scratch');
-   let time=0,id=0;
-   const pending=new Map(),nativeRAF=requestAnimationFrame.bind(window),nativeCancel=cancelAnimationFrame.bind(window);
-   Object.defineProperty(window,'AudioContext',{value:class{
-    get currentTime(){return time;}
-    async resume(){}
-    async decodeAudioData(){return {duration:160};}
-    createGain(){return {gain:{value:0},connect(){}};}
-    createBufferSource(){return {connect(){},start(){},stop(){}};}
-   }});
-   window.requestAnimationFrame=fn=>{
-    if(document.body?.dataset.phase!=='playing')return nativeRAF(fn);
-    pending.set(--id,fn);return id;
-   };
-   window.cancelAnimationFrame=k=>k<0?pending.delete(k):nativeCancel(k);
-   window.sampleVisibility=relative=>{
+   window.sampleVisibility=ms=>{
     window.__observedLinks=[];
-    time=(4000+relative-140)/1000;
-    const queue=[...pending.values()];pending.clear();queue.forEach(fn=>fn(time*1000));
+    fixturePlayClock.setAt(ms);fixturePlayClock.paint();
     return {links:window.__observedLinks,pixels:document.querySelector('#canvas').toDataURL('image/png')};
    };
-  });
-  await page.route('https://assets.scratch.mit.edu/**',r=>r.fulfill({body:wav,contentType:'audio/wav',headers:{'Access-Control-Allow-Origin':'*'}}));
+  },null,{playClock:true});
   await page.goto(await server(old));
-  await page.waitForFunction(()=>!document.querySelector('#start').disabled,null,{polling:25,timeout:20000});
-  const phase=s=>page.waitForFunction(s=>document.body.dataset.phase===s,s,{polling:25,timeout:13000});
+  const phase=phaseWaiter(page);
+  await phase('title',50000);
   const click=name=>page.getByRole('button',{name,exact:typeof name==='string'}).click();
   await click('PRESS START');await phase('packs');await click('Re:LASER');await phase('songs');
   await click('ライアーダンサー');await phase('difficulty');await click(/^easy 3$/i);await phase('playing');
@@ -82,14 +68,18 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' paints the source-se
  const patched=await render(false);
  const find=(records,a,b)=>records.find(r=>r[0]===a&&r[1]===b);
  assert.ok(!find(patched[0].links,27,28));
- const real=find(patched[1].links,28,29);
- assert.ok(real&&real[2]<-100&&real[3]>1000);
+ const inside=find(patched[1].links,28,29);
+ assert.ok(inside&&inside[2]>=-100&&inside[3]>1000,'crossing the far end is fine while the source is in range');
+ assert.ok(!find(patched[2].links,28,29),'the source falling below -100 hides an unhit link');
  const before=baseline?await render(true):null;
  if(before){
-  assert.ok(find(before[0].links,27,28));
-  assert.ok(!find(before[1].links,28,29));
-  for(let i=0;i<frames.length;i++)assert.notEqual(before[i].pixels,patched[i].pixels);
+  assert.ok(!find(before[0].links,27,28));
+  assert.ok(find(before[1].links,28,29),'the in-range control must be present before and after');
+  const old=find(before[2].links,28,29);
+  assert.ok(old&&old[2]<-100&&old[3]>1000,'old candidate incorrectly drew this crossing');
+  assert.notEqual(before[2].pixels,patched[2].pixels,'actual Canvas differs at the hidden-link boundary');
  }
+ t.diagnostic(JSON.stringify({engine,withinAt:11100,inside,hiddenAt:11125,previouslyVisible:Boolean(before&&find(before[2].links,28,29))}));
  if(output){
   mkdirSync(output,{recursive:true});
   for(const [label,result] of [['patched',patched],['baseline',before]])if(result)

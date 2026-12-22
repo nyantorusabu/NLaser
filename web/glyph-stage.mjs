@@ -109,6 +109,12 @@ function tint(image,color,key){
  }
  return cache.get(id);
 }
+// Re:LASER drawTEXT: left alignment anchors the first costume centre, not
+// the left edge, with an advance of 0.15 units per percent of Scratch size.
+export function drawScratchText(ctx,value,x,y,percent,room,align='left',color='#fff'){
+ const advance=.15*percent;
+ drawStageText(ctx,value,align==='left'?x-advance/2:x,y,advance,room,align,color);
+}
 export function drawStageText(ctx,value,x,y,size,max,align='left',color='#fff'){
  if(!value||max<=0)return;
  const text=String(value),uniform=uniformTextContexts.has(ctx);

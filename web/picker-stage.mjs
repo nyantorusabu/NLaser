@@ -1,4 +1,4 @@
-import {drawStageText,loadGlyphAssets,onGlyphAssets,setStageTextMode} from './glyph-stage.mjs';
+import {drawScratchText,drawStageText,loadGlyphAssets,onGlyphAssets,setStageTextMode} from './glyph-stage.mjs';
 import {drawOriginalArt,loadOriginalArt,loadEditorArt} from './original-art.mjs';
 // Re:LASER 2.17: MENU.draw.sub / topBar / senkyokuBar / nanidoBar.
 // Original Scratch coordinates: x=-100, a 50-unit pen stroke from x-4
@@ -6,6 +6,23 @@ import {drawOriginalArt,loadOriginalArt,loadEditorArt} from './original-art.mjs'
 // Here the stage origin is top-left. Canvas commands own the visible scene;
 // transparent, focusable hit regions preserve native scrolling and activation.
 export const PICK_COLORS={blue:'#aaccff',active:'#6666ff',side:'#aaaaaa',white:'#ffffff'};
+// NODENOTE 1.0.2 window field, ink, button and sort accent.
+export const NODE_CHROME=Object.freeze({white:'#f7f9fa',blue:'#bfbfbd',active:'#99d9f9',side:'#dce1e4',ink:'#262626'});
+export function nodeLabel(ctx,value,x,y,size,max,align='left',color=NODE_CHROME.ink){
+ if(!value||max<=0)return;
+ ctx.save();ctx.fillStyle=color;ctx.font='700 '+size+'px system-ui,sans-serif';
+ ctx.textAlign=align;ctx.textBaseline='middle';
+ // Fit text by truncating at a character boundary, not stretching glyphs.
+ let copy=String(value);
+ if(ctx.measureText(copy).width>max){
+  const chars=Array.from(copy);
+  while(chars.length&&ctx.measureText(chars.join('')+'…').width>max)chars.pop();
+  copy=chars.length?chars.join('')+'…':'';
+ }
+ if(copy)ctx.fillText(copy,x,y);
+ ctx.restore();
+}
+
 const ink='#25324d';
 const ROW=60, RADIUS=25, LEFT=111, RAIL_START=59, RAIL_END_PAD=21;
 // MENU.sortSong/aT] and MENU.sortDifficults/a%x. Stable strict Scratch
@@ -16,7 +33,7 @@ export function nextPickerSortType(phase,type){
  const cycle=typeCycles[phase];
  return cycle[(cycle.indexOf(type)+1)%cycle.length];
 }
-function compareSort(left,right){
+export function comparePickerSort(left,right){
  const l=String(left??''),r=String(right??'');
  if(l.trim()&&r.trim()&&Number.isFinite(+l)&&Number.isFinite(+r))return +l-+r;
  const a=l.toLowerCase(),b=r.toLowerCase();
@@ -26,7 +43,7 @@ export function pickerSongRows(songs,{type,order}){
  const rows=songs.flatMap((song,id)=>type==='level'
   ?song.charts.map(entry=>({song,entry,key:entry.level}))
   :[{song,entry:null,key:type==='name'?(song.sortTitle??song.title):id+1}]);
- return rows.sort((a,b)=>compareSort(a.key,b.key)*(order==='max'?-1:1));
+ return rows.sort((a,b)=>comparePickerSort(a.key,b.key)*(order==='max'?-1:1));
 }
 export const packageKey=pack=>pack.sourceKind==='standalone-map'?UNPACKAGED:pack.id;
 export function pickerAllMapRows(packs,{type='ID',order='min',sources=new Set()}={}){
@@ -44,19 +61,23 @@ export function pickerAllMapRows(packs,{type='ID',order='min',sources=new Set()}
  }
  if(type==='ID')return order==='max'?rows.reverse():rows;
  const key=row=>type==='package'?row.packageTitle:type==='level'?row.entry.level:(row.song.sortTitle??row.song.title);
- return rows.sort((a,b)=>compareSort(key(a),key(b))*(order==='max'?-1:1));
+ return rows.sort((a,b)=>comparePickerSort(key(a),key(b))*(order==='max'?-1:1));
 }
 export function pickerDifficultyRows(song,{type,order}){
  const rows=song.charts.map((entry,id)=>({entry,key:type==='level'?entry.level:type==='name'?(entry.sortDifficulty??entry.difficulty):id+1}));
- return rows.sort((a,b)=>compareSort(a.key,b.key)*(order==='max'?-1:1)).map(row=>row.entry);
+ return rows.sort((a,b)=>comparePickerSort(a.key,b.key)*(order==='max'?-1:1)).map(row=>row.entry);
 }
 // Full exposes the physical aspect ratio without stretching the original plane.
 export function stageViewport(w,h){
  const unit=Math.min(w/480,h/360);
  return {width:w/unit,height:h/unit,sx:unit,sy:unit};
 }
-export function fixedStageViewport(w,h){
- const {sx,sy}=stageViewport(w,h);
+// Full gives the UI the available logical width/height, without changing
+// the size of an authored unit. 4:3 keeps exactly the original coordinate box.
+export function uiStageViewport(w,h,mode='scratch'){
+ const stage=stageViewport(w,h);
+ if(mode==='native')return {...stage,px:0,py:0};
+ const {sx,sy}=stage;
  return {width:480,height:360,sx,sy,px:(w-480*sx)/2,py:(h-360*sy)/2};
 }
 // The source's boundary covers the half diagonal of its 480×360 stage.
@@ -66,8 +87,8 @@ export function titleWipeScale(width,height,mode){
  const size=Math.hypot(width,height)/600;
  return size>1+1e-9?size/Math.cos(Math.PI/20):1;
 }
-export function pickerLayout(w,h,mode,phase,isAll=false){
- const {width,height,sx,sy,px,py}=fixedStageViewport(w,h);
+export function pickerLayout(w,h,mode,phase,isAll=false,uiStyle='nelaser'){
+ const {width,height,sx,sy,px,py}=uiStageViewport(w,h,mode);
  const edge=0;
  const isDifficulty=phase==='difficulty',isSongs=phase==='songs';
  const top=isDifficulty||isSongs?104:11;
@@ -75,7 +96,7 @@ export function pickerLayout(w,h,mode,phase,isAll=false){
  const header=isDifficulty||isSongs?[0,0,width,95]:null;
  const railTop=header?header[3]:0;
  const railStart=header?railTop+22:RAIL_START;
- return {sx,sy,px,py,width,height,mode,wipeWidth:w/sx,wipeHeight:h/sy,edge,top,right,first:top+26,isDifficulty,isSongs,header,railTop,
+ return {sx,sy,px,py,width,height,mode,wipeWidth:width,wipeHeight:height,edge,top,right,first:top+26,isDifficulty,isSongs,header,railTop,
   rail:[railStart,Math.max(0,height-railStart-RAIL_END_PAD)],
   rows:[edge+LEFT,top,right-edge-LEFT,height-top],
   controls:{
@@ -84,12 +105,26 @@ export function pickerLayout(w,h,mode,phase,isAll=false){
    ...(isAll?(()=>{const fw=92,fh=30;
     return {'picker-filter':[right-fw,95-fh-6,fw,fh]};})():{}),
    ...(isDifficulty||isSongs?{'picker-edit':[0,Math.max(0,height-90),110,90]}:{}),
-   'picker-settings':[0,0,55,55],
-   'picker-account':[0,58,88,52],
-   'offset-minus':[0,153,27,42],
-   'offset-plus':[63,153,26,42],
-   ...(isDifficulty||isSongs?{'picker-skip-intro':[4,197,80,32],'picker-practice':[4,233,80,34]}:{}),
+   // 2.17 MENU.draw.leftBar/o|: centre (30,25), size 60×50. The flat skin owns its full rectangular plate.
+   'picker-settings':uiStyle==='nodenote'?[0,0,62,58]:[0,0,60,50],
+   // MENU.draw.leftBar pg/ph, pm/Ji and po/Jm: the classic skin places
+   // captions above, not inside, its white input rectangles. Other skins
+   // keep their own control sizes. These same boxes paint and receive input.
+   ...(uiStyle==='nodenote'?{'offset-minus':[0,153,27,42],'offset-plus':[63,153,26,42]}:
+    {'offset-minus':[0,152,20,20],'offset-plus':[70,152,20,20]}),
+   ...(isDifficulty||isSongs?(uiStyle==='nodenote'?
+    {'picker-skip-intro':[4,197,80,32],'picker-practice':[4,233,80,34]}:
+    {'picker-skip-intro':[5,201.5,50,15],'picker-practice':[5,246.5,75,15]}):{}),
   }};
+}
+// Polygon relative to a row's semantic button, in stage units. Painting
+// and native hit-testing must move together when the card moves ten units.
+export function nodeCardShape(width,raised){
+ const x=raised?4:14,r=width-(raised?18:8);
+ return [[x,1],[r,1],[r,51],[x+12,51],[x,39]];
+}
+function nodeCardClip(points,sx,sy){
+ return 'polygon('+points.map(([x,y])=>(x*sx)+'px '+(y*sy)+'px').join(',')+')';
 }
 export function pickerRailFraction(L,y){
  const [start,height]=L.rail;
@@ -139,19 +174,6 @@ export function packLandingFrame(wasm,elapsedMs){
  return active?{rows,top:0,left,right,ring:diameter>0?{radius,diameter}:null}:null;
 }
 export const glyph=drawStageText;
-// Shared Re:LASER motion curve: cubic-bezier(0.22, 1, 0.36, 1).
-export function easeOut(t){
- const x=Math.max(0,Math.min(1,Number(t)||0));
- if(x<=0||x>=1)return x;
- let s=x;
- for(let i=0;i<8;i++){
-  const err=((1-3*0.36+3*0.22)*s+(3*0.36-6*0.22))*s*s+3*0.22*s-x;
-  const d=(3*(1-3*0.36+3*0.22)*s+2*(3*0.36-6*0.22))*s+3*0.22;
-  if(Math.abs(err)<1e-5||Math.abs(d)<1e-6)break;
-  s=Math.max(0,Math.min(1,s-err/d));
- }
- return 3*s*s-2*s*s*s;
-}
 export function poly(ctx,color,points){
  ctx.fillStyle=color;ctx.beginPath();points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));
  ctx.closePath();ctx.fill();
@@ -162,61 +184,77 @@ export function capsule(ctx,center,y,right,color){
 }
 export function focus(ctx,x,y,w,h){ctx.strokeStyle='#373a97';ctx.lineWidth=2;ctx.strokeRect(x+2,y+2,w-4,h-4);}
 export function drawPicker(ctx,L,state){
- const {white,blue,active,side}=PICK_COLORS;
+ const flat=state.uiStyle==='nodenote';
+ const {white,blue,active,side,ink:nodeInk='#fff'}=flat?NODE_CHROME:PICK_COLORS;
+ const text=flat?nodeLabel:glyph;
  const {width,height,edge,top,right,first,isDifficulty,isSongs}=L;
  const motion=state.motion??{rows:0,top:0,left:0,right:0};
  ctx.fillStyle=white;ctx.fillRect(0,0,width,height);
  ctx.save();ctx.translate(0,motion.top);
  // TopBar's back glyph and label use the original stage-local anchors.
  if(L.header){
-  ctx.fillStyle=blue;ctx.fillRect(...L.header);
+  ctx.fillStyle=flat?nodeInk:blue;ctx.fillRect(...L.header);
   // The gear is painted and hit-tested above the bar. Keep the enlarged
   // song Back artwork clear of that independently operable corner.
   const backX=isSongs?Math.max(100,L.controls['picker-settings'][2]+36):edge+100;
   const titleX=isSongs?backX+50:edge+148;
   drawOriginalArt(ctx,'back',backX,45,isSongs?800:650,{color:'#fff'});
   const filterChip=L.controls['picker-filter'];
-  glyph(ctx,state.title,titleX,isSongs?54:60,isSongs?23:18,right-titleX-48-(filterChip?filterChip[2]+8:0));
+  text(ctx,state.title,titleX,isSongs?54:60,isSongs?23:18,right-titleX-48-(filterChip?filterChip[2]+8:0),'left','#fff');
   if(state.focus==='pick-back')focus(ctx,...L.controls['pick-back']);
  }
  ctx.restore();
  ctx.save();ctx.translate(motion.left,0);
  if(isDifficulty||isSongs){
-  poly(ctx,blue,[[0,110],[edge+88,141],[edge+88,height],[0,height]]);
-  glyph(ctx,'OFFSET',edge+5,151,7.5,78);
-  glyph(ctx,'‹',edge+10,178,10,22,'center');glyph(ctx,state.offset,edge+44,178,10,36,'center');glyph(ctx,'›',edge+75,178,10,22,'center');
-  for(const id of ['offset-minus','offset-plus'])if(state.focus===id)focus(ctx,...L.controls[id]);
-  // Original game-menu SKIP INTRO field and PRACTICE control live in the
-  // left rail; the browser input layers sit over these Canvas drawings.
-  const optionX=4,optionW=80;
-  ctx.fillStyle=white;ctx.fillRect(optionX,197,optionW,32);
-  glyph(ctx,'SKIP INTRO',optionX+4,205,5.2,optionW-8,'left',ink);
-  glyph(ctx,state.skipIntro||'0',optionX+optionW-18,218,11,optionW-26,'right',ink);
-  glyph(ctx,'s',optionX+optionW-4,219,6,10,'right',ink);
-  if(state.focus==='picker-skip-intro')focus(ctx,optionX,197,optionW,32);
-  const practice=state.practice??'off';
-  ctx.fillStyle=practice==='off'?white:active;ctx.fillRect(optionX,233,optionW,34);
-  const practiceInk=practice==='off'?ink:white;
-  glyph(ctx,'PRACTICE',optionX+4,241,5.2,optionW-8,'left',practiceInk);
-  glyph(ctx,state.practiceLabel||({off:'-',fc:'FC',aj:'AJ'}[practice]??'-'),optionX+optionW/2,255,12,optionW-12,'center',practiceInk);
-  if(state.focus==='picker-practice')focus(ctx,optionX,233,optionW,34);
+  // MENU.draw.leftBar's short rounded strokes join the slope to the rail.
+  if(flat){ctx.fillStyle=side;ctx.fillRect(edge,110,88,height-110);}
+  else{
+   ctx.fillStyle=blue;ctx.beginPath();
+   ctx.moveTo(edge,110);ctx.lineTo(edge+80,140);
+   ctx.quadraticCurveTo(edge+88,143,edge+88,150);
+   ctx.lineTo(edge+88,height);ctx.lineTo(edge,height);ctx.closePath();ctx.fill();
+  }
+  const field=L.controls['picker-skip-intro'],practiceBox=L.controls['picker-practice'];
+  const [sx,sy,sw,sh]=field,[px,py,pw,ph]=practiceBox;
+  const practice=state.practice??'off',pLabel=state.practiceLabel||({off:'-',fc:'FC',aj:'AJ'}[practice]??'-');
+  if(flat)text(ctx,'OFFSET',edge+5,151,7.5,78);
+  else drawScratchText(ctx,'offset',edge+7,150,50,78);
+  const [minus,plus]=['offset-minus','offset-plus'].map(k=>L.controls[k]);
+  const offsetY=flat?178:minus[1]+minus[3]/2;
+  if(flat)text(ctx,state.offset,edge+44,offsetY,10,36,'center');
+  else drawScratchText(ctx,state.offset,edge+45,offsetY,75,58,'center');
+  for(const [key,box,angular] of [['offset-minus',minus,-90],['offset-plus',plus,90]]){
+   const x=flat?(angular<0?10:75):box[0]+box[2]/2,col=state.hover===key?active:white;
+   if(flat)text(ctx,angular<0?'‹':'›',edge+x,offsetY,10,22,'center');
+   else drawOriginalArt(ctx,'sort-up',edge+x,offsetY,250,{color:col,angle:angular});
+   if(state.focus===key)focus(ctx,...box);
+  }
+  ctx.fillStyle=white;ctx.fillRect(...field);
+  if(flat){
+   text(ctx,'SKIP INTRO',sx+4,sy+8,5.2,sw-8,'left',ink);
+   text(ctx,state.skipIntro||'0',sx+sw-18,sy+21,11,sw-26,'right',ink);
+   text(ctx,'s',sx+sw-4,sy+22,6,10,'right',ink);
+  }else{
+   drawScratchText(ctx,'skip intro',edge+7,195,50,81);
+   drawScratchText(ctx,state.skipIntro||'0',sx+sw/2,sy+sh/2,75,sw-2,'center',side);
+   drawScratchText(ctx,'sec',edge+62,214,50,26);
+  }
+  if(state.focus==='picker-skip-intro')focus(ctx,...field);
+  ctx.fillStyle=flat&&practice!=='off'?active:white;ctx.fillRect(...practiceBox);
+  if(flat){
+   text(ctx,'PRACTICE',px+4,py+8,5.2,pw-8,'left',nodeInk);
+   text(ctx,pLabel,px+pw/2,py+22,12,pw-12,'center',nodeInk);
+  }else{
+   drawScratchText(ctx,'practice',edge+7,240,50,81);
+   drawScratchText(ctx,pLabel,px+pw/2,py+ph/2,75,pw-4,'center',state.hover==='picker-practice'?active:side);
+  }
+  if(state.focus==='picker-practice')focus(ctx,...practiceBox);
  }
- poly(ctx,state.hover==='picker-settings'?active:side,[[0,0],[edge+62,0],[edge+62,34],[0,58]]);
- drawOriginalArt(ctx,'settings',edge+30,22,400,{color:'#fff'});
+ const gear=state.hover==='picker-settings'?active:side;
+ if(flat){ctx.fillStyle=gear;ctx.fillRect(...L.controls['picker-settings']);}
+ else poly(ctx,gear,[[0,0],[edge+62,0],[edge+62,34],[0,58]]);
+ drawOriginalArt(ctx,'settings',edge+30,22,400,{color:nodeInk});
  if(state.focus==='picker-settings')focus(ctx,...L.controls['picker-settings']);
- {
-  // Account entry sits directly under the Settings gear, clear of the rows
-  // (left gutter ends at x=111) and of the OFFSET polygon below y=110.
-  const [ax,ay,aw,ah]=L.controls['picker-account'];
-  const r=24,cy=ay+ah/2,cx=ax+2+r,right=ax+aw-2;
-  ctx.fillStyle=state.hover==='picker-account'?active:blue;
-  ctx.beginPath();
-  ctx.moveTo(right,cy-r);ctx.lineTo(cx,cy-r);
-  ctx.arc(cx,cy,r,-Math.PI/2,Math.PI/2,true);
-  ctx.lineTo(right,cy+r);ctx.closePath();ctx.fill();
-  glyph(ctx,'ACCOUNT',(ax+2+right)/2,cy,10,right-(ax+2)-8,'center',white);
-  if(state.focus==='picker-account')focus(ctx,ax,ay,aw,ah);
- }
  if(L.controls['picker-filter']){
   // The filter chip lives in the top bar beside the title, clear of the
   // left-rail OFFSET / SKIP INTRO / PRACTICE controls.
@@ -225,22 +263,29 @@ export function drawPicker(ctx,L,state){
   const radius=Math.min(10,h/2);
   ctx.beginPath();ctx.moveTo(x+radius,y);ctx.arcTo(x+w,y,x+w,y+h,radius);
   ctx.arcTo(x+w,y+h,x,y+h,radius);ctx.arcTo(x,y+h,x,y,radius);ctx.arcTo(x,y,x+w,y,radius);ctx.closePath();
-  ctx.fillStyle=on?active:white;ctx.fill();
-  glyph(ctx,state.filterCount?'FILTER '+state.filterCount:'FILTER',x+w/2,y+h/2,10,w-8,'center',on?white:side);
+  ctx.fillStyle=on?active:white;if(flat)ctx.fillRect(x,y,w,h);else ctx.fill();
+  text(ctx,state.filterCount?'FILTER '+state.filterCount:'FILTER',x+w/2,y+h/2,10,w-8,'center',flat?nodeInk:on?white:side);
   if(state.focus==='picker-filter')focus(ctx,x,y,w,h);
  }
 
  if((isDifficulty||isSongs)&&typeof state.editMode==='boolean'){
-  const x=44,y=height-19,visible=state.editMode||state.hover==='picker-edit';
-  ctx.fillStyle=visible?'#ffad00':side;
-  ctx.strokeStyle=white;ctx.lineWidth=3;ctx.beginPath();ctx.arc(x,y,55,0,Math.PI*2);ctx.fill();ctx.stroke();
-  glyph(ctx,'EDIT',x,y-37,10,37,'center','#fff');
-  drawOriginalArt(ctx,'edit',x,y-17,550,{color:'#fff',angle:visible?10:0});
-  glyph(ctx,state.editMode?'ON':'OFF',x,y+10,14,49,'center','#fff');
+  const hover=state.hover==='picker-edit',radius=hover?70:67.5;
+  // Original layered EDIT disk, separate state text and the labeled costume.
+  if(flat){ctx.fillStyle=state.editMode?active:blue;ctx.fillRect(...L.controls['picker-edit']);}
+  else{
+   ctx.fillStyle=white;ctx.beginPath();ctx.arc(40,height-20,radius+5,0,Math.PI*2);ctx.fill();
+   ctx.fillStyle=state.editMode?'#eeaa00':side;
+   ctx.beginPath();ctx.arc(40,height-20,radius,0,Math.PI*2);ctx.fill();
+  }
+  drawOriginalArt(ctx,'edit',55,height-50,600,{color:nodeInk,angle:hover?10:0});
+  text(ctx,state.editMode?'ON':'OFF',44,height-10,14,60,'center',nodeInk);
   if(state.focus==='picker-edit')focus(ctx,...L.controls['picker-edit']);
  }
  ctx.restore();
  ctx.save();ctx.beginPath();ctx.rect(0,top,right,height-top);ctx.clip();
+ // A wider capsule travels farther to leave the same clip. Keep the
+ // authored clock and easing, but normalize travel to the actual list width.
+ const rowTravel=(right-edge-LEFT)/(480-20-LEFT);
  const visibleStart=Math.max(0,Math.floor(state.scroll/ROW));
  const visibleEnd=Math.min(state.rows.length,Math.ceil((state.scroll+height-top)/ROW)+1);
  for(let i=visibleStart;i<visibleEnd;i++){
@@ -248,27 +293,54 @@ export function drawPicker(ctx,L,state){
   const exiting=Number.isInteger(state.exiting);
   const selected=exiting?i===state.exiting:i===state.selected||i===state.hovered;
   ctx.save();
-  ctx.translate(exiting&&selected?motion.selectedRows:motion.rows,0);
-  const shift=selected?-10:0;
-  capsule(ctx,edge+136+shift,y,right,selected?active:blue);
-  if(state.editMode&&row.editId)glyph(ctx,'ID:'+row.editId,edge+116+shift,y-RADIUS+1,7,68,'left',active);
-  const ranked=isDifficulty||(isSongs&&(state.sortType==='Lv'||row.packageTitle));
+  ctx.translate((exiting&&selected?motion.selectedRows:motion.rows)*rowTravel,0);
+  const nodeRow=flat&&(isSongs||isDifficulty);
+  const shift=nodeRow?(selected?0:10):selected&&!flat?-10:0;
+  const rowLabel=nodeRow?((ctx,v,x,y,size,max,align='left',color=selected?white:nodeInk)=>nodeLabel(ctx,v,x,y,size,max,align,color)):text;
+  let labelEnd=right-8;
+  if(nodeRow){
+   const points=nodeCardShape(L.rows[2],selected);
+   labelEnd=L.rows[0]+points[1][0]-8;
+   poly(ctx,selected?nodeInk:blue,points.map(([x,dy])=>[L.rows[0]+x,y-26+dy]));
+  }else if(flat){
+   const a=edge+LEFT+4,b=right-8,c=y-RADIUS,d=y+RADIUS;
+   poly(ctx,selected?active:blue,[[a,c],[b,c],[b,d],[a+12,d],[a,d-12]]);
+  }else capsule(ctx,edge+136+shift,y,right,selected?active:blue);
+  if(state.editMode&&row.editId)(nodeRow?rowLabel:glyph)(ctx,'ID:'+row.editId,edge+116+shift,y-RADIUS+1,7,68,'left',nodeRow?(selected?white:nodeInk):active);
+  const ranked=isDifficulty||(isSongs&&!row.groupSummary&&(state.sortType==='Lv'||row.packageTitle));
   if(ranked){
-   ctx.fillStyle=white;ctx.fillRect(edge+203+shift,y-20,2,40);
+   ctx.fillStyle=nodeRow&&!selected?nodeInk:white;ctx.fillRect(edge+203+shift,y-20,2,40);
    if(isDifficulty){
-    glyph(ctx,'LEVEL',edge+160+shift,y-14,8,58,'center');
-    glyph(ctx,row.level||'–',edge+160+shift,y+8,18,60,'center');
+    rowLabel(ctx,'LEVEL',edge+160+shift,y-14,8,58,'center');
+    rowLabel(ctx,row.level||'–',edge+160+shift,y+8,18,60,'center');
    }else{
-    glyph(ctx,row.level||'–',edge+160+shift,y-5,18,60,'center');
-    glyph(ctx,row.detail||'',edge+160+shift,y+15,8.5,60,'center');
+    rowLabel(ctx,row.level||'–',edge+160+shift,y-5,18,60,'center');
+    rowLabel(ctx,row.detail||'',edge+160+shift,y+15,8.5,60,'center');
    }
   }
   const tx=edge+(isDifficulty?230:ranked?225:146)+shift;
   // NYADDON Fv puts the local high score below a difficulty name.
-  const line=isDifficulty?row.record:row.packageTitle;
-  glyph(ctx,row.name,tx,y+(line?-8:1),16,right-tx-8);
-  if(line)glyph(ctx,line,tx,y+12,10,right-tx-8);
-  if(!exiting&&i===state.selected)focus(ctx,edge+LEFT,y-RADIUS,right-edge-LEFT,50);
+  const line=isDifficulty?row.record:row.groupSummary||row.packageTitle;
+  if(isDifficulty&&row.groupSource){
+   // Group variants have their own attribution and record, not the
+   // representative Map's text or score. Keep all text inside the capsule.
+   const annotation=[row.groupByline,line==='NODATA'?null:line].filter(Boolean).join(' · ');
+   rowLabel(ctx,row.name,tx,y-14,15,labelEnd-tx);
+   const metaInk=nodeRow&&selected?white:flat?nodeInk:selected?white:ink;
+   rowLabel(ctx,row.groupSource,tx,y+1,11,labelEnd-tx,'left',metaInk);
+   if(annotation)rowLabel(ctx,annotation,tx,y+14,9.5,labelEnd-tx,'left',metaInk);
+  }else{
+   rowLabel(ctx,row.name,tx,y+(line?-8:1),16,labelEnd-tx);
+   if(line)rowLabel(ctx,line,tx,y+12,10,labelEnd-tx);
+  }
+  if(!exiting&&i===state.selected){
+   if(nodeRow){
+    const points=nodeCardShape(L.rows[2],true);
+    ctx.save();ctx.beginPath();
+    points.forEach(([x,dy],j)=>j?ctx.lineTo(L.rows[0]+x,y-26+dy):ctx.moveTo(L.rows[0]+x,y-26+dy));
+    ctx.closePath();ctx.clip();ctx.strokeStyle=active;ctx.lineWidth=4;ctx.stroke();ctx.restore();
+   }else focus(ctx,edge+LEFT,y-RADIUS,right-edge-LEFT,50);
+  }
   ctx.restore();
  }
  ctx.restore();
@@ -277,13 +349,21 @@ export function drawPicker(ctx,L,state){
  if(isSongs||isDifficulty){
   // MENU.draw.rightBar aZO/aZ[ draws a single square white chip containing
   // independent sort_type and sort_order hit regions above the scroll rail.
-  poly(ctx,side,[[right-35,0],[right+20,0],[right+20,50],[right-26,28],[right-35,21]]);
-  ctx.fillStyle=white;ctx.fillRect(right-35,10,50,20);
+  if(flat)poly(ctx,active,[[right-42,0],[width,0],[width,40],[right-30,40],[right-42,28]]);
+  else{
+   ctx.fillStyle=side;ctx.beginPath();
+   ctx.moveTo(right-42,0);ctx.lineTo(width,0);ctx.lineTo(width,55);
+   ctx.lineTo(right-35,37);ctx.quadraticCurveTo(right-42,34,right-42,28);
+   ctx.closePath();ctx.fill();
+  }
+  const [chipX,chipY,typeWidth,chipHeight]=L.controls['picker-sort-type'];
+  const chipWidth=typeWidth+L.controls['picker-sort-order'][2];
+  if(!flat){ctx.fillStyle=white;ctx.beginPath();ctx.roundRect(chipX,chipY,chipWidth,chipHeight,2);ctx.fill();}
   const type='picker-sort-type',order='picker-sort-order';
-  glyph(ctx,state.sortType||'ID',right-20,20,(['name','Pack'].includes(state.sortType)?7:11),28,'center',
-   state.hover===type?active:side);
+  text(ctx,state.sortType||'ID',right-20,20,(['name','Pack'].includes(state.sortType)?7:11),28,'center',
+   flat?nodeInk:state.hover===type?active:side);
   drawOriginalArt(ctx,state.sortOrder==='↓'?'sort-down':'sort-up',right+5,20,
-   state.hover===order?250:300,{color:state.hover===order?active:side});
+   state.hover===order?250:300,{color:flat?nodeInk:state.hover===order?active:side});
   for(const id of [type,order])if(state.focus===id)focus(ctx,...L.controls[id]);
  }
 
@@ -298,7 +378,7 @@ export function drawPicker(ctx,L,state){
    const length=Math.max(12,railHeight*viewport/total);
    ctx.fillStyle=active;ctx.fillRect(x-2,railStart+(railHeight-length)*state.scroll/Math.max(1,total-viewport),4,length);
   }
-  glyph(ctx,'▲',x,railStart-10,9,18,'center');glyph(ctx,'▼',x,height-10,9,18,'center');
+  text(ctx,'▲',x,railStart-10,9,18,'center');text(ctx,'▼',x,height-10,9,18,'center');
  }
  ctx.restore();
  // The source draws the ring on layer 999, above the rails and capsules.
@@ -349,7 +429,7 @@ export function mountPickerStage(root,canvas,getWasm){
   if(phase!=='packs')finishTitleLanding();
   if(!['songs','difficulty','packs'].includes(phase))return;
   if(phase!=='packs'&&!editorArtRequested){editorArtRequested=true;loadEditorArt().then(queue);}
-  const L=layout=pickerLayout(w,h,document.body.dataset.screenMode,phase,root.dataset.all==='true');
+  const L=layout=pickerLayout(w,h,document.body.dataset.screenMode,phase,root.dataset.all==='true',document.body.dataset.uiStyle);
   const exitElapsed=exiting?now-exiting.at:0;
   let returnMotion=null;
   if(entered?.from==='result'){
@@ -378,6 +458,12 @@ export function mountPickerStage(root,canvas,getWasm){
    }
   };
   place(list,L.rows);
+  if(document.body.dataset.uiStyle==='nodenote'&&(L.isSongs||L.isDifficulty)){
+   for(const [name,raised] of [['--nn-card-idle',false],['--nn-card-active',true]]){
+    const clip=nodeCardClip(nodeCardShape(L.rows[2],raised),L.sx,L.sy);
+    if(list.style.getPropertyValue(name)!==clip)list.style.setProperty(name,clip);
+   }
+  }
   place(rail,[L.right,L.railTop,20,L.height-L.railTop]);
   for(const [id,r] of Object.entries(L.controls))place(elements[id],r);
   const pitch=ROW*L.sy+'px';if(list.style.getPropertyValue('--pick-pitch')!==pitch)list.style.setProperty('--pick-pitch',pitch);
@@ -388,7 +474,8 @@ export function mountPickerStage(root,canvas,getWasm){
   ctx.fillStyle=PICK_COLORS.white;ctx.fillRect(0,0,w,h);
   ctx.translate(L.px,L.py);ctx.scale(L.sx,L.sy);
   const locked=Boolean(adjacent||exiting||returnMotion||titleLanding);
-  drawPicker(ctx,L,{rows:buttons.map(b=>({name:b.querySelector('.pick-name')?.textContent,level:b.querySelector('.pick-level strong')?.textContent,detail:b.querySelector('.pick-detail')?.textContent,record:b.dataset?.record,editId:b.dataset?.editId,packageTitle:b.dataset?.packageTitle})),
+  drawPicker(ctx,L,{rows:buttons.map(b=>({name:b.querySelector('.pick-name')?.textContent,level:b.querySelector('.pick-level strong')?.textContent,detail:b.querySelector('.pick-detail')?.textContent,record:b.dataset?.record,editId:b.dataset?.editId,packageTitle:b.dataset?.packageTitle,groupSummary:b.dataset?.groupSummary,groupSource:b.dataset?.groupSource,groupByline:b.dataset?.groupByline})),
+   uiStyle:document.body.dataset.uiStyle,
    filterCount:+(elements['picker-filter']?.dataset.count??0),
    editMode:elements['picker-edit']&&!elements['picker-edit'].hidden?elements['picker-edit'].getAttribute('aria-pressed')==='true':null,
    title:root.querySelector('#pick-title').textContent,offset:root.querySelector('#offset-readout').textContent,
@@ -401,14 +488,50 @@ export function mountPickerStage(root,canvas,getWasm){
  function queue(){if(!pending){pending=true;requestAnimationFrame(()=>{pending=false;redraw(true);});}}
  const observer=new MutationObserver(()=>{redraw();});
  observer.observe(root,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['hidden','aria-pressed','data-mode']});
- observer.observe(document.body,{attributes:true,attributeFilter:['data-phase','data-screen-mode']});
+ observer.observe(document.body,{attributes:true,attributeFilter:['data-phase','data-screen-mode','data-ui-style']});
  const size=new ResizeObserver(()=>redraw());size.observe(root);
  list.addEventListener('scroll',queue,{passive:true});
+ function setHover(next){
+  if(hover===next)return;
+  if(hover?.parentElement===list)hover.classList.remove('pick-pointed');
+  hover=next;
+  if(next?.parentElement===list)next.classList.add('pick-pointed');
+ }
+ // WPE can retarget a physical tap in the cut-away corner to a nearby
+ // button: even the synthesized click coordinates are shifted. Preserve the
+ // unadjusted pointer hit, without cancelling scrolling, keyboard, or AT.
+ let cardContact=null;
+ const usesNodeCards=()=>document.body.dataset.uiStyle==='nodenote'&&
+  ['songs','difficulty'].includes(document.body.dataset.phase);
+ const physicalCard=e=>{
+  const button=document.elementFromPoint(e.clientX,e.clientY)?.closest('button');
+  return button?.parentElement===list?button:null;
+ };
+ root.addEventListener('pointerdown',e=>{
+  cardContact=null;
+  if(e.pointerType!=='mouse'&&hover){setHover(null);queue();}
+  if(e.isPrimary&&e.pointerType==='touch'&&usesNodeCards()){
+   cardContact={id:e.pointerId,start:physicalCard(e),end:null,endedAt:0};
+  }
+ },true);
+ root.addEventListener('pointerup',e=>{
+  if(cardContact?.id!==e.pointerId)return;
+  cardContact.end=physicalCard(e);cardContact.endedAt=performance.now();
+ },true);
+ root.addEventListener('pointercancel',()=>{cardContact=null;},true);
+ root.addEventListener('click',e=>{
+  const touch=cardContact;cardContact=null;
+  if(!touch?.endedAt||performance.now()-touch.endedAt>1000||!e.detail||!usesNodeCards())return;
+  const row=e.target.closest('button');
+  if(row?.parentElement===list&&(touch.start!==row||touch.end!==row)){
+   e.preventDefault();e.stopImmediatePropagation();
+  }
+ },true);
  root.addEventListener('pointermove',e=>{
   if(e.pointerType!=='mouse')return;
-  const next=e.target.closest('button');if(next!==hover){hover=next;queue();}
+  const next=e.target.closest('button');if(next!==hover){setHover(next);queue();}
  });
- root.addEventListener('pointerleave',()=>{hover=null;queue();});
+ root.addEventListener('pointerleave',()=>{setHover(null);queue();});
  for(const type of ['focusin','focusout','input','change'])root.addEventListener(type,queue);
  const rail=root.querySelector('.pick-scroll-rail');
  const drag=e=>{
@@ -458,7 +581,10 @@ export function mountPickerStage(root,canvas,getWasm){
     root.inert=true;
    }
   }
-  entered={phase,from,at:performance.now(),focusTarget:null};hover=null;
+  entered={phase,from,at:performance.now(),focusTarget:null};
+  // A same-view EDIT toggle rebuilds the rows, not the stationary controls.
+  // Retain only a live desktop pointer target that is genuinely still hovered.
+  if(from!==null||!hover?.isConnected||!root.contains(hover)||!hover.matches(':hover'))setHover(null);
   if(from==='result'&&!reduced.matches)root.inert=true;
   redraw();
  };
@@ -467,7 +593,7 @@ export function mountPickerStage(root,canvas,getWasm){
   const wasm=getWasm?.();
   if(reduced.matches||!wasm?.menu_route_frame)return false;
   if(entered&&pickerEntrance(entered.phase,entered.from,performance.now()-entered.at))return true;
-  entered=null;hover=null;root.inert=true;
+  entered=null;setHover(null);root.inert=true;
   adjacent={wasm,from:document.body.dataset.phase,to,chosen,switchView,at:performance.now(),inAt:null,advance:false,focusTarget:null};
   redraw();
   return true;
@@ -482,7 +608,7 @@ export function mountPickerStage(root,canvas,getWasm){
  enter.exit=(chosen,phase='difficulty')=>{
   if(reduced.matches||adjacent||entered?.from==='result')return null;
   if(exiting)return exiting.finished;
-  entered=null;hover=null;root.inert=true;
+  entered=null;setHover(null);root.inert=true;
   let resolve;
   const finished=new Promise(done=>{resolve=done;});
   exiting={phase,chosen,at:performance.now(),resolve,finished};

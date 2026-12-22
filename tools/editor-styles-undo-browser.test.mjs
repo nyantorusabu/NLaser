@@ -1,3 +1,4 @@
+import {enterEditorFromAll} from './editor-test-route.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -5,7 +6,7 @@ import {once} from 'node:events';
 import {pathToFileURL} from 'node:url';
 import {join} from 'node:path';
 import {readFile} from 'node:fs/promises';
-import {wav} from './scratch-audio-fixture.mjs';
+import {routeScratchFixtureAudio} from './scratch-audio-fixture.mjs';
 import {readRustLaserMap} from '../web/charts.mjs';
 import {snapGraphLane} from '../web/editor-stage.mjs';
 
@@ -24,20 +25,15 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' edits with Edit Styl
   }).listen(0,'127.0.0.1');
   t.after(()=>server.close());await once(server,'listening');
   const {chromium,webkit}=await import(pathToFileURL(join(deps,'playwright-core/index.mjs')));
-  const {default:chrome}=await import(pathToFileURL(join(deps,'@sparticuz/chromium/build/index.js')));
-  const browser=engine==='Chromium'?await chromium.launch({executablePath:await chrome.executablePath(),args:chrome.args}):await webkit.launch({executablePath:wpe});
+  const chrome=engine==='Chromium'&&!process.env.RELASER_CHROMIUM_PATH?(await import(pathToFileURL(join(deps,'@sparticuz/chromium/build/index.js')))).default:null;
+  const browser=engine==='Chromium'?await chromium.launch({executablePath:process.env.RELASER_CHROMIUM_PATH||await chrome.executablePath(),args:chrome?.args??['--no-sandbox','--disable-dev-shm-usage']}):await webkit.launch({executablePath:wpe});
   t.after(()=>browser.close());
   const page=await browser.newPage({viewport:{width:480,height:360},hasTouch:true,reducedMotion:'reduce',acceptDownloads:true});
   if(engine==='Chromium')await page.context().grantPermissions(['clipboard-read','clipboard-write']).catch(()=>{});
   const address='http://127.0.0.1:'+server.address().port,problems=[];
   page.on('pageerror',e=>{problems.push(e.message);t.diagnostic(e.message);});
   page.on('console',m=>{if(m.type()==='error')t.diagnostic(m.text());});
-  await page.route('**/*',r=>{
-   const url=r.request().url();if(url.startsWith(address+'/'))return r.continue();
-   if(/^https:\/\/assets\.scratch\.mit\.edu\/internalapi\/asset\/[a-z0-9]{32}\.(?:wav|mp3)\/get$/.test(url))
-    return r.fulfill({body:wav,contentType:'audio/wav',headers:{'Access-Control-Allow-Origin':'*'}});
-   return r.abort();
-  });
+  await routeScratchFixtureAudio(page);
   await page.addInitScript(()=>{
    if(!localStorage.getItem('rustlaser-screen-mode'))localStorage.setItem('rustlaser-screen-mode','scratch');
   });
@@ -76,7 +72,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' edits with Edit Styl
   await tap('Manage Package');await phase('nyaddon');
   await page.locator('#project').setInputFiles({name:'link-fixture.rlmap',mimeType:'application/json',buffer:fixture});
   await phase('songs');
-  await tap('EDIT');await button('Link Fixture EASY 1 Unpackaged').tap();await phase('editor');
+  await tap('EDIT');await enterEditorFromAll(page,{title:'Link Fixture',level:1});await phase('editor');
   box=await page.locator('#chart-editor').boundingBox();
   assert.equal(await styleSelect.inputValue(),'ne013');
 
@@ -88,7 +84,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' edits with Edit Styl
   await styleSelect.selectOption('re013');
   assert.equal(await page.evaluate(()=>localStorage.getItem('rustlaser-edit-style')),'re013');
   assert.equal(await page.locator('[data-tool=xGrid]').evaluate(el=>el.hidden),true);
-  assert.equal(await page.locator('[data-tool=link]').evaluate(el=>el.hidden),true);
+  assert.equal(await button('ノーツ・ガイドをつなぐ').isVisible(),true);
   await styleSelect.selectOption('nodenote');
   assert.equal(await page.locator('[data-tool=xGrid]').evaluate(el=>el.hidden),false);
 
@@ -207,7 +203,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' edits with Edit Styl
   await page.locator('#boot-loader').waitFor({state:'hidden',timeout:50000});
   await tap('PRESS START');await phase('packs');
   await tap('ALL');await phase('songs');
-  await tap('EDIT');await button('Link Fixture EASY 1 Unpackaged · Link Fixture（編集コピー）').tap();await phase('editor');
+  await tap('EDIT');await enterEditorFromAll(page,{title:'Link Fixture',level:1,copy:true});await phase('editor');
   assert.equal(await styleSelect.inputValue(),'nodenote');
   assert.equal(await page.locator('[data-tool=xGrid]').evaluate(el=>el.hidden),false);
   assert.equal(await page.locator('[data-tool=link]').evaluate(el=>el.hidden),false);

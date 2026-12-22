@@ -10,14 +10,14 @@ The Scratch build skips an intro by playing the music muted at raised pitch
 pitch/fast-forward path exists because of Scratch's clock; the port does not
 copy it. The user's latest timing rule stays in force everywhere:
 
-- A normal song start uses the original Re:LASER four-second preparation
-  (`RELASER_PREROLL_SECONDS = 4`, `musicStart = epoch + max(0.2, 4 - offset/1000)`).
-- Resume from pause uses a four-beat count-in at the paused BPM.
+- A normal song start uses a four-beat tempo-aware preparation (Scratch 2.17
+  used four seconds, not the port behavior). The recording starts at sample zero.
+- Resume from pause uses four tempo-aware beats and four hit sounds on the
+  visible beat boundaries at the paused position.
 - Pause UI is Canvas-only; the timing bar is off by default.
-- SKIP INTRO and PRACTICE restarts **directly start the recording at the
-  calculated audio position** (no pitch change, no muted fast-forward) and keep
-  the same four-second preparation before the target position. The recording is
-  never time-scaled (`source.start(when, offset)` only).
+- SKIP INTRO and PRACTICE restart directly at a calculated recording position
+  without pitch change or muted fast-forward. Four beats at the target tempo
+  provide preparation. The audio epoch is preserved for cue and judgement sync.
 
 `web/play-records.mjs` is intentionally untouched on this branch: the record
 key format and optional 4th Just% element stay byte-compatible. (The Edit
@@ -58,28 +58,28 @@ same axis as `note_time - chart.offset`); the target audio position is
 
 ```text
 if !imported || skipMs <= 0 || targetAudioMs > audioDurationMs:
-    normal start: startAt = contextTime + max(0.2, 4 - chart.offset/1000)
+    normal start: startAt = contextTime + max(0.2, prepareMs/1000 - chart.offset/1000)
                   audioStartMs = 0, audioOrigin = startAt, skipMs = 0
 else:
-    startAt      = contextTime + max(0.2, 4 - targetAudioMs/1000)
-    audioStartMs = max(0, targetAudioMs - 3800)        # 4 s - 0.2 s schedule-ahead
+    startAt      = contextTime + max(0.2, (prepareMs - targetAudioMs)/1000)
+    audioStartMs = max(0, targetAudioMs - (prepareMs - 200))
     audioOrigin  = startAt - audioStartMs/1000
 ```
 
 - `audioOrigin` is the context time of audio zero. All judgement/display clocks
   and SFX cues use one epoch:
   `t = playbackTimeMs(c, audioOrigin, inputOffset)`.
-  At `contextTime + 4 s`, `t = chart.offset + skipMs` and chart time is exactly
-  `skipMs`; at `contextTime` it is `skipMs - 4000`. Preparation is never
+  At `contextTime + prepareMs/1000`, `t = chart.offset + skipMs` and chart time is exactly
+  `skipMs`; at `contextTime` it is `skipMs - prepareMs`. Preparation is never
   shorter than four seconds.
-- If `targetAudioMs <= 3800 ms`, the recording cannot start before audio zero:
+- If `targetAudioMs <= prepareMs - 200`, the recording cannot start before audio zero:
   `audioStartMs = 0` and the schedule time is delayed so the target still
-  arrives at `contextTime + 4 s` (e.g. offset 0, skip 1000 ms → audio starts at
+  arrives at `contextTime + prepareMs/1000` (e.g. offset 0, skip 1000 ms → audio starts at
   `epoch + 3.0 s` and chart time at launch is −3000 ms).
-- If `targetAudioMs > 3800 ms`, audio starts at `epoch + 0.2 s` directly from
-  `audioStartMs = targetAudioMs - 3800` (e.g. offset 140, skip 5000 ms →
-  `when = epoch + 0.2`, `offset = 1340 ms`, `audioOrigin = epoch - 1.14 s`,
-  chart time at launch = 1000 ms, target at `epoch + 4 s`).
+- If `targetAudioMs > prepareMs - 200`, audio starts at `epoch + 0.2 s` directly from
+  `audioStartMs = targetAudioMs - (prepareMs - 200)` (e.g. 120 BPM, offset 140, skip 5000 ms →
+  `when = epoch + 0.2`, `offset = 3340 ms`, `audioOrigin = epoch - 1.14 s`,
+  chart time at launch = 1000 ms, target at `epoch + prepareMs/1000`).
 - Skip targets past the recording (`targetAudioMs > duration`), non-imported
   charts and the generated practice meter use the normal start clock.
 - Judgement OFFSET still only shifts the judgement/display clock, never the
@@ -143,7 +143,7 @@ Port (`web/practice-mode.mjs` + `web/app.mjs`):
 - When `fade > 1`: `wasm.reset()`, HUD/effects/Just%/timing ticks/playback
   judgement marks/input clear, then `scheduleAttempt(audio.currentTime,
   rewindTarget, ticket)` uses the same SKIP INTRO start clock (direct seek +
-  four-second preparation + `skip_before`) and reschedules future cues. The
+  four-beat preparation + `skip_before`) and reschedules future cues. The
   PRACTICE rewind target overrides the SKIP INTRO option for that attempt;
   target 0 uses the normal start clock.
 - A run with PRACTICE on that completes without any failing judgement is a
@@ -159,7 +159,7 @@ Port (`web/practice-mode.mjs` + `web/app.mjs`):
 ### New tests
 
 - `tools/playback-clock.test.mjs`: skip clock formulas (offset 140 / skip
-  30000 etc.), boundary 3800 ms, clamp cases, fallback past duration, and all
+  30000 etc.), the prepareMs-minus-200 boundary, clamp cases, fallback past duration, and all
   29 original charts (`skipIntroStart(launch, offset, 10000)` invariants).
 - `tools/practice-mode.test.mjs` (5): skip seconds clamp/round/persistence,
   PRACTICE cycle/persistence, FC/AJ failure rules, rewind `5294.117647 →
@@ -167,7 +167,7 @@ Port (`web/practice-mode.mjs` + `web/app.mjs`):
 - `tools/skip-intro-practice-browser.test.mjs` (Chromium 2 pass, WPE 2 SKIP):
   - UI click/typing/pixel colours, clamping (`99999→9999`, `2.6→3`), storage
     keys, seeded reload values.
-  - SKIP INTRO 5 s at offset 140: music `when=0.2`, `offset=1.34 s`; only 4
+  - SKIP INTRO 5 s at offset 140: music `when=0.2`, `offset=3.34 s`; only 4
     hit cues for note times 5140/5640/6140/6640 at `-1.14 + (t-90)/1000`; no
     MISS during the skipped region; 4 JUST at launch+4.0/4.5/5.0/5.5 s;
     result JUST 4 / FAR 0 / MISS 0 / score 666667 / F; record

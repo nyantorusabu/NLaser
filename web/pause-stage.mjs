@@ -1,3 +1,4 @@
+import {drawOptionButton} from './settings-stage.mjs';
 import {drawStageText, setStageTextMode} from './glyph-stage.mjs';
 import {stageViewport} from './picker-stage.mjs';
 
@@ -113,26 +114,22 @@ export function drawPauseStage(ctx, w, h, {mode = 'scratch', chart = null, focus
   if (difficulty) drawStageText(ctx, difficulty, left + width / 2, L.difficultyY, 8, 260, 'center', gray);
   L.rows.forEach((row, index) => {
     const active = index === focus;
-    const shifted = row.centerX + (active ? -8 : 0);
-    ctx.fillStyle = active ? blue : light;
-    ctx.fillRect(shifted, row.y - row.radius, Math.max(0, row.right - shifted), row.radius * 2);
-    ctx.beginPath();
-    ctx.arc(shifted, row.y, row.radius, 0, Math.PI * 2);
-    ctx.fill();
-    // Focus/hover follows the picker's selected-row style: active blue fill
-    // with a leftward shift, without an extra rectangular outline.
-    drawStageText(ctx, row.label, (shifted - row.radius + row.right) / 2, row.y, 15, 220, 'center', white);
+    const x=row.centerX-row.radius,width=row.right-x;
+    drawOptionButton(ctx,x,row.y-row.radius,width,row.radius*2,active?blue:light);
+    drawStageText(ctx,row.label,x+width/2,row.y,15,width-24,'center',white);
   });
   ctx.restore();
 }
 
-export function countInState(remainingMs, totalMs, beats = 4) {
+export function countInState(remainingMs, totalMs, beats = 4, cueMs) {
   const total = Number.isFinite(Number(totalMs)) && Number(totalMs) > 0 ? Number(totalMs) : 0;
   const count = Number.isFinite(Number(beats)) ? Math.max(0, Math.floor(Number(beats))) : 0;
   const raw = Number.isFinite(Number(remainingMs)) ? Number(remainingMs) : 0;
   const remaining = Math.max(0, Math.min(total, raw));
-  const remainingBeats = total > 0 && count > 0
-    ? Math.max(0, Math.min(count, Math.ceil(remaining / total * count - 1e-9)))
+  const remainingBeats = total > 0 && count > 0 && remaining>0
+    ? Array.isArray(cueMs)&&cueMs.length===count
+      ? count-cueMs.slice(1).filter(at=>at<=total-remaining+1e-7).length
+      : Math.max(0,Math.min(count,Math.ceil(remaining/total*count-1e-9)))
     : 0;
   return {totalMs: total, remainingMs: remaining, beats: count, remainingBeats,
     progress: total > 0 ? Math.max(0, Math.min(1, 1 - remaining / total)) : 1, ready: remaining <= 0};
@@ -140,9 +137,9 @@ export function countInState(remainingMs, totalMs, beats = 4) {
 
 // Four-beat resume count-in drawn on top of the frozen field: pixel READY,
 // one pip per remaining beat and the remaining beat count.
-export function drawResumeCountIn(ctx, w, h, {mode = 'scratch', remainingMs = 0, totalMs = 0, beats = 4} = {}) {
+export function drawResumeCountIn(ctx, w, h, {mode = 'scratch', remainingMs = 0, totalMs = 0, beats = 4,cueMs} = {}) {
   const {width, height, sx, sy} = stageViewport(w, h, mode);
-  const state = countInState(remainingMs, totalMs, beats);
+  const state = countInState(remainingMs, totalMs, beats,cueMs);
   setStageTextMode(ctx, mode);
   ctx.save();
   ctx.scale(sx, sy);

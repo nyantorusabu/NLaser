@@ -83,19 +83,25 @@ test('Studio preload validates unique bounded public font bytes and advances the
  const progress=[],requests=[];
  const job={progress:(...event)=>progress.push(event)};
  const fetcher=(url,options)=>{
-  assert.match(url,/^https:\/\/assets\.scratch\.mit\.edu\/internalapi\/asset\/[a-f0-9]{32}\.png\/get$/);
+  assert.match(url,/^https:\/\/ne-api\.nyaitter\.jp\/api\/relay\/scratch\/projects\/1101359652\/assets\/[a-f0-9]{32}\.png$/);
   assert.equal(options.credentials,'omit');assert.equal(options.redirect,'error');assert.equal(options.cache,'no-store');
   requests.push(url);
   return new Response(glyphPng());
  };
- const loaded=await prepareStudioGlyphs(planned,{job,done:2,total:5,fetcher,validate:()=>{}});
- assert.equal(requests.length,2);assert.equal(loaded.size,2);assert.ok(loaded.get(glyphA) instanceof ArrayBuffer);
+ const loaded=await prepareStudioGlyphs(planned,{projectId:1101359652,job,done:2,total:5,fetcher,validate:()=>{}});
+ assert.equal(requests.length,2);assert.equal(loaded.files.size,2);assert.equal(loaded.missing.size,0);assert.ok(loaded.files.get(glyphA) instanceof ArrayBuffer);
  assert.deepEqual(progress,[[3,5],[4,5]]);
- const wordmark=await prepareStudioGlyphs([glyphA],{fetcher:()=>new Response(glyphPng('left',344,44)),
+ const wordmark=await prepareStudioGlyphs([glyphA],{projectId:1101359652,fetcher:()=>new Response(glyphPng('left',344,44)),
   validate:(_bytes,dimensions)=>assert.deepEqual(dimensions,{w:344,h:44})});
- assert.equal(wordmark.size,1);
- await assert.rejects(prepareStudioGlyphs([huge],{fetcher:()=>new Response(glyphPng('left',65,7)),validate:()=>assert.fail()}),{name:'StudioGlyphError'});
- await assert.rejects(prepareStudioGlyphs([huge],{fetcher:()=>new Response(glyphPng()),validate:()=>{throw Error('broken');}}),{name:'StudioGlyphError'});
+ assert.equal(wordmark.files.size,1);
+ const invalid=await prepareStudioGlyphs([huge],{projectId:1101359652,fetcher:()=>new Response(glyphPng('left',65,7)),validate:()=>assert.fail()});
+ assert.deepEqual([...invalid.missing],[huge]);assert.equal(invalid.files.size,0);
+ const corrupt=await prepareStudioGlyphs([huge],{projectId:1101359652,fetcher:()=>new Response(glyphPng()),validate:()=>{throw Error('broken');}});
+ assert.deepEqual([...corrupt.missing],[huge]);assert.equal(corrupt.files.size,0);
+ let attempts=0;
+ const retry=await prepareStudioGlyphs([huge],{projectId:1101359652,fetcher:()=>++attempts===1?new Response(null,{status:503}):new Response(glyphPng()),validate:()=>{}});
+ assert.equal(attempts,2);assert.equal(retry.files.size,1);
+ await assert.rejects(prepareStudioGlyphs([huge],{projectId:null}),{name:'StudioGlyphError'});
  const many=Array.from({length:257},(_,i)=>[String.fromCodePoint(0x7000+i),i.toString(16).padStart(32,'0')+'.png']);
  assert.throws(()=>studioGlyphPlan(many),{name:'StudioGlyphError'});
 });
@@ -119,12 +125,12 @@ test('Re-013 Editor-TIM and modern-stage layouts dispatch sounds separately but 
   assert.equal(parsed.charts[0].notes[0].height,height);
   assert.deepEqual(glyphs,[glyphA]);
   const fetcher=url=>{
-   const id=new URL(url).pathname.split('/').at(-2);calls.push(id);
+   const id=new URL(url).pathname.split('/').at(-1);calls.push(id);
    return new Response(id.endsWith('.wav')?wav:glyphPng());
   };
-  const {recordings,done,total}=await preparePackAudio(parsed,{remote:true,extra:glyphs.length,job,fetcher,validate:()=>{}});
-  const stored=await prepareStudioGlyphs(glyphs,{job,done,total,fetcher,validate:()=>{}});
-  assert.deepEqual([...recordings.keys()],[asset]);assert.deepEqual([...stored.keys()],[glyphA]);
+  const {recordings,done,total}=await preparePackAudio(parsed,{remoteProject:1101359652,extra:glyphs.length,job,fetcher,validate:()=>{}});
+  const stored=await prepareStudioGlyphs(glyphs,{projectId:1101359652,job,done,total,fetcher,validate:()=>{}});
+  assert.deepEqual([...recordings.keys()],[asset]);assert.deepEqual([...stored.files.keys()],[glyphA]);
   assert.deepEqual(calls,[asset,glyphA]);assert.deepEqual(events,[[1,4],[2,4],[3,4]]);
  }
 });

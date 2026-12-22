@@ -9,7 +9,7 @@ Re:Laserの全てをScratchVM無しで!ついでにスマホで!ついでに低�
 - 公式スタジオ（Scratch）からの譜面インポート、`.rlmap` / `.rmpack` / SB3 / project.json の読み書き
 - エディタ（Re:013 / Ne:013 / NODENOTE スタイルと板ノート、全機能 Edit（リンク編集・イベント・試聴・上書き/コピー保存・モバイル縦スワイプ）、Undo/Redo、選択・コピー/貼付、保存・書き出し、編集譜面の layout hash 記録分離）
 - 譜面ローカル Mod（Sprite3 / Hikkaku TypeScript / 専用 API TypeScript）の登録・原本保存と安全な限定ランタイム
-- Nyaitter アカウント連携の Canvas Account UI（Title / Picker / Settings から到達。未構成でもローカルプレイはそのまま。詳細: `docs/nyaitter-account-link.md`）
+- Nyaitter アカウント連携の 設定内の Canvas Account タブ（タイトル・選曲にショートカットなし。未構成でもローカルプレイはそのまま。詳細: `docs/nyaitter-account-link.md`）
 
 ## 安全な Mod ランタイム（P2）
 
@@ -62,7 +62,7 @@ editor-record-separation / mod-runtime）がすべて通過。
 
 ## テスト結果（2026-12-21、`feat/p2-mod-ts-runtime` 作業時）
 
-環境: Node v20.18.0、`RELASER_REFERENCE=/workspace/work/nlaser_ref/project.json`、
+環境: Node v20.18.0、`RELASER_REFERENCE=./local-evidence/nlaser_ref/project.json`、
 `RELASER_BROWSER_DEPS`（playwright-core + @sparticuz/chromium）、Chromium ヘッドレス。
 WPE WebKit は `RELASER_WEBKIT_PATH` 未設定のため全 SKIP、`RELASER_NEKOIMAGE_REFERENCE` 未設定の
 該当テストも SKIP。テストは `tools/*.test.mjs` を 1 ファイルずつ `node --test` で実行（95 ファイル）。

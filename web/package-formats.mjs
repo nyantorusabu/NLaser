@@ -93,15 +93,22 @@ async function readLegacyZip(file,entries,{signal}={}){
 }
 export async function readBeatmapPackage(file,options={}){
  const name=file?.name?.toLowerCase(),entries=await inspectPackageZip(file);
- if(name?.endsWith('.rmpack'))return readRmpack(file,entries,options);
- if(name?.endsWith('.zip'))return readLegacyZip(file,entries,options);
- throw rejected('拡張子 .rmpack または .zip を選んでください。');
+ if(name?.endsWith('.rmpack')||name?.endsWith('.rlpack'))return readRmpack(file,entries,options);
+ if(name?.endsWith('.zip')){
+  if(entries.has('bundle.json')&&entries.has('chart.ndnt'))return (await import('./ndnt-game.mjs')).readNodenoteBundle(file,options);
+  return readLegacyZip(file,entries,options);
+ }
+ throw rejected('拡張子 .rmpack、.rlpack または .zip を選んでください。');
 }
 export async function readPackagedAudio(file,ref,signal){
  if(!file||!ref)return null;
  if(ref.kind==='map'){
   const map=await nestedMap(file,ref.entry,signal);
   return map?readScratchAudio(map,ref.member):null;
+ }
+ if(ref.kind==='ndnt'&&ref.entry==='audio.m4a'){
+  const blob=await readPackageZipMember(file,ref.entry,{limit:10_000_000,signal});
+  return blob?.slice(0,blob.size,'audio/mp4')??null;
  }
  if(ref.kind==='legacy'&&audioType(ref.entry)){
   const blob=await readPackageZipMember(file,ref.entry,{signal});

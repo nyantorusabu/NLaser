@@ -1,13 +1,22 @@
-import {drawStageText} from './glyph-stage.mjs';
+import {drawStageText,setStageTextMode} from './glyph-stage.mjs';
 // The editor's transport choice, independent from canvas size and touch mapping.
-export function mountEditorExport(root,{run,report}){
+export function mountEditorExport(root,{run,report,prepareUpload,canUpload}){
  const menu=root.querySelector('[data-editor-export]'),template=menu.querySelector('input[type=file]'),
   beforeScratch=menu.querySelector('[data-export-scratch]'),approval=menu.querySelector('[data-template-rights]');
  const title=menu.querySelector('summary'),panel=menu.querySelector('.editor-export-menu'),canvas=panel.querySelector('canvas'),
   nativeButton=menu.querySelector('[data-export-native]'),
   scratchButton=menu.querySelector('[data-export-download]');
- const actions=[nativeButton,beforeScratch,scratchButton];
- let generation=0,busy=false,palette=null;
+ const hubButton=menu.querySelector('[data-export-hub]'),draftArea=menu.querySelector('[data-hub-draft]'),
+  actor=menu.querySelector('[data-hub-actor]'),fields=[...menu.querySelectorAll('[data-hub-field]')],
+  rights=menu.querySelector('[data-hub-rights]'),submit=menu.querySelector('[data-hub-submit]'),
+  hubStatus=menu.querySelector('[data-hub-status]'),receipt=menu.querySelector('[data-hub-receipt]');
+ const actions=[nativeButton,beforeScratch,scratchButton,hubButton,submit];
+ let generation=0,busy=false,palette=null,upload=null,draft=null;
+ const notice=message=>{hubStatus.textContent=message;hubStatus.hidden=!message;};
+ function clearUpload(){
+  if(upload){if(busy)busy=false;upload.abort();upload=null;}
+  draft=null;draftArea.hidden=true;receipt.hidden=true;rights.checked=false;notice('');
+ }
  const draw=()=>{
   if(!menu.open||!palette)return;
   const width=panel.clientWidth,height=panel.scrollHeight;
@@ -18,6 +27,7 @@ export function mountEditorExport(root,{run,report}){
   if(canvas.height!==h)canvas.height=h;
   canvas.style.height=height+'px';
   const ctx=canvas.getContext('2d');if(!ctx)return;
+  setStageTextMode(ctx,document.body.dataset.screenMode);
   ctx.setTransform(w/width,0,0,h/height,0,0);ctx.clearRect(0,0,width,height);
   const origin=panel.getBoundingClientRect();
   for(const button of actions){
@@ -42,6 +52,8 @@ export function mountEditorExport(root,{run,report}){
  };
  function update(){
   nativeButton.disabled=busy;
+  hubButton.hidden=!canUpload?.();hubButton.disabled=busy;
+  submit.disabled=busy||!draft||!rights.checked||fields.some(input=>!input.validity.valid||input.required&&!input.value.trim());
   beforeScratch.disabled=busy;
   scratchButton.disabled=busy||!template.files?.length||!approval.checked;draw();
  }
@@ -56,6 +68,36 @@ export function mountEditorExport(root,{run,report}){
   finally{if(token===generation){busy=false;update();}}
  }
  nativeButton.addEventListener('click',()=>void save('rlmap'));
+ hubButton.addEventListener('click',async()=>{
+  if(busy||!canUpload?.())return;
+  clearUpload();const ctrl=new AbortController();upload=ctrl;
+  busy=true;update();notice('アカウントと同梱ファイルを確認しています…');
+  try{
+   const prepared=await prepareUpload(ctrl.signal);
+   if(upload!==ctrl||!menu.open)return;
+   draft=prepared;actor.textContent=draft.user.displayName+' として投稿 ・ '+new Intl.NumberFormat('ja-JP').format(draft.fileBytes)+' B';
+   for(const input of fields)input.value=input.dataset.hubField==='title'?draft.title:input.dataset.hubField==='version'?'1.0':'';
+   draftArea.hidden=false;notice('この譜面と音源を審査に送ります。');fields[0].focus();
+  }catch(error){if(upload===ctrl)notice(error.message||'投稿を開始できません。');}
+  finally{if(upload===ctrl){busy=false;update();}}
+ });
+ submit.addEventListener('click',async()=>{
+  if(submit.disabled||!draft||!upload)return;
+  const ctrl=upload,current=draft;
+  const metadata=Object.fromEntries(fields.map(input=>[input.dataset.hubField,input.value]));
+  busy=true;update();notice('審査に送信しています…');
+  try{
+   const item=await current.submit({...metadata,rightsConfirmed:rights.checked},ctrl.signal);
+   if(upload!==ctrl)return;
+   draft=null;draftArea.hidden=true;receipt.href='https://game.nyaitter.jp/#/maps/item/'+encodeURIComponent(item.id)+'/v/'+encodeURIComponent(item.version);
+   receipt.hidden=false;notice('審査待ちです。まだ公開されていません。');receipt.focus();
+  }catch(error){
+   if(upload!==ctrl)return;
+   notice(error.message||'提出結果を確認できません。Ne:Hubを確認してください。');
+   if(['ACCOUNT_CHANGED','RECEIPT_UNCONFIRMED'].includes(error.code)){draft=null;draftArea.hidden=true;hubButton.focus();}
+  }finally{if(upload===ctrl){busy=false;update();}}
+ });
+ draftArea.addEventListener('input',update);
  beforeScratch.addEventListener('click',()=>{
   const section=menu.querySelector('[data-export-template]');
   section.hidden=false;template.focus();draw();
@@ -68,9 +110,9 @@ export function mountEditorExport(root,{run,report}){
  });
  for(const e of ['focusin','focusout','pointerover','pointerout'])panel.addEventListener(e,()=>queueMicrotask(draw));
  const resize=new ResizeObserver(draw);resize.observe(panel);
- menu.addEventListener('toggle',draw);
+ menu.addEventListener('toggle',()=>{if(!menu.open)clearUpload();update();});
  return {close,paint(next){palette=next;panel.style.setProperty('--editor-export-bg',next.background);panel.style.setProperty('--editor-export-ink',next.accent);panel.style.setProperty('--editor-export-border',next.subgrid);draw();},reset(){
-  generation++;busy=false;menu.open=false;template.value='';approval.checked=false;
+  generation++;clearUpload();busy=false;menu.open=false;template.value='';approval.checked=false;
   menu.querySelector('[data-export-template]').hidden=true;update();
  }};
 }

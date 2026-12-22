@@ -1,3 +1,4 @@
+import {validCameraRow} from './charts.mjs';
 // PORT: convert the raw camera rows already carried by parseRows. No visual state
 // or animation clock lives here; the renderer consumes this from its chart clock.
 const number = value => value === undefined || value === '' ? 0 : Number(value);
@@ -6,8 +7,10 @@ const number = value => value === undefined || value === '' ? 0 : Number(value);
 export function loadCameraEvents(wasm, rows, {mirror = false} = {}) {
   wasm.camera_events_clear();
   let accepted = 0;
-  for (const [rawStart, rawDuration, typeOrX, ...tail] of rows) {
-    const type = typeof typeOrX === 'string' ? typeOrX.toLowerCase() : '';
+  for (const row of rows) {
+    if(!validCameraRow(row))continue;
+    const [rawStart,rawDuration,typeOrX,...tail]=row;
+    const type = typeof typeOrX === 'string' ? typeOrX.trim().toLowerCase() : '';
     const kind = type === 'abs' ? 1 : type === 'res' ? 2 : 0;
     const axes = kind ? tail : [typeOrX, ...tail];
     const values = Array.from({length: 6}, (_, i) => number(axes[i]));

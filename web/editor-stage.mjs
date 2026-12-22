@@ -1,9 +1,11 @@
+import {setStageTextMode} from './glyph-stage.mjs';
 import {mountEditorExport} from './editor-export-ui.mjs';
 import {mountEditorMods} from './editor-mod-stage.mjs';
-import {openChartEdit,editorCell,EDIT_GRID,EDIT_DIVISIONS,snapBeat,parseNoteClipboard,serializeNoteClipboard} from './editor-model.mjs';
+import {openChartEdit,editorCell,EDIT_GRID,EDIT_DIVISIONS,snapBeat,parseNoteClipboard,serializeNoteClipboard,classicEventTracks} from './editor-model.mjs';
 import {createStylePreferences} from './style-preferences.mjs';
 import {drawOriginalArt,loadEditorArt,loadOptionArt} from './original-art.mjs';
-import {glyph,fixedStageViewport} from './picker-stage.mjs';
+import {glyph,uiStageViewport} from './picker-stage.mjs';
+import {guideLinkIndex,guideLinkTokens} from './guide-links.mjs';
 
 const grid=EDIT_GRID;
 // Original left panel (main/apF): distance slider m@ is sqrt(10)..sqrt(1000),
@@ -28,8 +30,9 @@ const nodenoteDock={...originalDock,zoom:[40,233,120,24],snap:[40,257,120,24],xG
  playHere:[200,315,32,40],more:[98,315,32,40]};
 // Re:013 keeps the original Re:LASER classic dock with the history row beside
 // undo/redo, timing sliders below it and style/audio options along the bottom.
-const classicDock={...originalDock,recording:[10,275,40,40],mods:[54,275,40,40],editStyle:[98,275,130,40],
- selectNotes:[92,145,42,40],copyNotes:[134,145,42,40],pasteNotes:[176,145,50,40],zoom:[40,205,120,28],snap:[40,233,120,28]};
+const classicDock={...originalDock,recording:[10,275,40,40],mods:[54,275,40,40],editStyle:[98,275,76,40],meta:[174,275,56,40],link:[50,315,40,40],events:[130,315,40,40],guide:[90,315,40,40],guideHeight:[14,111,158,30],inspect:[130,10,40,40],playHere:[170,315,40,40],
+ earlier:[465,284,15,34],later:[465,322,15,34],
+ undo:[8,145,30,40],redo:[38,145,30,40],selectNotes:[68,145,34,40],copyNotes:[102,145,36,40],pasteNotes:[138,145,36,40],zoom:[40,205,120,28],snap:[40,233,120,28]};
 
 // NODENOTE X grid: grid points are distributed from lane 1 to lane 4 (outer
 // lane centres), so the default 4 divisions are exactly lanes 1,2,3,4. Other
@@ -46,19 +49,140 @@ export function snapGraphLane(lane,division=4){
  return best;
 }
 
+// The non-classic editors use their own wider workspace in Full. Use a reference
+// short side, never CSS-pixel breakpoints: doubling a display cannot move a tool.
+function fullWorkspace(stage,zoom,graph){
+ const unit=Math.min(stage.width,stage.height)/390;
+ const width=stage.width/unit,height=stage.height/unit,sx=stage.sx*unit;
+ const portrait=stage.height>360+1e-6,pad=8,touch=44,rail=52;
+ const primaryCount=graph?14:13,sliderCount=graph?3:2;
+ const usableColumns=Math.max(1,Math.floor((width-pad*2)/touch));
+ const dialogW=Math.min(260,width-pad*2),dialogX=(width-dialogW)/2,dialogY=(height-160)/2;
+ const commonDock=(slot,slider,left,top,pitch)=>({
+  back:slot(0),save:slot(1),move:slot(2),note:slot(3),recording:slot(4),mods:slot(5),
+  editStyle:slot(7),meta:slot(8),inspect:slot(9),events:slot(10),playHere:slot(11),playStart:slot(12),more:slot(8),
+  ...(graph?{xGrid:slider(2),link:slot(13)}:{}),zoom:slider(0),snap:slider(1),
+  earlier:[width-touch-pad,height-touch*2-pad,touch,touch],later:[width-touch-pad,height-touch-pad,touch,touch],
+  grid:[left,top,pitch*4,Math.max(1,height-top)],outside:[0,0,width,height],
+  discard:[width/2-80,dialogY+52,70,70],confirm:[width/2+10,dialogY+52,70,70],
+ });
+ if(!portrait){
+  // Landscape: one or two full-width tool rows above the grid, then a clean
+  // left stack of cards (sliders, history, clipboard) with the map title and
+  // status below them so nothing overlaps the lanes or the stage labels.
+  const columns=Math.min(16,usableColumns);
+  const primaryRows=Math.ceil(primaryCount/columns);
+  const dockWidth=Math.max(152,Math.min(width*.3,220));
+  const rulerWidth=18;
+  const left=dockWidth+rulerWidth,pitch=Math.max(1,(width-left-rail)/4);
+  const gap=6,top=pad+primaryRows*touch+pad;
+  const toolbarSlot=n=>[pad+n%columns*touch,pad+Math.floor(n/columns)*touch,touch,touch];
+  const panelTop=top+pad,cardH=Math.max(24,Math.min(touch,(height-panelTop-pad-2*gap)/3));
+  const sliderWidth=Math.floor((dockWidth-pad*2-(sliderCount-1)*gap)/sliderCount);
+  const sliderRect=i=>[pad+i*(sliderWidth+gap),panelTop,sliderWidth,cardH];
+  const slidersPanel=[pad,panelTop,dockWidth-pad*2,cardH];
+  const notebookW=Math.min(touch,(dockWidth-pad*2-4)/3);
+  const historyButtonW=Math.min(touch,(dockWidth-pad*2-4)/2);
+  const historyY=panelTop+cardH+gap;
+  const clipboardY=historyY+cardH+gap;
+  const infoY=clipboardY+cardH+gap+10;
+  const showInfo=infoY+34<=height-pad;
+  const dock={...commonDock(toolbarSlot,sliderRect,left,top,pitch),
+   undo:[pad,historyY,historyButtonW,cardH],redo:[pad+historyButtonW+4,historyY,historyButtonW,cardH],
+   selectNotes:[pad,clipboardY,notebookW,cardH],copyNotes:[pad+notebookW+2,clipboardY,notebookW,cardH],pasteNotes:[pad+2*(notebookW+2),clipboardY,notebookW,cardH],
+  };
+  return {
+   width,height,px:0,py:0,native:true,sx,sy:sx,dock,
+   grid:{...grid,x:left,y:height-30,pitch,top,height:height-top,
+    distance:graph?Math.min(pitch*4*180/350,Math.max(48,(height-top)/3.5))*zoom/grid.distance:zoom},
+   title:[pad+4,infoY,dockWidth-pad*2-86],difficulty:[pad+4,infoY+18,dockWidth-pad*2-40],
+   recordingLabel:[pad+4,infoY+34,dockWidth-pad*2-8],
+   status:[pad+4,Math.min(height-pad-12,infoY+52),dockWidth-pad*2],showInfo,
+   tools:[0,0,width,top],
+   slidersPanel,slidersOnPanel:true,
+   history:[pad,historyY,dockWidth-pad*2,cardH],clipboard:[pad,clipboardY,dockWidth-pad*2,cardH],timingPanel:null,
+   noteBox:null,
+   dialog:[dialogX,dialogY,dialogW,160],
+   exportBox:toolbarSlot(6),
+  };
+ }
+ const left=34;
+ const columns=Math.max(1,Math.min(8,usableColumns));
+ const primaryRows=Math.ceil(primaryCount/columns),secondaryRows=Math.ceil(5/columns);
+ const toolbarExtra=(primaryRows+secondaryRows-1)*touch+4;
+ const toolbarSlot=n=>[pad+n%columns*touch,pad+Math.floor(n/columns)*touch,touch,touch];
+ const secondarySlot=n=>[pad+n%columns*touch,pad+primaryRows*touch+4+Math.floor(n/columns)*touch,touch,touch];
+ const top=174+toolbarExtra,bottom=height;
+ const pitch=Math.max(1,(width-left-rail)/4);
+ const portraitSliderWidth=(width-pad*(sliderCount+1))/sliderCount;
+ const sliderRect=i=>[pad+i*(portraitSliderWidth+pad),130+toolbarExtra,portraitSliderWidth,touch];
+ const dock={...commonDock(toolbarSlot,sliderRect,left,top,pitch),
+  undo:secondarySlot(0),redo:secondarySlot(1),
+  selectNotes:secondarySlot(2),copyNotes:secondarySlot(3),pasteNotes:secondarySlot(4),
+ };
+ const toolbarBottom=pad+primaryRows*touch+4+secondaryRows*touch+2;
+ return {
+  width,height,px:0,py:0,native:true,
+  sx,sy:sx,dock,grid:{...grid,x:left,y:bottom-30,pitch,top,height:bottom-top,
+   distance:graph?Math.min(pitch*4*180/350,Math.max(48,(bottom-top)/3.5))*zoom/grid.distance:zoom},
+  title:[pad,72+toolbarExtra,width-pad*2],
+  difficulty:[pad,94+toolbarExtra,width-pad*2],
+  recordingLabel:[pad,109+toolbarExtra,width-pad*2],
+  status:[pad,122+toolbarExtra,width-pad*2],
+  tools:[0,0,width,toolbarBottom],
+  slidersPanel:[pad,130+toolbarExtra,width-pad*2,touch],slidersOnPanel:true,
+  history:null,clipboard:null,timingPanel:null,noteBox:null,
+  dialog:[dialogX,dialogY,dialogW,160],
+  exportBox:toolbarSlot(6),
+ };
+}
+
 // One layout drives the canvas, its real controls and pointer coordinates.
 export function editorViewport(w,h,screenMode,editStyle='ne013',distance=grid.distance){
  // The recovered v22 call site passed the distance as the fourth argument.
  if(typeof editStyle==='number'){distance=editStyle;editStyle='ne013';}
- const stage=fixedStageViewport(w,h),zoom=boundedDistance(distance),graph=editStyle==='nodenote',classic=editStyle==='re013';
- const field={...grid,top:0,height:360,distance:graph?grid.pitch*4*180/350*zoom/grid.distance:zoom};
+ const stage=uiStageViewport(w,h,screenMode),zoom=boundedDistance(distance),graph=editStyle==='nodenote',classic=editStyle==='re013';
+ // One extra CSS pixel (or a scrollbar) must not replace the whole toolbar.
+ // Change composition only when the aspect supplies a useful new column
+ // (two authored lanes) or one full beat; otherwise extend the source plane.
+ const extraColumn=stage.width-480>=2*grid.pitch-1e-6,extraBeat=stage.height-360>=grid.distance-1e-6;
+ if(screenMode==='native'&&!classic&&(extraColumn||extraBeat))return fullWorkspace(stage,zoom,graph);
+ const dx=stage.width-480,dy=stage.height-360;
+ // Start in the authored lane and beat coordinates. A tall Full stage
+ // exposes more real beats; the classic wide budget below only alters X.
+ // Dock/control and grid pointer geometry come from this same plane.
+ const field={...grid,x:grid.x+dx,y:grid.y+dy,top:0,height:stage.height,distance:graph?grid.pitch*4*180/350*zoom/grid.distance:zoom};
+ const dock={...(classic?classicDock:graph?nodenoteDock:originalDock)};
+ // Re:013 Full keeps the authored tools and time axis. Give the existing
+ // event columns a real gutter first; use the remaining width for lane
+ // separation and touch input, not for scaling the UI or shifting it right.
+ const classicExtra=classic?Math.max(0,dx-8):0;
+ const eventGutter=Math.min(45,classicExtra),edgeGrowth=Math.min(32,classicExtra-eventGutter);
+ if(classicExtra){
+  const extra=classicExtra-eventGutter-edgeGrowth;
+  field.x-=edgeGrowth+extra;field.pitch+=extra/4;
+ }
+ for(const id of ['note','meta','inspect','events','guide','link','playHere','more']){
+  if(dock[id]?.[1]===315){const [x,y,bw,bh]=dock[id];dock[id]=[x,y+dy,bw,bh];}
+ }
+ for(const [i,id] of ['playStart','earlier','later'].entries()){
+  const [x,y,bw,bh]=dock[id],f=edgeGrowth/32;
+  // Expand just these three hit areas at the edge, keeping the color event
+  // track between the staff and the controls. Icons keep their own size.
+  const fit=(old,target)=>old+(target-old)*f;
+  dock[id]=[fit(x+dx,stage.width-46),fit(y+dy,stage.height-132+44*i),fit(bw,44),fit(bh,44)];
+ }
+ for(const id of ['discard','confirm']){
+  const [x,y,bw,bh]=dock[id];dock[id]=[x+dx/2,y+dy/2,bw,bh];
+ }
+ dock.grid=[field.x,field.top,field.pitch*4,field.height];
+ dock.outside=[0,0,stage.width,stage.height];
  return {
-  ...stage,dock:classic?classicDock:graph?nodenoteDock:originalDock,
-  grid:field,
-  title:[14,79,212],difficulty:[14,102,212],status:graph?[10,303,214]:[10,300,214],recordingLabel:[14,126,212],
-  tools:[0,10,classic?174:240,40],history:classic?[0,145,230,40]:[0,145,94,40],clipboard:classic?null:[0,190,158,40],
-  timingPanel:classic?[24,193,176,74]:null,noteBox:[0,315,232,40],dialog:[115,105,250,150],
-  exportBox:classic?[132,10,40,40]:[200,10,40,40],
+  ...stage,dock,grid:field,
+  title:[14,79,classic?158:212],difficulty:[14,102,classic?158:212],status:graph?[10,303+dy,214]:[10,300+dy,214],recordingLabel:[14,126,classic?158:212],
+  tools:[0,10,classic?224:240,40],history:classic?[0,145,174,40]:[0,145,94,40],clipboard:classic?null:[0,190,158,40],
+  timingPanel:classic?[24,193,176,74]:null,noteBox:[0,315+dy,classic?210:232,40],dialog:[115+dx/2,105+dy/2,250,150],
+  exportBox:classic?[180,10,40,40]:[200,10,40,40],
  };
 }
 export function editorViewportCell(layout,x,y,base=0,divide=grid.divide){
@@ -82,6 +206,29 @@ export function editorGraphCell(layout,x,y,base=0,divide=grid.divide,xDivision=4
  const beat=snapBeat(base+(line-y)/distance,divide);
  return Number.isFinite(beat)&&Math.abs(beat)<=10000?{beat,lane}:null;
 }
+const editorHeight=value=>Number.isFinite(Number(value))?Number(value):0;
+// Original main/j@: Guide heights are stored unscaled; main/clc uses HEI ×0.75.
+const guideLift=height=>height*.75;
+const editorGuidePoint=row=>{
+ const beat=Number(row[0]),lane=Number(row[1]);
+ return Number.isFinite(beat)&&Number.isFinite(lane)?{
+  beat,lane:Math.max(.5,Math.min(4.5,lane)),height:editorHeight(row[2]),
+ }:null;
+};
+// main/bn* and bH truncate to three decimals after beat snapping.
+function guideBeat(beat,divide){
+ const snapped=snapBeat(beat,divide);
+ return Math.sign(snapped)*Math.floor(Math.abs(snapped)*1000+1e-8)/1000||0;
+}
+// Original main/bn*: Guide mode uses eighth-lane positions, not note lanes.
+export function classicGuideCell(point,divide,origin=0){
+ if(!point?.inField||!Number.isFinite(point.lane)||!Number.isFinite(point.beat))return null;
+ // MOVE snaps relative to the original lane (e.g. 3.6 → 3.725).
+ const relative=origin+Math.round((point.lane-origin)*8)/8;
+ const lane=Math.min(4.5,Math.max(.5,Math.round(relative*1000)/1000));
+ const beat=guideBeat(point.beat,divide);
+ return Number.isFinite(lane)&&Math.abs(beat)<=10000?{beat,lane}:null;
+}
 const color=(ctx,text,x,y,size,max,fill='#fff',align='left')=>glyph(ctx,text,x,y,size,max,align,fill);
 const roundRectPath=(ctx,x,y,w,h,r=4)=>{
  const radius=Math.max(0,Math.min(r,w/2,h/2));
@@ -95,15 +242,33 @@ export function mountChartEditor(root){
  const exportDetails=root.querySelector('[data-editor-export]'),exportTrigger=exportDetails.querySelector('summary');
  const recordingInput=root.querySelector('#chart-editor-recording-file'),recordingName=root.querySelector('#chart-editor-recording-name');
  const buttons=Object.fromEntries([...root.querySelectorAll('[data-tool]')].map(el=>[el.dataset.tool,el]));
- const snap=buttons.snap,zoom=buttons.zoom,xGrid=buttons.xGrid,styleSelect=buttons.editStyle,linkButton=buttons.link;
+ const snap=buttons.snap,zoom=buttons.zoom,xGrid=buttons.xGrid,guideHeightInput=buttons.guideHeight,styleSelect=buttons.editStyle,linkButton=buttons.link;
  const prefs=createStylePreferences(globalThis.localStorage);
  let working=null,settings=null,geometry=null,view=null,dragging=null,keyboardMove=null,current=null;
  let base=0,divide=grid.divide,distance=grid.distance,xDivision=4,mode='note',confirming=false,saving=false,changed=false;
  let palette=stylePalette(prefs.edit),blue=palette.accent,grey=palette.soft,disabledInk=palette.graph?'#a8b2bc':'#aaa';
  zoom.min=String(Math.sqrt(MIN_ZOOM));zoom.max=String(Math.sqrt(MAX_ZOOM));
  xGrid.min='1';xGrid.max='16';xGrid.step='1';
+ let guideMove=null,guideHover=null,guideHeight=0,guideHeightGesture=null,lastGuidePointerY=null;
  let selectedRecording=null,activeRecordingName='',recordingJob=null;
- let localClipboard=null,selectionDrag=null,selectionRect=null,touchMove=null,linkStart=null,pan=null,panFrame=0;
+ let localClipboard=null,selectionDrag=null,selectionRect=null,touchMove=null,linkStart=null,classicLinkStart=null,pan=null,panFrame=0;
+ function syncGuideHeight(){
+  const height=guideMove?.height??guideHeight;
+  guideHeightInput.value=String(height);
+  guideHeightInput.setAttribute('aria-valuetext',String(height));
+ }
+ function setGuideHeight(raw,origin=0){
+  const height=Math.max(0,Math.min(100,origin+Math.round((raw-origin)/10)*10))||0;
+  if(guideMove)guideMove.height=height;
+  else guideHeight=height;
+  syncGuideHeight();
+ }
+ function cancelGuideMove(){
+  guideHover=null;
+  if(!guideMove)return;
+  guideMove=null;guideHeightGesture=null;lastGuidePointerY=null;
+  dragging=null;current=null;syncGuideHeight();
+ }
  const dirty=()=>Boolean(working?.dirty||selectedRecording);
  const setStatus=text=>{if(live.textContent!==text)live.textContent=text;};
  const modPanel=mountEditorMods(root.querySelector('.editor-mods'),{
@@ -115,11 +280,47 @@ export function mountChartEditor(root){
     throw Error('いまは譜面を書き出せません。');
    return settings.export(format,working.value(),{...options,recording:selectedRecording});
   },
+  prepareUpload(signal){
+   if(!working||confirming||saving||recordingJob||modPanel.visible||!settings?.prepareUpload)
+    throw Error('いまは譜面を投稿できません。');
+   return settings.prepareUpload(working.value(),{recording:selectedRecording,signal});
+  },
+  canUpload(){return typeof settings?.prepareUpload==='function';},
   report(text){setStatus(text);paint();}
  });
  const sheetRoot=root.querySelector('[data-editor-sheet]'),sheetTitle=root.querySelector('#editor-sheet-title');
  const sheetBody=root.querySelector('.editor-sheet-body'),sheetStatus=root.querySelector('.editor-sheet-status'),sheetCloseBtn=root.querySelector('[data-sheet-close]');
- let sheet=null,preview=null,previewing=false,eventType='tempo';
+ let sheet=null,preview=null,previewing=false,eventType='tempo',eventHover=null;
+ const eventButtons=new Map();
+ for(const track of classicEventTracks){
+  const el=document.createElement('button');
+  el.type='button';el.hidden=true;el.className='editor-event-track';
+  el.dataset.eventTrack=track.type;
+  canvas.after(el);eventButtons.set(track.type,el);
+  el.addEventListener('pointermove',event=>{
+   if(event.pointerType!=='mouse')return;
+   const beat=eventBeatAt(event.clientY);
+   if(eventHover?.type!==track.type||eventHover.beat!==beat){eventHover={type:track.type,beat};paint();}
+  });
+  el.addEventListener('pointerleave',()=>{eventHover=null;paint();});
+  el.addEventListener('click',event=>useEventTrack(track.type,event.detail===0?(current?.beat??base):eventBeatAt(event.clientY)));
+ }
+ function eventBeatAt(clientY){
+  const local=(clientY-root.getBoundingClientRect().top-geometry.py)/geometry.sy;
+  return snapBeat(base+(geometry.grid.y-local)/geometry.grid.distance,divide);
+ }
+ function useEventTrack(type,beat){
+  if(!working||sheet||confirming||saving||previewing||modPanel.visible||exportDetails.open||!Number.isFinite(beat)||Math.abs(beat)>10000)return;
+  if(mode==='addevent'){edit(()=>working.toggleClassicEvent(type,beat,divide));return;}
+  if(mode!=='event-edit'&&mode!=='move')return;
+  const tolerance=20/geometry.grid.distance;
+  let nearest=-1,best=tolerance;
+  for(const [index,row] of working.events()[type].entries()){
+   const d=Math.abs(Number(row[0])-beat);
+   if(d<=best){nearest=index;best=d;}
+  }
+  if(nearest>=0)openSheet('event',{type,index:nearest});
+ }
  const elt=(tag,attrs={},...children)=>{
   const element=document.createElement(tag);
   for(const [key,value] of Object.entries(attrs)){
@@ -153,11 +354,13 @@ export function mountChartEditor(root){
  }
  function closeSheet(){
   if(sheetRoot.hidden)return;
-  sheetRoot.hidden=true;sheet=null;sheetStatus.textContent='';paint();
+  const eventReturn=sheet?.kind==='event'?eventButtons.get(sheet.type):null;
+  sheetRoot.hidden=true;sheet=null;sheetStatus.textContent='';paint();eventReturn?.focus({preventScroll:true});
  }
- function openSheet(kind){
+ function openSheet(kind,details={}){
   if(!working||confirming||saving||modPanel.visible||exportDetails.open)return;
-  sheet={kind};sheetStatus.textContent='';syncSheetVars();
+  cancelGuideMove();classicLinkStart=null;guideHeightGesture=null;
+  sheet={kind,...details};sheetRoot.dataset.kind=kind;sheetStatus.textContent='';syncSheetVars();
   sheetRoot.hidden=false;
   renderSheet();
   sheetTitle.focus({preventScroll:true});
@@ -168,6 +371,7 @@ export function mountChartEditor(root){
   if(sheet.kind==='meta')renderMetaSheet();
   else if(sheet.kind==='inspect')renderInspectSheet();
   else if(sheet.kind==='events')renderEventsSheet();
+  else if(sheet.kind==='event')renderEventInspector();
   else if(sheet.kind==='save')renderSaveSheet();
  }
  function requestNewDraft(kind){
@@ -288,6 +492,53 @@ export function mountChartEditor(root){
    elt('div',{class:'sheet-row'},elt('button',{type:'button',text:'閉じる',onclick:closeSheet})));
   sheetBody.replaceChildren(...children);
  }
+ function renderEventInspector(){
+  const {type,index}=sheet,row=working.events()[type][index];
+  if(!row){closeSheet();return;}
+  sheetTitle.textContent=EVENT_LABELS[type]+' · '+row[0]+'拍';
+  const beat=inputEl('number',row[0],{step:'any',required:'required'});
+  const entries=[sheetField('拍',beat)];
+  let read;
+  if(type==='tempo'||type==='speed'){
+   const value=inputEl('number',row[1],{step:'any',required:'required'});
+   entries.push(sheetField(type==='tempo'?'BPM':'速度',value));
+   read=()=>[beat.value,value.value];
+  }else{
+   const length=inputEl('number',row[1],{step:'any',min:0,required:'required'});
+   entries.push(sheetField('長さ（拍）',length));
+   if(type==='camera'){
+    const kind=document.createElement('select');
+    for(const [value,title] of [['move','相対移動'],['abs','絶対位置'],['res','リセット']])
+     kind.append(elt('option',{value,text:title}));
+    const rawType=String(row[2]).toLowerCase();
+    kind.value=['abs','res'].includes(rawType)?rawType:'move';
+    const oldTyped=kind.value!=='move'||rawType==='move';
+    const axes=['X','Y','Z','回転 X','回転 Y','回転 Z'].map((name,i)=>{
+     const field=inputEl('number',row[i+(oldTyped?3:2)]??0,{step:'any',required:'required'});
+     entries.push(sheetField(name,field));return field;
+    });
+    entries.splice(2,0,sheetField('方式',kind));
+    read=()=>[beat.value,length.value,...(kind.value==='move'?[]:[kind.value]),...axes.map(x=>x.value),...row.slice(oldTyped?9:8)];
+   }else{
+    const channels=['背景','レーン','ノーツ'].map((name,i)=>{
+     const field=inputEl('text',row[i+2]??'null');
+     entries.push(sheetField(name,field));return field;
+    });
+    read=()=>[beat.value,length.value,...channels.map(x=>x.value),...row.slice(5)];
+   }
+  }
+  const form=elt('form',{class:'editor-event-form'});
+  form.append(elt('div',{class:'editor-event-fields'},...entries),elt('div',{class:'sheet-row'},
+   elt('button',{type:'submit',class:'primary',text:'適用'}),
+   elt('button',{type:'button',class:'danger',text:'削除',onclick:()=>{
+    if(sheetEdit(()=>working.removeEvent(type,index))===true)closeSheet();
+   }})));
+  form.addEventListener('submit',event=>{
+   event.preventDefault();sheetStatus.textContent='';
+   if(sheetEdit(()=>working.updateEvent(type,index,read()))!==undefined)closeSheet();
+  });
+  sheetBody.replaceChildren(form);
+ }
  function renderEventsSheet(){
   sheetTitle.textContent='イベント編集';
   const data=working.events();
@@ -344,12 +595,15 @@ export function mountChartEditor(root){
  }
  async function startPreview(fromStart){
   if(!working||!settings?.preview)return;
-  stopPreview();
+  cancelGuideMove();stopPreview();guideHeightGesture=null;
   const ticket={};preview=ticket;previewing=true;
   const beat=fromStart?0:snapBeat(Math.min(limit(),Math.max(0,base)),divide);
+  // Re:LASER's EDITOR.setupPlayer starts the recording at zero for either
+  // PLAY control when its selected beat is zero, independently of Map offset.
+  const fromRecordingStart=fromStart||(prefs.edit==='re013'&&beat===0);
   setStatus(fromStart?'先頭から試聴を準備中…':'この位置から試聴を準備中…');paint();
   try{
-   const control=await settings.preview({beat,chart:working.value(),recording:selectedRecording},{
+   const control=await settings.preview({beat,fromRecordingStart,chart:working.value(),recording:selectedRecording},{
     onEnd(){if(preview===ticket){preview=null;previewing=false;setStatus('');paint();}},
    });
    if(preview!==ticket){try{control?.stop?.();}catch{}
@@ -385,7 +639,7 @@ export function mountChartEditor(root){
   if(!working||saving||confirming)return undefined;
   try{
    const result=action();
-   if(result){changed=true;setStatus('');}
+   if(result){changed=true;classicLinkStart=null;setStatus('');}
    return result;
   }catch(e){setStatus(e.message||'編集できませんでした。');return undefined;}
   finally{paint();}
@@ -417,17 +671,19 @@ export function mountChartEditor(root){
   const w=root.clientWidth,h=root.clientHeight;
   if(!w||!h)return;
   const screenMode=document.body.dataset.screenMode;
+  setStageTextMode(ctx,screenMode);
   const dpr=Math.min(devicePixelRatio||1,2),dw=Math.round(w*dpr),dh=Math.round(h*dpr);
   if(canvas.width!==dw||canvas.height!==dh){canvas.width=dw;canvas.height=dh;}
   geometry=editorViewport(w,h,screenMode,prefs.edit,distance);
   const {px,py,sx,sy,dock}=geometry;
   ctx.setTransform(dw/w,0,0,dh/h,0,0);ctx.fillStyle=palette.background;ctx.fillRect(0,0,w,h);
   ctx.translate(px,py);ctx.scale(sx,sy);
-  xGrid.hidden=!palette.graph;linkButton.hidden=!palette.graph;
+  xGrid.hidden=!palette.graph;linkButton.hidden=!palette.graph&&prefs.edit!=='re013';buttons.guide.hidden=prefs.edit!=='re013';
+  guideHeightInput.hidden=(mode!=='guide'&&!guideMove)||buttons.guide.hidden;
   for(const [tool,rect] of Object.entries(dock)){
    const el=buttons[tool];if(el)position(el,rect);
   }
-  for(const range of [snap,zoom,xGrid])range.style.setProperty('--range-handle',14*sx+'px');
+  for(const range of [snap,zoom,xGrid,guideHeightInput])range.style.setProperty('--range-handle',14*sx+'px');
   position(exportDetails,geometry.exportBox);
   exportDetails.style.setProperty('--export-right-space',w-px-geometry.exportBox[0]*sx-4+'px');
   exportDetails.style.setProperty('--export-below-space',Math.max(44,h-py-(geometry.exportBox[1]+geometry.exportBox[3])*sy-4)+'px');
@@ -442,14 +698,20 @@ export function mountChartEditor(root){
   exportDetails.hidden=hideExport;
   const exportOpen=exportDetails.open;
   exportUi.paint(palette);
-  for(const id of ['back','save','move','note','earlier','later','grid','mods','meta','inspect','events','playHere','playStart'])buttons[id].disabled=confirming||saving||modPanel.visible||exportOpen;
+  for(const id of ['back','save','move','note','earlier','later','grid','mods','meta','inspect','events','guide','playHere','playStart'])buttons[id].disabled=confirming||saving||modPanel.visible||exportOpen;
   buttons.more.hidden=true;
-  const styleNow=styleSelect.value;
+  const styleNow=styleSelect.value,classic=styleNow==='re013';
   for(const id of ['meta','inspect','events','playHere','playStart'])buttons[id].hidden=false;
+  buttons.events.setAttribute('aria-label',classic?'イベントを置く':'イベント編集');
+  buttons.inspect.setAttribute('aria-label',classic?'ノーツ・イベントを選んで編集':'ノーツ属性・リンク');
+  buttons.events.setAttribute('aria-pressed',String(classic&&mode==='addevent'));
+  buttons.guide.setAttribute('aria-pressed',String(classic&&mode==='guide'));
+  buttons.inspect.setAttribute('aria-pressed',String(classic&&mode==='event-edit'));
   buttons.playHere.setAttribute('aria-pressed',String(previewing));
   buttons.recording.disabled=confirming||saving||modPanel.visible||exportOpen||!settings.validateRecording;
   buttons.save.disabled||=Boolean(recordingJob);
   zoom.disabled=snap.disabled=xGrid.disabled=styleSelect.disabled=confirming||saving||modPanel.visible||exportOpen;
+  guideHeightInput.disabled=styleSelect.disabled||previewing||Boolean(sheet);
   for(const id of ['undo','redo','selectNotes','copyNotes','pasteNotes','link'])if(buttons[id].disabled!==undefined)buttons[id].disabled=confirming||saving||modPanel.visible||exportOpen;
   buttons.undo.disabled||=!working.canUndo;
   buttons.redo.disabled||=!working.canRedo;
@@ -457,14 +719,17 @@ export function mountChartEditor(root){
   for(const id of ['outside','discard','confirm'])buttons[id].disabled=saving;
   buttons.confirm.disabled||=Boolean(recordingJob);
   buttons.note.setAttribute('aria-pressed',String(mode==='note'));
+  buttons.move.setAttribute('aria-label',classic?'ノーツ・ガイドを移動':'ノーツを移動');
   buttons.move.setAttribute('aria-pressed',String(mode==='move'));
   buttons.selectNotes.setAttribute('aria-pressed',String(mode==='select'));
-  buttons.link.setAttribute('aria-pressed',String(mode==='link'));
+  buttons.link.setAttribute('aria-label',classic?'ノーツ・ガイドをつなぐ':'ノードをリンク');
+  buttons.link.setAttribute('aria-pressed',String(mode==='link'||mode==='classic-link'));
   const {width,height,grid:fieldGrid,dock,title,difficulty,status,tools,history,clipboard,timingPanel,noteBox,dialog}=geometry;
   const {x:left,top,pitch,distance:spacing}=fieldGrid;
   const yAt=beat=>fieldGrid.y-(beat-base)*spacing;
   const laneX=lane=>left+(lane-.5)*pitch;
   const xAt=note=>laneX(note.lane);
+  const noteY=note=>yAt(note.beat)-(classic?editorHeight(note.height):0);
   const panelInk=palette.graph?palette.ink:blue,panelSoft=palette.graph?'#555':grey;
   const canvasInk=palette.graph?'#f7f9fa':blue,canvasSoft=palette.graph?palette.soft:grey;
   ctx.save();
@@ -498,12 +763,50 @@ export function mountChartEditor(root){
     const y=yAt(tick/divide),measure=tick%divide===0;
     if(y<top||y>=height)continue;
     ctx.fillStyle=measure?grey:'#ddd';ctx.fillRect(left-(measure?10:5),y,measure?10:5,measure?2:1);
-    if(measure)color(ctx,String(tick/divide),left-12,y,8,39,grey,'right');
+    if(measure){
+     color(ctx,String(tick/divide),left-12,y,8,39,grey,'right');
+    }
+   }
+  }
+  const editorEvents=working.events();
+  const hover=classic&&mode==='move'&&guideHover&&!guideMove&&!touchMove&&!keyboardMove&&!dragging&&!sheet&&!previewing
+   ?classicTarget(guideHover,null,editorEvents.guides):null;
+  const guideInfo=hover?.type==='guide'?hover:null;
+  for(const track of classicEventTracks){
+   const el=eventButtons.get(track.type),placing=mode==='addevent',editing=mode==='event-edit'||mode==='move';
+   el.hidden=!classic||(!placing&&!editing)||(mode==='move'&&!editorEvents[track.type].length)||
+    Boolean(sheet||previewing||confirming||saving||modPanel.visible||exportOpen);
+   if(!classic)continue;
+   const ww=20,originalRight=grid.x+4*grid.pitch;
+   const x=track.x>originalRight?left+4*pitch+(track.x-originalRight):left+(track.x-grid.x);
+   position(el,[x-ww/2,top,ww,fieldGrid.height]);
+   el.setAttribute('aria-label',track.label+(placing?'を置く／削除':'の位置を選んで編集'));
+   if(placing){ctx.fillStyle=track.color+'14';ctx.fillRect(x-ww/2+1,top,ww-2,fieldGrid.height);}
+   for(const row of editorEvents[track.type]){
+    const y=yAt(Number(row[0]));
+    if(!Number.isFinite(y)||y<top||y>height)continue;
+    if(track.type==='camera'||track.type==='colors'){
+     const end=yAt(Number(row[0])+Number(row[1]));
+     ctx.fillStyle=track.color+'66';
+     ctx.fillRect(x+(track.type==='colors'?-9:8),Math.max(top,end),2,Math.max(0,y-Math.max(top,end)));
+    }
+    drawOriginalArt(ctx,'event-'+track.type,x,y,400,{color:track.color,alpha:.8});
+   }
+   if(placing&&eventHover?.type===track.type){
+    drawOriginalArt(ctx,'event-'+track.type,x,yAt(eventHover.beat),400,{color:track.color,alpha:.35});
+   }
+   if(placing||editing){
+    // MOVE still exposes authored events. Empty track icons would sit
+    // underneath the export button and bleed through its top edge.
+    if(mode!=='move')drawOriginalArt(ctx,'event-'+track.type,x,top+17,240,{color:track.color});
+    if(el.matches(':focus-visible')){
+     ctx.strokeStyle=track.color;ctx.lineWidth=1;ctx.strokeRect(x-ww/2+1,top+1,ww-2,fieldGrid.height-2);
+    }
    }
   }
   const eventLanes=!palette.graph&&styleNow==='ne013';
   if(eventLanes){
-   const data=working.events();
+   const data=editorEvents;
    for(const [type,label,tint] of [['tempo','B','#6666ff'],['speed','S','#ff8c1a'],['camera','C','#12a594'],['colors','K','#d63384']]){
     for(const row of data[type]){
      const y=yAt(Number(row[0]));
@@ -517,8 +820,14 @@ export function mountChartEditor(root){
   }
   ctx.fillStyle=palette.graph?palette.line:'#0001';ctx.fillRect(left,fieldGrid.y,pitch*4,palette.graph?2:3);
   const selected=working.selected;
-  const plateHalf=n=>Math.max(4,(n.width??1)*pitch/2-1);
-  const plateHeight=n=>Math.max(5,Math.min(Math.max(6,pitch*.3),6+Math.abs(n.height??0)*.35));
+  // A single-lane note keeps its shape. Extra width in a multi-lane
+  // note describes the distance between occupied lanes, not glyph zoom.
+  const notePitch=classic?grid.pitch:pitch;
+  const plateHalf=n=>{
+   const lanes=n.width??1;
+   return Math.max(4,(Math.min(1,lanes)*notePitch+Math.max(0,lanes-1)*pitch)/2-1);
+  };
+  const plateHeight=n=>Math.max(5,Math.min(Math.max(6,notePitch*.3),6+Math.abs(n.height??0)*.35));
   const drawGhost=(beat,lane)=>{
    if(lane<1||lane>4||!Number.isFinite(beat))return;
    const x=laneX(lane),y=yAt(beat);
@@ -542,7 +851,10 @@ export function mountChartEditor(root){
      for(const n of touchMove.notes)drawGhost(n.beat+db,n.lane+dl);
     }
    }else if(mode==='link'&&current)drawGhost(current.beat,current.lane);
-  }else if(current&&mode!=='select'&&mode!=='link'){
+  }else if(current&&mode==='classic-link'&&buttons.grid.matches(':focus-visible')){
+   const x=laneX(current.lane),y=yAt(current.beat);
+   ctx.strokeStyle=palette.chosen;ctx.lineWidth=1.5;ctx.strokeRect(x-6,y-6,12,12);
+  }else if(current&&!guideMove&&!guideInfo&&mode!=='select'&&mode!=='link'&&mode!=='guide'&&mode!=='classic-link'){
    ctx.globalAlpha=.45;ctx.fillStyle=blue;ctx.fillRect(xAt(current)-pitch/2+1,yAt(current.beat)-2,pitch-2,4);ctx.globalAlpha=1;
   }
   if(mode==='link'&&linkStart&&current){
@@ -551,10 +863,11 @@ export function mountChartEditor(root){
    ctx.beginPath();ctx.moveTo(xAt(linkStart),y1);ctx.lineTo(laneX(current.lane),y2);ctx.stroke();ctx.restore();
   }
   for(const [a,b] of working.connections){
-   const y1=yAt(a.beat),y2=yAt(b.beat);
+   const y1=noteY(a),y2=noteY(b);
    if(Math.min(y1,y2)>height+12||Math.max(y1,y2)<top-12)continue;
+   const classicActive=classicLinkStart?.type==='note'&&classicLinkStart.note===a;
    const active=selected.has(a)||selected.has(b);
-   ctx.strokeStyle=palette.graph?(active?'#ff4d55':'#ffffff88'):(active?palette.chosen:palette.accent);
+   ctx.strokeStyle=palette.graph?(active?'#ff4d55':'#ffffff88'):(classicActive?'#ff0000':active?palette.chosen:palette.accent);
    ctx.lineWidth=palette.graph?2.4:2;ctx.lineCap='round';
    ctx.beginPath();ctx.moveTo(xAt(a),y1);ctx.lineTo(xAt(b),y2);ctx.stroke();
   }
@@ -571,9 +884,13 @@ export function mountChartEditor(root){
    }
   }else{
    for(const n of working.notes){
-    const y=yAt(n.beat);if(y<top-12||y>height+12)continue;
+    const origin=yAt(n.beat),y=noteY(n);
+    if(classic&&origin!==y&&Math.min(origin,y)<=height&&Math.max(origin,y)>=top){
+     ctx.fillStyle='#ddd';ctx.fillRect(xAt(n)-1.5,Math.min(origin,y),3,Math.abs(origin-y));
+    }
+    if(y<top-12||y>height+12)continue;
     const half=plateHalf(n),ph=plateHeight(n),active=keyboardMove===n||Boolean(touchMove?.notes.includes(n));
-    ctx.fillStyle=active||selected.has(n)?palette.chosen:working.protectedNote(n)?palette.head:blue;
+    ctx.fillStyle=classicLinkStart?.note===n?'#ff0000':active||selected.has(n)?palette.chosen:working.protectedNote(n)?palette.head:blue;
     ctx.fillRect(xAt(n)-half,y-ph/2,half*2,ph);
    }
   }
@@ -598,30 +915,63 @@ export function mountChartEditor(root){
    ctx.strokeStyle=palette.accent;ctx.lineWidth=1;ctx.stroke();
    color(ctx,label,left+10,height-17,8,pitch*4-20,panelInk);ctx.restore();
   }
-  if(palette.graph){
-   const guideRows=working.events().guides;
-   const guidePoints=guideRows.map(row=>{
-    const beat=Number(row[0]),lane=Number(row[1]);
-    if(!Number.isFinite(beat)||!Number.isFinite(lane))return null;
-    return {x:laneX(Math.max(.5,Math.min(4.5,lane))),y:yAt(beat),links:typeof row[3]==='string'?row[3].split(','):[]};
+  if(palette.graph||classic){
+   const guideColor=classic?'#eeaa00':'#99d9f9';
+   const drawGuideMark=(x,y,tint=guideColor)=>{ctx.fillStyle=tint;ctx.beginPath();
+    if(classic)ctx.arc(x,y,5,0,Math.PI*2);
+    else{ctx.moveTo(x,y-4);ctx.lineTo(x+4,y);ctx.lineTo(x,y+4);ctx.lineTo(x-4,y);ctx.closePath();}
+    ctx.fill();};
+   const drawStem=({x,origin,y})=>{
+    if(origin!==y&&Math.min(origin,y)<=height&&Math.max(origin,y)>=top){
+     ctx.strokeStyle='#ddd';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(x,origin);ctx.lineTo(x,y);ctx.stroke();
+    }
+   };
+   const drawPoint=({x,y,tint})=>{
+    if(y>=top-10&&y<=height+10)drawGuideMark(x,y,tint);
+   };
+   const guideRows=editorEvents.guides;
+   const guidePoints=guideRows.map((row,index)=>{
+    const moving=guideMove?.index===index;
+    const point=moving?current??guideMove.original:editorGuidePoint(row);
+    if(!point)return null;
+    const origin=yAt(point.beat),elevation=classic?guideLift(moving?guideMove.height:point.height):0;
+    const tint=moving||classicLinkStart?.type==='guide'&&classicLinkStart.index===index?'#ff0000':guideColor;
+    return {x:laneX(point.lane),origin,y:origin-elevation,tint,links:guideLinkTokens(row)};
    });
-   if(guidePoints.some(Boolean)){
+   const cursor=classic&&mode==='guide'&&current
+    ?{x:laneX(current.lane),origin:yAt(current.beat),y:yAt(current.beat)-guideLift(guideHeight)}:null;
+   if(cursor||guidePoints.some(Boolean)){
     ctx.save();
+    // The pointer tracks the ground beat. A lifted point sits above it.
+    if(guideMove||guideInfo){
+     const selected=guidePoints[(guideMove??guideInfo).index];
+     ctx.fillStyle='#ffaaaa';ctx.fillRect(left,(guideMove?selected.origin:selected.y)-1,pitch*4,2);
+     if(guideMove&&selected.y!==selected.origin){
+      ctx.fillStyle='#aaffaa';ctx.fillRect(left,selected.y-1,pitch*4,2);
+     }
+    }
+    // Original pen layers put every shadow stem behind the raised markers.
+    for(const point of guidePoints)if(point)drawStem(point);
+    if(cursor){ctx.globalAlpha=.6;drawStem(cursor);ctx.globalAlpha=1;}
+    const moving=guideMove&&guidePoints[guideMove.index],incident=[];
+    const segment=(point,target,tint)=>{
+     ctx.strokeStyle=tint;ctx.beginPath();ctx.moveTo(point.x,point.y);ctx.lineTo(target.x,target.y);ctx.stroke();
+    };
+    ctx.lineWidth=classic?3:1.2;ctx.setLineDash(classic?[]:[4,3]);
     for(const point of guidePoints){
      if(!point)continue;
      for(const token of point.links){
-      const index=Number(token),target=Number.isSafeInteger(index)&&index>0?guidePoints[index-1]:null;
+      const target=guidePoints[guideLinkIndex(token)];
       if(!target)continue;
-      ctx.strokeStyle='#ffffff55';ctx.lineWidth=1.2;ctx.setLineDash([4,3]);
-      ctx.beginPath();ctx.moveTo(point.x,point.y);ctx.lineTo(target.x,target.y);ctx.stroke();ctx.setLineDash([]);
+      if(target===moving||point===moving)incident.push([point,target]);
+      else segment(point,target,classic?point.tint:'#ffffff55');
      }
     }
-    for(const point of guidePoints){
-     if(!point||point.y<top-10||point.y>height+10)continue;
-     ctx.fillStyle='#99d9f9';ctx.beginPath();
-     ctx.moveTo(point.x,point.y-4);ctx.lineTo(point.x+4,point.y);ctx.lineTo(point.x,point.y+4);ctx.lineTo(point.x-4,point.y);
-     ctx.closePath();ctx.fill();
-    }
+    for(const point of guidePoints)if(point&&point!==moving)drawPoint(point);
+    // In main/clc the active lines reach the centers of the other markers.
+    for(const [from,to] of incident)segment(from,to,'#ff0000');
+    if(moving)drawPoint(moving);
+    if(cursor){ctx.globalAlpha=.6;drawPoint(cursor);}
     ctx.restore();
    }
   }
@@ -639,7 +989,7 @@ export function mountChartEditor(root){
   if(!buttons.recording.hidden){
    const [x,y,w,h]=dock.recording;
    drawOriginalArt(ctx,'option-voice',x+w/2,y+h/2,300,{color:selectedRecording||buttons.recording.matches(':focus-visible')?panelInk:panelSoft});
-   color(ctx,selectedRecording?.name||activeRecordingName,geometry.recordingLabel[0],geometry.recordingLabel[1],9,geometry.recordingLabel[2],canvasSoft);
+   if(geometry.showInfo!==false&&!guideInfo&&guideHeightInput.hidden)color(ctx,selectedRecording?.name||activeRecordingName,geometry.recordingLabel[0],geometry.recordingLabel[1],9,geometry.recordingLabel[2],canvasSoft);
   }
   {
    const [x,y,w,h]=dock.mods;
@@ -673,14 +1023,15 @@ export function mountChartEditor(root){
    color(ctx,label,x+w/2,y+h/2,id==='copyNotes'?8:9,w-4,ink,'center');
    if(el.matches(':focus-visible')){ctx.strokeStyle=panelInk;ctx.lineWidth=2;ctx.strokeRect(x+1,y+1,w-2,h-2);}
   }
-  for(const [id,label] of [['meta','Map'],['inspect','属性'],['events','イベ'],['playHere',''],['playStart','']]){
+  for(const [id,label] of [['meta','Map'],['inspect','属性'],['events','イベ'],['guide',''],['playHere',''],['playStart','']]){
    const rect=dock[id],el=buttons[id];
    if(!rect||!el||el.hidden)continue;
-   const [x,y,w,h]=rect,active=id==='playHere'&&previewing;
+   const [x,y,w,h]=rect,active=id==='playHere'&&previewing||classic&&(id==='events'&&mode==='addevent'||id==='guide'&&mode==='guide'||id==='inspect'&&mode==='event-edit');
    const hovered=!el.disabled&&el.matches(':hover');
    if(active||hovered)chip(rect,active?'active':'hover');
    const ink=el.disabled?disabledInk:active||hovered||el.matches(':focus-visible')?palette.chosen:panelInk;
-   if(id==='playHere'||id==='playStart'){
+   if(classic&&(id==='events'||id==='inspect'||id==='guide'))drawOriginalArt(ctx,id==='events'?'event-add':id==='guide'?'guide-add':'editor-wrench',x+w/2,y+h/2,400,{color:ink});
+   else if(id==='playHere'||id==='playStart'){
     const cx=x+w/2,cy=y+h/2;ctx.save();ctx.fillStyle=ink;ctx.strokeStyle=ink;ctx.lineWidth=2;ctx.lineCap='round';
     if(id==='playHere'&&previewing){ctx.fillRect(cx-5,cy-5,10,10);}
     else{
@@ -691,6 +1042,7 @@ export function mountChartEditor(root){
    }else color(ctx,label,x+w/2,y+h/2,w<38?7:9,w-2,ink,'center');
    if(el.matches(':focus-visible')){ctx.strokeStyle=panelInk;ctx.lineWidth=2;ctx.strokeRect(x+1,y+1,w-2,h-2);}
   }
+  if(classic)ico('link','link-add',mode==='classic-link');
   if(palette.graph&&dock.link){
    const [x,y,w,h]=dock.link,active=mode==='link',hovered=!linkButton.disabled&&linkButton.matches(':hover');
    const tint=linkButton.disabled?disabledInk:active||hovered||linkButton.matches(':focus-visible')?palette.chosen:panelInk,cx=x+w/2,cy=y+h/2;
@@ -702,6 +1054,7 @@ export function mountChartEditor(root){
    if(linkButton.matches(':focus-visible')){ctx.strokeStyle=panelInk;ctx.lineWidth=2;ctx.strokeRect(x+1,y+1,w-2,h-2);}
   }
   const sliderEntries=[['zoom','Zoom ×'+Number((distance/grid.distance).toFixed(3))],['snap','Grid 1/'+divide]];
+  if(!guideHeightInput.hidden)sliderEntries.push(['guideHeight','HEIGHT '+(guideMove?.height??guideHeight)]);
   if(palette.graph)sliderEntries.push(['xGrid','X grid '+xDivision]);
   for(const [id,label] of sliderEntries){
    const rect=dock[id],el=buttons[id];if(!rect||!el)continue;
@@ -720,8 +1073,17 @@ export function mountChartEditor(root){
    color(ctx,w>=110?'Edit Style':'Style',cx,y+h*.31,8,w-6,tint,'center');
    color(ctx,styleSelect.selectedOptions[0]?.textContent??'',cx,y+h*.69,w<56?7.5:9.5,w-5,tint,'center');
   }
-  color(ctx,view.title,title[0],title[1],12,title[2],canvasInk);
-  color(ctx,view.difficulty,difficulty[0],difficulty[1],10,difficulty[2],canvasSoft);
+  if(guideMove||guideInfo){
+   const {index}=guideMove??guideInfo;
+   const {beat,lane}=guideMove?current??guideMove.original:guideInfo.guide;
+   const shown=guideMove?guideBeat(beat,divide):beat;
+   color(ctx,'GUIDE ('+(index+1)+')',title[0],75,12,title[2],canvasInk);
+   color(ctx,'BEAT '+shown+'   LANE '+lane,title[0],96,9,title[2],canvasInk);
+   if(!guideMove)color(ctx,'HEIGHT '+guideInfo.guide.height,title[0],117,9,title[2],canvasInk);
+  }else if(geometry.showInfo!==false){
+   color(ctx,view.title,title[0],title[1],12,title[2],canvasInk);
+   color(ctx,view.difficulty,difficulty[0],difficulty[1],10,difficulty[2],canvasSoft);
+  }
   for(const [id,char] of [['earlier','▲'],['later','▼']]){
    const [x,y,w,h]=dock[id];color(ctx,char,x+w/2,y+h/2,11,20,panelInk,'center');
   }
@@ -730,7 +1092,7 @@ export function mountChartEditor(root){
   if(changed||saving){
    color(ctx,saveLabel,saveX+saveW/2,saveY+saveH+5,8,60,canvasInk,'center');
   }
-  if(live.textContent)color(ctx,live.textContent,status[0],status[1],10,status[2],canvasInk);
+  if(live.textContent&&geometry.showInfo!==false)color(ctx,live.textContent,status[0],status[1],10,status[2],canvasInk);
   if(confirming){
    ctx.fillStyle='#0006';ctx.fillRect(0,0,width,height);
    roundRectPath(ctx,dialog[0],dialog[1],dialog[2],dialog[3],12);
@@ -756,6 +1118,7 @@ export function mountChartEditor(root){
   if(!geometry)return null;
   const r=root.getBoundingClientRect(),{px,py,sx,sy}=geometry;
   const x=(e.clientX-r.left-px)/sx,y=(e.clientY-r.top-py)/sy;
+  if(mode==='guide'||mode==='classic-link'||guideMove)return classicGuideCell(editorViewportPoint(geometry,x,y,base),divide,guideMove?.original.lane);
   return palette.graph?editorGraphCell(geometry,x,y,base,divide,xDivision):editorViewportCell(geometry,x,y,base,divide);
  }
  function noteNearPoint(point){
@@ -769,9 +1132,13 @@ export function mountChartEditor(root){
   return best;
  }
  function selectMode(value){
-  mode=value;dragging=null;keyboardMove=null;touchMove=null;selectionDrag=null;selectionRect=null;linkStart=null;setStatus('');paint();
+  cancelGuideMove();
+  if(mode!==value&&[mode,value].some(v=>v==='guide'||v==='classic-link'))current=null;
+  guideHeightGesture=null;lastGuidePointerY=null;
+  mode=value;dragging=null;keyboardMove=null;touchMove=null;selectionDrag=null;selectionRect=null;linkStart=null;classicLinkStart=null;eventHover=null;setStatus('');paint();
  }
  function askBack(){
+  cancelGuideMove();
   if(!working||saving)return;
   if(confirming){confirming=false;paint();buttons.back.focus({preventScroll:true});return;}
   if(!dirty()){settings.close();return;}
@@ -791,8 +1158,9 @@ export function mountChartEditor(root){
  }
  function historyAction(kind){
   if(!working||confirming||saving||modPanel.visible||exportDetails.open)return;
+  cancelGuideMove();
   const ok=kind==='undo'?working.undo():working.redo();
-  dragging=null;keyboardMove=null;touchMove=null;selectionDrag=null;selectionRect=null;linkStart=null;
+  dragging=null;keyboardMove=null;touchMove=null;selectionDrag=null;selectionRect=null;linkStart=null;classicLinkStart=null;
   if(ok){changed=true;setStatus('');}
   paint();
  }
@@ -863,10 +1231,63 @@ export function mountChartEditor(root){
   const start=linkStart;linkStart=null;
   edit(()=>working.linkNotes(start,note));
  }
+ function classicTarget(point,first=null,rows){
+  const {pitch,distance}=geometry.grid;
+  let next=null,best=20;
+  if(point?.inField){
+   const nearest=(lane,beat,elevation,halfWidth,bias,target)=>{
+    const dx=Math.abs((lane-point.lane)*pitch),dy=(beat-point.beat)*distance+elevation;
+    const d=Math.hypot(Math.max(0,dx-halfWidth),dy),rank=d+bias+dx*.001*(halfWidth>0);
+    if(d<20&&rank<best){best=rank;next=target;}
+   };
+   if(first?.type!=='note'){
+    const guides=rows??working.events().guides;
+    for(let index=guides.length-1;index>=0;index--){
+     const guide=editorGuidePoint(guides[index]);
+     if(guide)nearest(guide.lane,guide.beat,guideLift(guide.height),0,-2,{type:'guide',index,guide});
+    }
+   }
+   if(first?.type!=='guide'){
+    for(const note of working.notes){
+     const width=note.width??1;
+     nearest(note.lane,note.beat,editorHeight(note.height),width*pitch/2,width*.0001,{type:'note',note});
+    }
+   }
+  }
+  return next;
+ }
+ function selectClassicLink(point){
+  if(!working||previewing||sheet||modPanel.visible||exportDetails.open)return;
+  const first=classicLinkStart,next=classicTarget(point,first);
+  if(!first||!next){classicLinkStart=next;paint();return;}
+  classicLinkStart=null;
+  edit(()=>next.type==='guide'?working.toggleClassicGuideLink(first.index,next.index):working.toggleClassicNoteLink(first.note,next.note));
+ }
+ // Keep the picked row in the draft until the second tap or drag release.
+ // Links can then follow the preview without renumbering or recording history.
+ function pickGuide(point){
+  if(mode!=='move'||prefs.edit!=='re013'||keyboardMove||touchMove||previewing||sheet||modPanel.visible||exportDetails.open)return false;
+  const target=classicTarget(point);
+  if(target?.type!=='guide')return false;
+  const {index,guide}=target;
+  guideMove={index,original:guide,height:guide.height};
+  current={beat:guide.beat,lane:guide.lane};
+  syncGuideHeight();
+  return true;
+ }
+ function dropGuide(cell){
+  const {index,height}=guideMove;
+  cancelGuideMove();
+  if(!cell||previewing||sheet||modPanel.visible||exportDetails.open){paint();return;}
+  const lane=Math.round(cell.lane*1000)/1000;
+  edit(()=>working.moveClassicGuide(index,guideBeat(cell.beat,divide),lane,height));
+ }
  function applyStyle(value){
+  cancelGuideMove();
   palette=stylePalette(value);blue=palette.accent;grey=palette.soft;disabledInk=palette.graph?'#a8b2bc':'#aaa';
   root.dataset.editStyle=value;syncSheetVars();
-  if(!palette.graph&&mode==='link')mode='note';
+  if(!palette.graph&&mode==='link'||value!=='re013'&&['addevent','event-edit','guide','classic-link'].includes(mode))mode='note';
+  eventHover=null;classicLinkStart=null;guideHeightGesture=null;lastGuidePointerY=null;
   if(!palette.graph)linkStart=null;
   paint();
  }
@@ -874,8 +1295,15 @@ export function mountChartEditor(root){
  buttons.save.onclick=()=>openSheet('save');
  buttons.confirm.onclick=()=>void save(false);
  buttons.meta.onclick=()=>openSheet('meta');
- buttons.inspect.onclick=()=>openSheet('inspect');
- buttons.events.onclick=()=>openSheet('events');
+ buttons.inspect.onclick=()=>{
+  if(prefs.edit!=='re013'){openSheet('inspect');return;}
+  selectMode('event-edit');
+ };
+ buttons.events.onclick=()=>{
+  if(prefs.edit!=='re013'){openSheet('events');return;}
+  selectMode('addevent');
+ };
+ buttons.guide.onclick=()=>selectMode('guide');
  buttons.playHere.onclick=()=>togglePreview(false);
  buttons.playStart.onclick=()=>togglePreview(true);
  buttons.save.onclick=()=>openSheet('save');
@@ -895,11 +1323,11 @@ export function mountChartEditor(root){
  buttons.discard.onclick=()=>{if(!saving)settings.close();};buttons.outside.onclick=askBack;
  buttons.move.onclick=()=>selectMode('move');buttons.note.onclick=()=>selectMode('note');
  buttons.selectNotes.onclick=()=>selectMode(mode==='select'?'note':'select');
- buttons.link.onclick=()=>selectMode(mode==='link'?'note':'link');
+ buttons.link.onclick=()=>{const next=prefs.edit==='re013'?'classic-link':'link';selectMode(mode===next?'note':next);};
  buttons.undo.onclick=()=>historyAction('undo');buttons.redo.onclick=()=>historyAction('redo');
  buttons.copyNotes.onclick=()=>void copySelection(true);
  buttons.pasteNotes.onclick=()=>void pasteFromClipboard(true);
- buttons.mods.onclick=()=>{closeSheet();modPanel.show();paint();};
+ buttons.mods.onclick=()=>{cancelGuideMove();closeSheet();modPanel.show();paint();};
  buttons.earlier.onclick=()=>shift(-1);buttons.later.onclick=()=>shift(1);
  styleSelect.onchange=()=>{prefs.setEdit(styleSelect.value);applyStyle(prefs.edit);};
  snap.oninput=()=>{
@@ -914,9 +1342,26 @@ export function mountChartEditor(root){
   xDivision=Math.max(1,Math.min(16,Math.round(+xGrid.value)||4));
   xGrid.setAttribute('aria-valuetext','X '+xDivision+'分割');dragging=null;paint();
  };
+ guideHeightInput.oninput=()=>{guideHeightGesture=null;setGuideHeight(Number(guideHeightInput.value));paint();};
  const field=buttons.grid;
+ const placementCell=e=>guideHeightGesture?.cell?guideHeightGesture.cell:xy(e);
+ function toggleGuideAt(cell){
+  if(cell&&!previewing&&!sheet&&!modPanel.visible&&!exportDetails.open)
+   edit(()=>working.toggleGuide(cell.beat,cell.lane,guideHeight));
+ }
+
  function editAtCursor(){
   const cell=current??{beat:base,lane:1};current=cell;
+  if(mode==='addevent')return;
+  if(guideMove){dropGuide(cell);return;}
+  if(pickGuide({...cell,inField:true})){paint();return;}
+  if(mode==='classic-link'){selectClassicLink({...cell,inField:true});return;}
+  if(mode==='guide'){toggleGuideAt(cell);return;}
+  if(mode==='event-edit'){
+   const note=working.at(cell.beat,cell.lane);
+   if(note){working.select(note);openSheet('inspect');}
+   return;
+  }
   if(mode==='link'){linkWith(noteNearPoint({beat:cell.beat,lane:cell.lane}));return;}
   if(mode==='select'){const note=working.at(cell.beat,cell.lane);if(note)working.select(note,{toggle:true});paint();return;}
   edit(()=>{
@@ -927,7 +1372,13 @@ export function mountChartEditor(root){
  }
  field.addEventListener('click',e=>{if(e.detail===0&&working)editAtCursor();});
  field.addEventListener('pointerdown',e=>{
-  if(!working||!e.isPrimary||e.button!==0||saving||confirming)return;
+  if(!working||!e.isPrimary||e.button!==0||saving||confirming||mode==='addevent'||((mode==='guide'||mode==='classic-link')&&(previewing||sheet||modPanel.visible||exportDetails.open)))return;
+  if(mode==='event-edit'){
+   const cell=xy(e);if(!cell)return;
+   const note=working.at(cell.beat,cell.lane);
+   if(note){working.select(note);openSheet('inspect');}
+   return;
+  }
   if(mode==='select'){
    const point=pointAt(e);if(!point||!point.inField)return;
    current=xy(e);
@@ -935,7 +1386,16 @@ export function mountChartEditor(root){
     moved:false,additive:e.shiftKey||e.ctrlKey||e.metaKey,base:[...working.selected]};
    field.focus({preventScroll:true});field.setPointerCapture(e.pointerId);paint();return;
   }
-  const point=pointAt(e),cell=xy(e);if(!cell)return;
+  guideHover=null;
+  const point=pointAt(e),picked=!guideMove&&pickGuide(point);
+  if(guideMove){
+   stopPanMomentum();
+   dragging={id:e.pointerId,guide:true,picked,startClient:{x:e.clientX,y:e.clientY}};
+   if(!picked)current=placementCell(e);
+   lastGuidePointerY=e.clientY;
+   field.focus({preventScroll:true});field.setPointerCapture(e.pointerId);paint();return;
+  }
+  const cell=placementCell(e);if(!cell)return;
   current=cell;
   const near=palette.graph&&point?noteNearPoint(point):null;
   const hit=near??working.at(cell.beat,cell.lane);
@@ -955,6 +1415,24 @@ export function mountChartEditor(root){
  };
  const stopPanMomentum=()=>{if(panFrame){cancelAnimationFrame(panFrame);panFrame=0;}};
  field.addEventListener('pointermove',e=>{
+  if((mode==='guide'||guideMove)&&e.pointerType==='mouse'){
+   const previous=lastGuidePointerY;lastGuidePointerY=e.clientY;
+   if(guideHeightGesture&&!previewing&&!sheet&&!modPanel.visible&&!exportDetails.open){
+    guideHeightGesture.pointer=xy(e);
+    guideHeightGesture.cell??=guideHeightGesture.pointer;
+    current=guideHeightGesture.cell;
+    if(previous!==null)guideHeightGesture.raw=Math.max(0,Math.min(100,guideHeightGesture.raw+2*(previous-e.clientY)/geometry.sy));
+    setGuideHeight(guideHeightGesture.raw,guideMove?.original.height);paint();return;
+   }
+  }
+  if(guideMove){
+   if(e.isPrimary&&(e.pointerType==='mouse'||dragging?.id===e.pointerId)){
+    const point=pointAt(e),cell=classicGuideCell(point,divide,guideMove.original.lane);
+    if(cell)current={...cell,beat:point.beat};
+    paint();
+   }
+   return;
+  }
   if(selectionDrag?.id===e.pointerId){
    const point=pointAt(e);if(!point||!geometry)return;
    selectionDrag.last={beat:point.beat,lane:point.lane};
@@ -985,9 +1463,16 @@ export function mountChartEditor(root){
     return;
    }
    if(e.pointerType==='mouse'||dragging?.id===e.pointerId){current=xy(e);paint();}
-  }else if(e.pointerType==='mouse'){current=xy(e);paint();}
+  }else if(e.pointerType==='mouse'){
+   guideHover=mode==='move'&&prefs.edit==='re013'?pointAt(e):null;
+   current=xy(e);paint();
+  }
  });
- field.addEventListener('pointerleave',()=>{if(!dragging&&!selectionDrag){current=null;paint();}});
+ field.addEventListener('pointerleave',()=>{
+  lastGuidePointerY=null;guideHover=null;
+  if(guideHeightGesture)guideHeightGesture.pointer=null;
+  else if(!dragging&&!selectionDrag&&!guideMove){current=null;paint();}
+ });
  field.addEventListener('pointerup',e=>{
   if(pan?.id===e.pointerId){
    const gesture=pan;pan=null;
@@ -1022,7 +1507,17 @@ export function mountChartEditor(root){
    current=xy(e);paint();return;
   }
   if(dragging?.id!==e.pointerId)return;
-  const event=dragging,cell=xy(e);dragging=null;current=cell;
+  const event=dragging,cell=placementCell(e);dragging=null;
+  if(event.guide){
+   if(!pointAt(e)?.inField){cancelGuideMove();paint();return;}
+   if(event.picked&&cell&&Math.hypot(e.clientX-event.startClient.x,e.clientY-event.startClient.y)<5){
+    const {beat,lane}=guideMove.original;
+    current=e.pointerType==='mouse'?{...cell,beat:pointAt(e).beat}:{beat,lane};
+    paint();
+   }else dropGuide(cell);
+   return;
+  }
+  current=cell;
   if(mode==='link'){
    const point=pointAt(e);
    if(pan?.id===e.pointerId)return;
@@ -1031,6 +1526,16 @@ export function mountChartEditor(root){
    linkWith(target);return;
   }
   if(!cell){paint();return;}
+  if(mode==='classic-link'){
+   if(Math.hypot(e.clientX-event.startClient.x,e.clientY-event.startClient.y)<8)selectClassicLink(pointAt(e));
+   else paint();
+   return;
+  }
+  if(mode==='guide'){
+   if(Math.hypot(e.clientX-event.startClient.x,e.clientY-event.startClient.y)<8)toggleGuideAt(cell);
+   else paint();
+   return;
+  }
   edit(()=>{
    if(mode==='select')return false;
    if(mode==='note'){
@@ -1063,7 +1568,7 @@ export function mountChartEditor(root){
  });
  for(const type of ['pointercancel','lostpointercapture'])field.addEventListener(type,e=>{
   if(pan?.id===e.pointerId){pan=null;stopPanMomentum();base=snapBeat(Math.min(limit(),Math.max(0,base)),divide);paint();}
-  if(dragging?.id===e.pointerId){dragging=null;current=null;paint();}
+  if(dragging?.id===e.pointerId){cancelGuideMove();dragging=null;current=null;paint();}
   if(selectionDrag?.id===e.pointerId){selectionDrag=null;selectionRect=null;paint();}
  });
  const gridClipboardEvent=e=>e.isTrusted&&e.target===field&&document.activeElement===field&&e.clipboardData;
@@ -1089,6 +1594,7 @@ export function mountChartEditor(root){
   if(working&&!sheet&&!confirming&&!modPanel.visible&&!exportDetails.open&&!exportDetails.contains(e.target)&&!e.target.closest('input[type=range]')&&!e.target.closest('select')){e.preventDefault();shift(Math.sign(e.deltaY));}
  },{passive:false});
  root.addEventListener('keydown',e=>{
+  if(guideMove&&e.key==='Escape'){e.preventDefault();e.stopPropagation();cancelGuideMove();paint();return;}
   if(!working||sheet||e.isComposing||modPanel.visible||exportDetails.contains(e.target)||e.target.closest('input[type=range]')||e.target.closest('select'))return;
   if(e.key==='Escape'){e.preventDefault();e.stopPropagation();if(exportDetails.open)exportUi.close();else askBack();return;}
   if(confirming&&e.key==='Tab'){
@@ -1106,6 +1612,10 @@ export function mountChartEditor(root){
    if(key==='v'){e.preventDefault();void pasteFromClipboard(true);return;}
    if(key==='a'){e.preventDefault();working.selectAll();setStatus('');paint();return;}
   }
+  if((mode==='guide'||guideMove)&&!modified&&!e.altKey&&e.code==='KeyZ'&&!previewing){
+   if(!guideHeightGesture)guideHeightGesture={cell:current,raw:guideMove?.height??guideHeight};
+   e.preventDefault();return;
+  }
   if(e.key==='Delete'||e.key==='Backspace'){
    if(document.activeElement===field||e.target===field||working.selected.size){e.preventDefault();deleteSelection();return;}
   }
@@ -1113,11 +1623,13 @@ export function mountChartEditor(root){
   if(e.target!==field)return;
   const cell=current??{beat:base,lane:1};
   if(e.key==='ArrowUp'||e.key==='ArrowDown'){
-   const beat=Math.min(10000,Math.max(0,snapBeat(cell.beat+(e.key==='ArrowUp'?1/divide:-1/divide),divide)));current={...cell,beat};
+   const snapped=Math.min(10000,Math.max(0,snapBeat(cell.beat+(e.key==='ArrowUp'?1/divide:-1/divide),divide)));
+   const beat=mode==='guide'||mode==='classic-link'||guideMove?guideBeat(snapped,divide):snapped;current={...cell,beat};
    if(beat>base+Math.max(0,(geometry.grid.y-geometry.grid.top)/geometry.grid.distance-.5/divide))base=Math.min(limit(),base+1);
    else if(beat<base)base=Math.max(0,base-1);
   }else if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
-   if(palette.graph){const step=graphLaneGrid(xDivision);const index=step.findIndex(v=>Math.abs(v-cell.lane)<1e-6);let next;
+   if(mode==='guide'||mode==='classic-link'||guideMove)current={...cell,lane:Math.max(.5,Math.min(4.5,cell.lane+(e.key==='ArrowRight'?.125:-.125)))};
+   else if(palette.graph){const step=graphLaneGrid(xDivision);const index=step.findIndex(v=>Math.abs(v-cell.lane)<1e-6);let next;
     if(index>=0)next=step[Math.max(0,Math.min(step.length-1,index+(e.key==='ArrowRight'?1:-1)))];
     else next=snapGraphLane(cell.lane+(e.key==='ArrowRight'?1:-1),xDivision);
     current={...cell,lane:next};
@@ -1129,7 +1641,13 @@ export function mountChartEditor(root){
   if(current)field.setAttribute('aria-label','4レーンのMapグリッド · '+current.lane+'レーン · '+current.beat+'拍');
   paint();
  });
- exportDetails.addEventListener('toggle',()=>{if(exportDetails.open)closeSheet();paint();});
+ window.addEventListener('keyup',e=>{
+  if(e.code!=='KeyZ'||!guideHeightGesture)return;
+  if(!guideMove&&guideHeightGesture.pointer!==undefined)current=guideHeightGesture.pointer;
+  guideHeightGesture=null;paint();
+ });
+ window.addEventListener('blur',()=>{guideHeightGesture=null;lastGuidePointerY=null;if(guideMove){cancelGuideMove();paint();}});
+ exportDetails.addEventListener('toggle',()=>{if(exportDetails.open){cancelGuideMove();closeSheet();}paint();});
  for(const e of ['focus','blur','pointerenter','pointerleave'])exportTrigger.addEventListener(e,()=>queueMicrotask(paint));
  for(const event of ['focusin','focusout'])root.addEventListener(event,paint);
  new ResizeObserver(paint).observe(root);
@@ -1138,12 +1656,13 @@ export function mountChartEditor(root){
    stopPreview();closeSheet();
    exportUi.reset();working=openChartEdit(chart);view=chart;settings=callbacks;changed=false;
    base=0;divide=grid.divide;distance=grid.distance;xDivision=4;mode='note';
+   cancelGuideMove();setGuideHeight(0);guideHeightGesture=null;lastGuidePointerY=null;
    const style=prefs.edit;palette=stylePalette(style);blue=palette.accent;grey=palette.soft;disabledInk=palette.graph?'#a8b2bc':'#aaa';
    root.dataset.editStyle=styleSelect.value=style;syncSheetVars();
    snap.value=String(divide);snap.setAttribute('aria-valuetext','1/'+divide+' 拍');
    zoom.value=String(Math.sqrt(distance));zoom.setAttribute('aria-valuetext','1 倍');
    xGrid.value=String(xDivision);xGrid.setAttribute('aria-valuetext','X '+xDivision+'分割');
-   confirming=false;saving=false;current=null;dragging=null;keyboardMove=null;selectionDrag=null;selectionRect=null;touchMove=null;linkStart=null;localClipboard=null;pan=null;eventType='tempo';
+   confirming=false;saving=false;current=null;dragging=null;keyboardMove=null;selectionDrag=null;selectionRect=null;touchMove=null;linkStart=null;classicLinkStart=null;localClipboard=null;pan=null;eventType='tempo';eventHover=null;
    setStatus('');
    field.setAttribute('aria-label','4レーンのMapグリッド');
    selectedRecording=null;recordingJob=null;activeRecordingName=settings.recordingName??'';

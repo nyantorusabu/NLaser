@@ -1,30 +1,30 @@
 # Play timing: start preroll, four-beat resume count-in, Canvas pause, timing bar and Just%
 
-## 1. Song start preroll (Re:LASER original)
+## 1. Song start: musical preparation, common audio epoch
 
-`web/playback-clock.mjs` keeps one audio epoch for the recording, hit-sound
-cues, judgement clock and chart offset:
+In the upstream Scratch 2.17 source the preparation is a fixed four seconds. The
+Ne:Laser setting requested here is four beats at the active chart tempo, without
+fast-forward. The prepared length integrates tempo markers over the four beats
+and is bounded between one and eight seconds for extreme BPM charts.
 
 ```text
-RELASER_PREROLL_SECONDS = 4
-musicStart = epoch + max(0.2 s, 4 s - chart.offset / 1000)   (imported / original chart)
-musicStart = epoch + 0.2 s                                   (practice meter)
+prepareMs = bounded chart duration of 4 beats at the start / skip target
+musicStart = epoch + max(0.2 s, (prepareMs - chart.offset) / 1000)  (normal Play)
+musicStart = epoch + 0.2 s                                        (calibration meter)
 ```
 
-- The start of a song uses the original Re:LASER preparation time of four
-  seconds (not four beats, and not a BPM-dependent lead-in). The recording is
-  never fast-forwarded (`source.start(musicStart, 0)`).
-- A long authored intro (`offset` >= 3800 ms) already provides at least 200 ms
-  of preparation, so the audio starts at `epoch + 0.2 s`.
-- `chartMs = (contextTime - musicStart) * 1000 - inputOffset - chart.offset`.
-  Beat 0 of the WASM clock (`beat_time(0) = offset`) lands at
-  `epoch + max(4000, 200 + chart.offset) / 1000`.
-- Judgement OFFSET (`inputOffset`) shifts only judgement/display time. Hit
-  sounds use `musicStart + (note_time - 90 + sfx adjustment) / 1000`, where
-  `note_time` already includes the authored offset.
-- `tools/playback-clock.test.mjs` checks all 29 original charts: the 4 s
-  preroll is BPM-independent, `beat_time(0)` lands on the prepared time, and
-  `note_time(0)` maps to the same SFX context time.
+A normal recording always starts at sample zero. A long authored intro may
+cover more than the minimum preparation. Beat 0 reaches
+`epoch + max(prepareMs, 200 + chart.offset) / 1000`. Audio-zero time is shared:
+`chartMs = (contextTime - audioOrigin) * 1000 - inputOffset - chart.offset`.
+The hit cue is `audioOrigin + (note_time - 90 + sfx adjustment) / 1000`; changing
+the judgement offset does not move it. Startup verifies and caches built-in
+recordings, checks the raw effects bank and loads result artwork before play.
+
+Original 2.17 (all 29 charts), 90/180 BPM real native WebAudio, a public older
+Scratch project, and Long-feedback/continuation have separate QA cases. In
+particular the physical audio device, all unlicensed recordings and complete
+EA/style parity are not implied.
 
 ## 2. Pause / Resume / Retry / Exit (Canvas UI only)
 

@@ -53,9 +53,9 @@ test('studio pagination limits oversized Trampoline pages and validates the next
   return offset===0?Array.from({length:40},(_,i)=>({id:1000+i,title:'first '+i})):[{id:2123,title:'later'}];
  };
  const first=await studioPage(fetcher,0);
- assert.equal(first.nextOffset,24);assert.equal(first.projects.length,24);
+ assert.equal(first.nextOffset,24);assert.equal(first.exhausted,false);assert.equal(first.projects.length,24);
  assert.equal(first.projects.some(x=>x.id===1024),false);
- assert.deepEqual(await studioPage(fetcher,24),{projects:[studioCardMetadata({id:2123,title:'later'})],nextOffset:null});
+ assert.deepEqual(await studioPage(fetcher,24),{projects:[studioCardMetadata({id:2123,title:'later'})],nextOffset:null,exhausted:true});
  await assert.rejects(studioPage(fetcher,4),/ページ/);
  assert.equal(calls.length,2);
 });

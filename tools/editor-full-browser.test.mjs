@@ -53,8 +53,9 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' uses every editor fe
   const rootBox=()=>page.locator('#chart-editor').boundingBox();
   const point=async(lane,beat,style='ne013')=>{
    const layout=editorViewport(412,915,'native',style),box=await rootBox();
-   return [box.x+(layout.grid.x+(lane-.5)*layout.grid.pitch)*layout.sx,
-    box.y+(layout.grid.y-beat*layout.grid.distance)*layout.sy];
+   const base=Number(await page.locator('[data-tool=grid]').getAttribute('data-scroll-beat')??0);
+   return [box.x+layout.px+(layout.grid.x+(lane-.5)*layout.grid.pitch)*layout.sx,
+    box.y+layout.py+(layout.grid.y-(beat-base)*layout.grid.distance)*layout.sy];
   };
   const tapCell=async(lane,beat,style='ne013')=>{const [x,y]=await point(lane,beat,style);await page.touchscreen.tap(x,y);};
   await page.goto(address);
@@ -80,6 +81,127 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' uses every editor fe
   assert.match(await page.locator('.editor-sheet-status').textContent(),/更新/);
   await sheetClose();
 
+  // Re:013 is an on-chart tool, not the Ne:013 bulk event sheet.
+  const style=page.getByRole('combobox',{name:'Edit Style'});
+  await style.selectOption('re013');
+  const classicTrack=name=>page.locator('[data-event-track="'+name+'"]');
+  const targetAt=async(type,beat)=>{
+   const b=await classicTrack(type).boundingBox(),root=await rootBox();
+   const l=editorViewport(412,915,'native','re013');
+   await page.touchscreen.tap(b.x+b.width/2,root.y+l.py+(l.grid.y-beat*l.grid.distance)*l.sy);
+  };
+  await tap('イベントを置く');
+  assert.equal(await sheet.isVisible(),false);
+  await targetAt('tempo',2);
+  await targetAt('speed',2);
+  await targetAt('camera',2);
+  await targetAt('colors',2);
+  await tap('ノーツ・イベントを選んで編集');
+  await targetAt('tempo',2);
+  assert.match(await page.locator('#editor-sheet-title').textContent(),/BPM.*2拍/);
+  assert.equal(await sheet.locator('input').nth(1).inputValue(),'140');
+  await sheet.locator('input').nth(1).fill('190');
+  await tap('適用');
+  await targetAt('tempo',2);
+  assert.equal(await sheet.locator('input').nth(1).inputValue(),'190');
+  await sheetClose();
+  await targetAt('camera',2);
+  assert.equal(await sheet.getByRole('combobox').inputValue(),'move');
+  assert.equal(await sheet.locator('input').count(),8);
+  await sheetClose();
+  await targetAt('colors',2);
+  assert.equal(await sheet.locator('input').count(),5);
+  await sheetClose();
+  await tap('イベントを置く');
+  for(const type of ['tempo','speed','camera','colors'])await targetAt(type,2);
+  await tap('ノーツ・イベントを選んで編集');
+  await targetAt('tempo',2);
+  assert.equal(await sheet.isVisible(),false,'tapping the occupied grid cell again deleted only that event');
+  await tap('ガイドを置く・消す');
+  assert.equal(await button('ガイドを置く・消す').getAttribute('aria-pressed'),'true');
+  assert.equal(await sheet.isVisible(),false);
+  const [guideX,guideY]=await point(2.125,1.5,'re013');
+  const canvasPixel=(px,py)=>page.locator('#chart-editor > canvas').evaluate((canvas,{x,y})=>{
+   const rect=canvas.getBoundingClientRect(),ctx=canvas.getContext('2d');
+   return [...ctx.getImageData(Math.round((x-rect.left)*canvas.width/rect.width),
+    Math.round((y-rect.top)*canvas.height/rect.height),1,1).data];
+  },{x:px,y:py});
+  const guidePixel=()=>canvasPixel(guideX,guideY);
+  await page.touchscreen.tap(guideX,guideY);
+  assert.deepEqual(await guidePixel(),[238,170,0,255],'fractional guide is painted at its input position');
+  await tap('元に戻す');
+  assert.notDeepEqual(await guidePixel(),[238,170,0,255]);
+  await tap('やり直す');
+  assert.deepEqual(await guidePixel(),[238,170,0,255]);
+  const [endX,endY]=await point(3.5,2.5,'re013');
+  await page.touchscreen.tap(endX,endY);
+  await tap('ノーツ・ガイドをつなぐ');
+  await page.touchscreen.tap(endX,endY);
+  assert.deepEqual(await canvasPixel(endX,endY),[255,0,0,255]);
+  // A different object type is not a valid target.
+  await tapCell(1,1,'re013');
+  assert.deepEqual(await canvasPixel(endX,endY),[238,170,0,255]);
+  const middle=()=>canvasPixel((guideX+endX)/2,(guideY+endY)/2);
+  await page.touchscreen.tap(endX,endY);
+  await page.touchscreen.tap(guideX,guideY);
+  assert.deepEqual(await middle(),[238,170,0,255],'reverse taps create the earlier-to-later link');
+  await page.touchscreen.tap(guideX,guideY);
+  await page.touchscreen.tap(endX,endY);
+  assert.notDeepEqual(await middle(),[238,170,0,255],'selecting the same pair removes the link');
+  await tap('元に戻す');
+  assert.deepEqual(await middle(),[238,170,0,255]);
+  await page.touchscreen.tap(guideX,guideY);
+  await page.touchscreen.tap(guideX,guideY);
+  assert.notDeepEqual(await middle(),[238,170,0,255],'selecting the head twice clears its outgoing links');
+  // The same tool links note silhouettes, not just their centers.
+  const [noteX,noteY]=await point(1,1,'re013'), [tailX,tailY]=await point(2,2,'re013');
+  await page.touchscreen.tap(noteX,noteY);
+  assert.deepEqual(await canvasPixel(noteX,noteY),[255,0,0,255]);
+  const classicLayout=editorViewport(412,915,'native','re013');
+  const lanePitch=classicLayout.grid.pitch*classicLayout.sx;
+  await page.touchscreen.tap(tailX+lanePitch*.42,tailY);
+  const noteLinkPixel=()=>canvasPixel((noteX+tailX)/2,(noteY+tailY)/2);
+  const [red,,blue]=await noteLinkPixel();
+  assert.ok(blue>red+40,'the note plate edge is a valid link target');
+  await page.touchscreen.tap(tailX,tailY);
+  await page.touchscreen.tap(noteX,noteY);
+  const [resetRed,,resetBlue]=await noteLinkPixel();
+  assert.equal(resetRed,resetBlue,'the same note pair toggles its line off');
+  await tap('ガイドを置く・消す');
+  await page.touchscreen.tap(endX,endY);
+  await page.touchscreen.tap(guideX,guideY);
+  // Switching back to note mode hides the guide cursor preview.
+  await tap('ノーツを置く・消す');
+  assert.notDeepEqual(await guidePixel(),[238,170,0,255]);
+
+  await tap('ガイドを置く・消す');
+  const heightSlider=page.getByRole('slider',{name:'ガイドの高さ',exact:true});
+  const heightBox=await heightSlider.boundingBox();
+  await page.touchscreen.tap(heightBox.x+heightBox.width/2,heightBox.y+heightBox.height/2);
+  assert.equal(await heightSlider.inputValue(),'50','touch can select placement height');
+  const stageScale=editorViewport(412,915,'native','re013').sy;
+  const raisedGuide=()=>canvasPixel(guideX,guideY-37.5*stageScale);
+  await page.touchscreen.tap(guideX,guideY);
+  assert.deepEqual(await raisedGuide(),[238,170,0,255],'painted marker is raised from its snapped beat');
+  await heightSlider.press('Home');
+  assert.equal(await heightSlider.inputValue(),'0');
+  await page.touchscreen.tap(guideX,guideY);
+  assert.deepEqual(await guidePixel(),[238,170,0,255]);
+  assert.deepEqual(await raisedGuide(),[238,170,0,255],'same beat/lane can hold independent guide heights');
+  await page.touchscreen.tap(guideX,guideY);
+  await page.mouse.move(guideX,guideY);
+  await page.locator('[data-tool=grid]').focus();
+  await page.keyboard.down('z');
+  await page.mouse.move(guideX,guideY-25*stageScale);
+  await page.keyboard.up('z');
+  assert.equal(await heightSlider.inputValue(),'50','Z and relative upward mouse travel adjust height');
+  await page.touchscreen.tap(guideX,guideY);
+  await tap('ノーツを置く・消す');
+  assert.notDeepEqual(await raisedGuide(),[238,170,0,255],'tapping at the chosen height removes only that guide');
+  await style.selectOption('ne013');
+  assert.equal(await heightSlider.count(),0);
+  assert.equal(await button('ガイドを置く・消す').count(),0);
+
   // 2. Event editing: BPM, speed (stop/reverse/jump), camera, colour and guide rows.
   await tap('イベント編集');await sheet.waitFor({state:'visible'});
   const addNumber=async(beat,value)=>{
@@ -96,7 +218,17 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' uses every editor fe
   await addNumber(2,0);await addNumber(3,-1);await addNumber(5,99999);
   await page.locator('.sheet-tabs button',{hasText:'Camera'}).click();await addRaw('5/1/abs');
   await page.locator('.sheet-tabs button',{hasText:'Color'}).click();await addRaw('6/2/null/255/0');
-  await page.locator('.sheet-tabs button',{hasText:'Guide'}).click();await addRaw('7/2/10/1');
+  await page.locator('.sheet-tabs button',{hasText:'Guide'}).click();
+  await addRaw('9/4/80/null');await addRaw('7/2/10/1');await addRaw('8/3/40/null');
+  const guideRows=sheet.locator('.editor-sheet-list .editor-sheet-item');
+  const guideValues=()=>guideRows.locator('input').evaluateAll(fields=>fields.map(field=>field.value));
+  assert.deepEqual(await guideValues(),['7/2/10/3','8/3/40/null','9/4/80/null']);
+  await guideRows.nth(2).locator('input').fill('6/4/80/null');
+  await guideRows.nth(2).getByRole('button',{name:'更新',exact:true}).click();
+  assert.deepEqual(await guideValues(),['6/4/80/null','7/2/10/1','8/3/40/null']);
+  await guideRows.nth(2).getByRole('button',{name:'削除',exact:true}).click();
+  const expectedGuides=[['6','4','80','null'],['7','2','10','1']];
+  assert.deepEqual(await guideValues(),expectedGuides.map(row=>row.join('/')));
   await page.locator('.sheet-tabs button',{hasText:'BPM'}).click();
   assert.match(await page.locator('.sheet-tabs button',{hasText:'BPM'}).textContent(),/BPM \(1\)/);
   const bpmRow=page.locator('.editor-sheet-item').first();
@@ -155,6 +287,8 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' uses every editor fe
   assert.equal(sourcePack.songs[0].charts[0].edges.length,0);
   // Add a note and save another copy: the name gets a collision suffix.
   await tap('ノーツを置く・消す');
+  await page.locator('[data-tool=later]').tap();
+  await page.locator('[data-tool=later]').tap();
   await tapCell(1,5);
   await tap('Mapを保存');await sheet.waitFor({state:'visible'});await tap('コピーを保存');
   await sheet.waitFor({state:'hidden'});
@@ -173,6 +307,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' uses every editor fe
   assert.equal(stored.filter(p=>p.edited).length,2);
   assert.equal(stored.find(p=>p.title==='Mobile Song - cpy 2').songs[0].charts[0].notes.length,6);
   const editedChart=stored.find(p=>p.title==='Mobile Song - cpy 2').songs[0].charts[0];
+  assert.deepEqual(editedChart.guides,expectedGuides);
 
   // 6. Export .rlmap on a phone: every edited field, event and link survives.
   await page.locator('[data-editor-export] summary').tap();
@@ -183,7 +318,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' uses every editor fe
   assert.equal(exported.bpm,140);assert.equal(exported.offset,-20);
   assert.deepEqual(exported.tempo,[[4,190]]);
   assert.deepEqual(exported.speed,[[2,0],[3,-1],[5,99999]]);
-  assert.equal(exported.camera.length,1);assert.equal(exported.colors.length,1);assert.equal(exported.guides.length,1);
+  assert.equal(exported.camera.length,1);assert.equal(exported.colors.length,1);assert.deepEqual(exported.guides,expectedGuides);
   assert.equal(exported.notes.length,6);assert.equal(exported.edges.length,1);
   assert.equal(exported.notes[0].width,2);assert.equal(exported.notes[0].height,10);assert.equal(exported.notes[0].links.length,1);
   // A short phone screen still reaches the export controls.

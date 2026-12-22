@@ -1,10 +1,8 @@
-import {loadScratchAudio} from './original-audio.mjs';
-
-// BGM sprite's public Scratch asset, not redistributed with the application.
-const bitPortrait='55f806f84774057868313f0b7f7ee00f.mp3';
+import {loadScratchAudio,TITLE_RECORDING} from './original-audio.mjs';
+import {ORIGINAL_SCRATCH_PROJECT} from './scratch-relay.mjs';
 
 export function createTitleMusic({
- context,volume,load=signal=>loadScratchAudio(bitPortrait,fetch,signal),
+ context,volume,load=signal=>loadScratchAudio(ORIGINAL_SCRATCH_PROJECT,TITLE_RECORDING,fetch,signal),
 }){
  let phase='stop',scale=0,pending=null,resource=null,decoding=false;
  let source=null,gain=null,failed=false,decoded=null,lastGain=null,epoch=0;

@@ -32,17 +32,17 @@ function accountConfig(config){
     typeof config.appId!=='string'||!/^[A-Za-z0-9_.-]{1,128}$/.test(config.appId)||
     typeof config.appName!=='string'||!config.appName.trim()||config.appName.length>100||
     typeof config.apiToken!=='string'||!/^[!-~]{1,512}$/.test(config.apiToken))return null;
- const callback=game.origin+ACCOUNT_CALLBACK;
- if(config.callback!==callback)return null;
+ const callback=accountUrl(config.callback);
+ if(!callback||callback.origin!==game.origin||callback.search||callback.hash||!callback.pathname.endsWith(ACCOUNT_CALLBACK))return null;
  return {gameOrigin:game.origin, apiBase:api.href, page:page.href, appId:config.appId,
-  appName:config.appName, apiToken:config.apiToken, callback};
+  appName:config.appName, apiToken:config.apiToken, callback:callback.href};
 }
 function accountJson(value,status=200,extra){
  return Response.json(value,{status,headers:{...ACCOUNT_HEADERS,...extra}});
 }
-function accountReturn(gameOrigin,outcome){
+function accountReturn(gameOrigin,mountPath,outcome){
  return new Response(null,{status:303,headers:{
-  ...ACCOUNT_HEADERS,location:gameOrigin+'/?nyaitter-link='+outcome,
+  ...ACCOUNT_HEADERS,location:gameOrigin+mountPath+'?nyaitter-link='+outcome,
  }});
 }
 function accountSingleParam(params,key){
@@ -97,13 +97,14 @@ export function createNyaitterAccountLink({
   body:JSON.stringify(body),signal:AbortSignal.timeout(8000),
  }).then(accountJsonBody);
 
- return async function handleNyaitterAccount(request){
-  const url=new URL(request.url);
-  const route=url.pathname.slice(ACCOUNT_BASE.length);
-  if(!url.pathname.startsWith(ACCOUNT_BASE+'/')||!['/session','/start','/callback','/unlink'].includes(route))return null;
+ return async function handleNyaitterAccount(request,mountPath='/'){
+  const url=new URL(request.url),base=mountPath.slice(0,-1)+ACCOUNT_BASE;
+  const route=url.pathname.slice(base.length);
+  if(!url.pathname.startsWith(base+'/')||!['/session','/start','/callback','/unlink'].includes(route))return null;
   const method=route==='/start'||route==='/unlink'?'POST':'GET';
   if(request.method!==method)return accountJson({error:'method_not_allowed'},405,{allow:method});
-  if(!configured)return route==='/session'?accountJson(accountUnavailable):accountJson({error:'unavailable'},503);
+  if(!configured||confirmed.callback!==confirmed.gameOrigin+base+'/callback')
+   return route==='/session'?accountJson(accountUnavailable):accountJson({error:'unavailable'},503);
   if(url.origin!==confirmed.gameOrigin)return accountJson({error:'unavailable'},503);
   if(method==='POST'&&(request.headers.get('origin')!==confirmed.gameOrigin||
      request.headers.get('content-type')?.split(';')[0].trim()!=='application/json')){
@@ -142,9 +143,9 @@ export function createNyaitterAccountLink({
    }
 
    const state=accountSingleParam(url.searchParams,'state');
-   if(!state||!ACCOUNT_STATE.test(state))return accountReturn(confirmed.gameOrigin,'failed');
+   if(!state||!ACCOUNT_STATE.test(state))return accountReturn(confirmed.gameOrigin,mountPath,'failed');
    const pending=await store.claim(actor,state,now());
-   if(!pending||!ACCOUNT_STATE.test(pending.verifier))return accountReturn(confirmed.gameOrigin,'failed');
+   if(!pending||!ACCOUNT_STATE.test(pending.verifier))return accountReturn(confirmed.gameOrigin,mountPath,'failed');
    let outcome='failed';
    try{
     const denial=accountSingleParam(url.searchParams,'error')==='access_denied';
@@ -164,9 +165,9 @@ export function createNyaitterAccountLink({
    }finally{
     if(outcome!=='linked')await store.clear(actor,state);
    }
-   return accountReturn(confirmed.gameOrigin,outcome);
+   return accountReturn(confirmed.gameOrigin,mountPath,outcome);
   }catch{
-   return route==='/callback'?accountReturn(confirmed.gameOrigin,'failed'):accountJson({error:'authorization_failed'},502);
+   return route==='/callback'?accountReturn(confirmed.gameOrigin,mountPath,'failed'):accountJson({error:'authorization_failed'},502);
   }
  };
 }

@@ -1,0 +1,88 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import test from 'node:test';
+import {cameraProjection,laneX,touchContactMask,normalizeTouchLayout} from '../web/playfield.mjs';
+import {touchCanvasPoint,hitProjectedNote,pickProjectedNote,coveredProjectedLinks} from '../web/note-touch.mjs';
+import {createReplayRecorder,createReplayPlayer,loadReplayJudger,validateReplay,replayCanSubmitScore,replayTouchTargetsFit,replayJudgementSummary} from '../web/replay.mjs';
+
+const note=(index,beat,lane,height=0,width=1)=>({index,time:beat*500,beat,lane,height,width});
+const front=note(1,2,1,80),ground=note(0,2,1),chord=note(2,2,2);
+const pose=[-14,130,-200,0,-15,16];
+const geometry=(w,h,v=[[ground,0],[front,0],[chord,0]])=>({projection:cameraProjection(pose,w,h),
+ unit:Math.min(w/480,h/360),visible:v,spans:[],w,h});
+const foot=(g,n,z)=>g.projection.point([laneX(n.lane),.75*n.height,z]).slice(0,2);
+
+test('projected tapping selects a face at its actual height, not the lane or hidden shadow; resize and letterbox coordinates',()=>{
+ for(const [w,h] of [[480,360],[960,480],[412,915]]){
+  const g=geometry(w,h),eligible=()=>true,held=new Set(),choose=pt=>pickProjectedNote(pt,g,1000,133,eligible,held);
+  assert.equal(choose(foot(g,front,0)),1);
+  assert.equal(choose(foot(g,ground,0)),0);
+  assert.equal(choose(foot(g,chord,0)),2);
+  assert.equal(choose(foot(g,ground,0).map((v,i)=>v-(i?g.unit*35:0))),null);
+  const [x,y]=foot(g,front,0),rect={left:17,top:39,width:w/2,height:h/2};
+  touchCanvasPoint({clientX:x/2+17,clientY:y/2+39},rect,w,h).forEach((v,i)=>assert.ok(Math.abs(v-[x,y][i])<1e-10));
+  assert.equal(touchCanvasPoint({clientX:16,clientY:39},rect,w,h),null);
+ }
+ const g=geometry(480,360,[[front,0],[{...front,index:3},0]]);
+ assert.equal(hitProjectedNote(foot(geometry(480,360),ground,0),g.projection,g.unit,front,0),false,'same authored lane at wrong y is not a tap');
+ const [raisedX]=foot(g,front,0),[,groundY]=foot(g,ground,0);
+ assert.equal(hitProjectedNote([raisedX,groundY],g.projection,g.unit,front,0),false,'even the identical screen X does not bypass projected Y');
+ const pick=(t,reserved=new Set())=>pickProjectedNote(foot(g,front,0),g,t,133,()=>true,reserved);
+ assert.equal(pick(1000),3,'paint-front wins same-time overlap');
+ assert.equal(pick(1000,new Set([3])),1,'a second pointer can take the other chord note');
+ assert.equal(pick(800),null,'visible but outside timing window');
+ const gone=cameraProjection([0,0,600,0,0,0],480,360);
+ assert.equal(hitProjectedNote([240,180],gone,1,front,0),false,'behind the camera does not hit');
+ assert.equal(normalizeTouchLayout('dynamic'),'note');
+ assert.equal(touchContactMask(240,{left:0,width:480,height:360},[],'note'),0);
+});
+
+test('moving link coverage follows the active projected slice and exact link id',()=>{
+ const g=geometry(480,360),from=note(3,3,2,50),to=note(4,4,4,90);
+ g.spans=[[0,from,-60,to,60],[1,from,-60,to,60]];
+ const p=g.projection.point([laneX(3),.75*70,0]);
+ const finger={clientX:p[0],clientY:p[1],note:3,link:1},rect={left:0,top:0,width:480,height:360};
+ assert.deepEqual(coveredProjectedLinks([finger],g,new Set([0,1]),rect,480,360),[1]);
+ assert.deepEqual(coveredProjectedLinks([{...finger,clientY:p[1]+50}],g,new Set([0,1]),rect,480,360),[]);
+ assert.deepEqual(coveredProjectedLinks([finger],g,new Set(),rect,480,360),[]);
+});
+
+test('real WASM exact notes, wrong-identity coverage, keyboard coexistence, V2 replay and V1 rank guard',async()=>{
+ const chart={bpm:120,offset:0,notes:[ground,front,chord,note(3,3,3),note(4,4,4)],edges:[[3,4]]};
+ const make=async()=>{
+  const {instance}=await WebAssembly.instantiate(await readFile(new URL('../web-dist/rustlaser.wasm',import.meta.url)));
+  loadReplayJudger(instance.exports,chart,null);return instance.exports;
+ };
+ const frame=(w,t,held,pressed,exact={notes:[],links:[]})=>{
+  for(const i of exact.notes)w.touch_note_press(i);
+  for(const i of exact.links)w.touch_link_cover(i);
+  w.judge_touch_frame(t,held,pressed);
+ };
+ const wasm=await make(),digest='0'.repeat(64);
+ const options={inputOffsetMs:0,skipMs:0,skipBeforeMs:null,sfxOffsetMs:0};
+ const recorder=createReplayRecorder({chartDigest:digest,options,noteTouch:true});
+ const take=(t,held,pressed,notes=[],links=[])=>{const exact={notes,links};recorder.frame(t,held,pressed,exact);frame(wasm,t,held,pressed,exact);};
+ take(1000,2,2,[1]);
+ assert.deepEqual([0,1,2].map(i=>wasm.note_state(i)),[0,1,1],'height-only target and simultaneous real lane key');
+ take(1150,0,0);take(1500,0,0,[3]);assert.equal(wasm.active_link_count(),1);
+ for(let t=1520;t<=2000;t+=20)take(t,0,0,[],[0]);
+ take(2600,0,0);
+ const summary=replayJudgementSummary(wasm,null);
+ assert.deepEqual(summary.counts,[4,0,1]);assert.equal(wasm.active_link_count(),0);
+ const record=recorder.finish(summary);
+ assert.equal(validateReplay(record),true);assert.equal(record.version,2);assert.equal(replayCanSubmitScore(record),false);
+ assert.equal(replayTouchTargetsFit(record,chart),true);
+ const other=await make();createReplayPlayer(record).advance(3000,(...args)=>frame(other,...args));
+ assert.deepEqual(replayJudgementSummary(other,null),summary);
+ const malformed=structuredClone(record);malformed.frames[0][3]=[500];
+ assert.equal(replayTouchTargetsFit(malformed,chart),false);
+ malformed.frames[0][3]=[1,1];assert.equal(validateReplay(malformed),false);
+ const old=createReplayRecorder({chartDigest:digest,options});old.frame(1000,1,1);
+ assert.equal(replayCanSubmitScore(old.finish(summary)),true);
+ const legacy=await make();legacy.judge_frame(1000,1,1);
+ assert.deepEqual([0,1].map(i=>legacy.note_state(i)),[1,1],'the old lane-only path is a negative control and remains unchanged');
+ const broken=await make();
+ frame(broken,1500,0,0,{notes:[3],links:[]});
+ frame(broken,1710,0,0,{notes:[],links:[1]});
+ assert.equal(broken.active_link_count(),0,'nonexistent/unrelated edge cannot hold by lane');
+});

@@ -47,7 +47,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' only renders each ti
     if(this.canvas.id==='title-canvas'){
      const name=({47:'creator',656:'icon',99:'original-wordmark'})[asset.naturalWidth||asset.width]??
       (args.length===8&&this.fillStyle==='#6666ff'?'wordmark':null);
-     if(name)frames.at(-1)?.assets.push({name,alpha:this.globalAlpha});
+     if(name)frames.at(-1)?.assets.push({name,alpha:this.globalAlpha,x:this.getTransform().e});
     }
     return nativeDraw.call(this,asset,...args);
    };
@@ -65,13 +65,24 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' only renders each ti
    await page.waitForFunction(condition,{}, {polling:25,timeout:10000});};
   await untilCreator();
   await advance(1700,()=>window.titleFrames.at(-1)?.assets.filter(a=>a.name==='icon').length>=3);
+  const trail=()=>page.evaluate(()=>window.titleFrames.at(-1).assets.filter(a=>a.name==='icon').map(a=>a.x));
+  const assertTrail=async expected=>{
+   const base=await page.locator('#title-canvas').evaluate(c=>({center:c.width/2,unit:Math.min(c.width/480,c.height/360)}));
+   for(const [index,value] of (await trail()).entries())
+    assert.ok(Math.abs((value-base.center)/base.unit-expected[index])<1e-5,[value,expected[index]].join('/'));
+  };
+  // These actually move left to their authored rest point before each delay.
+  await assertTrail([-70,30,170]);
+  await advance(1950,()=>window.titleFrames.at(-1).at===1950);
+  await assertTrail([-150,-145,-105]);
   await advance(2150,()=>window.titleFrames.at(-1).at===2150);
   await advance(2300,()=>window.titleFrames.at(-1).at===2300);
   await advance(2500,()=>window.titleFrames.at(-1)?.assets.some(a=>a.name==='wordmark'));
   await waitUntilTitle();
   assert.equal(await page.title(),'Ne:Laser');
   assert.equal(await page.locator('#game-title').textContent(),'Ne:Laser');
-  assert.match(await page.locator('.credit').textContent(),/原作 Re:LASER.*こむぎ湖/);
+  assert.match(await page.locator('#title-version').textContent(),/^VER /);
+  assert.equal(await page.locator('.entry .credit').count(),0);
   assert.ok(await page.evaluate(()=>window.titleFrames.every(({assets})=>!assets.some(a=>a.name==='original-wordmark'))));
   const phases=await page.evaluate(()=>{
    const previous=window.titleFrames;

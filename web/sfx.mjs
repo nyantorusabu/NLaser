@@ -20,6 +20,26 @@ export function unpackSfx(bytes){
  return cues;
 }
 
+let bootBank;
+export function preloadSfxBank(fetcher=globalThis.fetch){
+ if(!bootBank)bootBank=(async()=>{
+  const response=await fetcher(bank,{signal:AbortSignal.timeout(12000)});
+  if(!response.ok)throw Error('ゲームの効果音を読み込めませんでした。');
+  const max=2*1024*1024,reader=response.body?.getReader();
+  if(!reader)throw Error('ゲームの効果音が空です。');
+  const parts=[];let total=0;
+  try {
+   for(;;){const {value,done}=await reader.read();if(done)break;
+    if((total+=value.byteLength)>max){await reader.cancel();throw Error('ゲームの効果音が大きすぎます。')}parts.push(value);
+   }
+  }finally{reader.releaseLock()}
+  const raw=new Uint8Array(total);let offset=0;
+  for(const part of parts){raw.set(part,offset);offset+=part.byteLength;}
+  return unpackSfx(raw.buffer);
+ })().catch(error=>{bootBank=null;throw error});
+ return bootBank;
+}
+
 export function createSfxBus(context,{preferences=audioPreferences,fetcher=globalThis.fetch}={}){
  const gain=context.createGain(),decoded=new Map();
  gain.gain.value=preferences.gain('sfx');
@@ -27,13 +47,12 @@ export function createSfxBus(context,{preferences=audioPreferences,fetcher=globa
  const off=preferences.subscribe(channel=>{
   if(channel==='sfx')gain.gain.setValueAtTime(preferences.gain('sfx'),context.currentTime);
  });
+ const observers=new Set();
  let request=null,closed=false;
  async function load(){
   try{
-   const response=await fetcher(bank);
-   if(!response.ok)return false;
-   const cues=unpackSfx(await response.arrayBuffer());
-   const buffers=await Promise.all([...cues].map(async([name,bytes])=>[name,await context.decodeAudioData(bytes)]));
+   const cues=await preloadSfxBank(fetcher);
+   const buffers=await Promise.all([...cues].map(async([name,bytes])=>[name,await context.decodeAudioData(bytes.slice(0))]));
    if(closed)return false;
    for(const [name,buffer] of buffers)decoded.set(name,buffer);
    return true;
@@ -47,9 +66,15 @@ export function createSfxBus(context,{preferences=audioPreferences,fetcher=globa
   source.connect(gain);
   if(when===undefined)source.start();
   else source.start(when);
+  if(name==='hitnotes'&&observers.size){
+   const event={buffer,when:when??context.currentTime,offset:0,gain:gain.gain.value};
+   for(const cb of observers)try{cb(event);}catch{} // A recorder cannot break gameplay.
+  }
   return source;
  }
  return {
+  observeReplaySounds(cb){observers.add(cb);return ()=>observers.delete(cb);},
+  get output(){return gain;}, // Post-volume tap: capture only this game bus.
   preload(){
    if(closed)return Promise.resolve(false);
    if(decoded.size)return Promise.resolve(true);
@@ -60,9 +85,41 @@ export function createSfxBus(context,{preferences=audioPreferences,fetcher=globa
   play(name){return schedule(name)!==null;},
   disconnect(){
    if(closed)return;
-   closed=true;off();gain.disconnect();decoded.clear();
+   closed=true;off();observers.clear();gain.disconnect();decoded.clear();
   },
  };
+}
+
+function scheduledSources(){
+ const pending=new Map();
+ function add(source){
+  if(!source)return;
+  const ended=()=>pending.delete(source);
+  pending.set(source,ended);
+  source.addEventListener('ended',ended,{once:true});
+ }
+ function stop(){
+  for(const [source,ended] of pending){
+   source.removeEventListener('ended',ended);
+   try{source.stop();}catch{}
+  }
+  pending.clear();
+ }
+ return {add,stop};
+}
+
+// One hit at the start of each visible count interval, never at the
+// music boundary. The same bus applies the existing SFX volume.
+export function createResumeCues(){
+ const sources=scheduledSources();
+ function start(schedule,begin,cueMs){
+  sources.stop();
+  if(!schedule||!Number.isFinite(begin)||!Array.isArray(cueMs)||!cueMs.length||cueMs.some((t,i)=>!Number.isFinite(t)||t<0||i>0&&t<=cueMs[i-1]))return;
+  try{
+   for(const t of cueMs)sources.add(schedule('hitnotes',begin+t/1000));
+  }catch{sources.stop();} // The optional count sound cannot block music resume.
+ }
+ return {start,stop:sources.stop};
 }
 
 // PLAYER.draw: one cue per authored note time, not per judgment. Judge OFFSET
@@ -77,17 +134,13 @@ const cuePollMs=30;
 const eagerCueLimit=2048;
 export function createNoteCues(records){
  const times=[...new Set(records.map(({time})=>time).filter(Number.isFinite))].sort((a,b)=>a-b);
- const pending=new Map();
+ const sources=scheduledSources();
  let timer=null;
  function stop(){
   if(timer!==null){clearTimeout(timer);timer=null;}
-  for(const [source,ended] of pending){
-   source.removeEventListener('ended',ended);
-   try{source.stop();}catch{}
-  }
-  pending.clear();
+  sources.stop();
  }
- function start(context,musicStart,schedule,adjustmentMs=0,fromMs=0){
+ function start(context,musicStart,schedule,adjustmentMs=0,fromMs=0,notBefore=0){
   stop();
   const offsetMs=defaultSfxOffsetMs+(Number.isFinite(adjustmentMs)?adjustmentMs:0);
   let index=0;
@@ -111,12 +164,8 @@ export function createNoteCues(records){
      if(when>horizon)break;
      index++;
      // Never replay late cues in a burst after timer throttling or a long stall.
-     if(when<context.currentTime)continue;
-     const source=schedule('hitnotes',when);
-     if(!source)continue;
-     const ended=()=>pending.delete(source);
-     pending.set(source,ended);
-     source.addEventListener('ended',ended,{once:true});
+     if(when<Math.max(context.currentTime,notBefore))continue;
+     sources.add(schedule('hitnotes',when));
     }
    }
    if(index<times.length)timer=setTimeout(pump,cuePollMs);

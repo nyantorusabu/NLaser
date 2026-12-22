@@ -1,3 +1,4 @@
+import {normalizeNeSettings,readNeSettings,edit,legacyEdit} from './ne-settings-schema.mjs';
 import {replayChartDigest,validateReplay} from './replay.mjs';
 import {isImportedPackId,packTrackIdentity} from './pack-library.mjs';
 import {listReplayHistory,readReplay,mergeReplayMigration,readReplayMigration} from './replay-library.mjs';
@@ -6,38 +7,10 @@ import {playRecordKey} from './play-records.mjs';
 import {packageTransferProof} from './package-migration.mjs';
 
 const kind='ne013-portable-profile',limit=64*1024*1024,maxReplays=500;
-const scorePrefix='rustlaser-play-record-v1:',edit='rustlaser-edit-style',legacyEdit='rustlaser-editor-style';
+const scorePrefix='rustlaser-play-record-v1:';
 const json=x=>{try{return JSON.parse(x);}catch{return null;}};
 const within=(x,a,b)=>Number.isFinite(x)&&x>=a&&x<=b;
 const integer=(x,a,b)=>Number.isSafeInteger(x)&&within(x,a,b);
-const one=(...values)=>x=>values.includes(x)?x:null;
-const number=(a,b,whole=false)=>x=>typeof x==='string'&&/^-?\d+(\.\d+)?$/.test(x)&&(whole?integer:within)(+x,a,b)?String(+x):null;
-const flag=one('0','1');
-const validators={
- 'rustlaser-offset':number(-500,500),
- 'rustlaser-scroll-speed':number(1,9),
- 'rustlaser-sfx-offset':number(-200,200,true),
- 'rustlaser-touch-enabled':flag,
- 'rustlaser-touch-layout':one('fixed','equal','dynamic'),
- 'rustlaser-screen-mode':x=>x==='full'?'native':one('scratch','native')(x),
- 'rustlaser-ui-style':one('nelaser','nodenote'),
- [edit]:one('re013','ne013','nodenote'),
- 'rustlaser-just-percent-display':flag,
- 'rustlaser-timing-bar-display':flag,
- 'rustlaser-practice-mode':one('off','fc','aj'),
- 'rustlaser-skip-intro-ms':number(0,9999000,true),
- 'nelaser-replay-keep':number(0,Number.MAX_SAFE_INTEGER,true),
- 'nelaser-replay-webm-height-v1':one('360','720','1080'),
- 'rustlaser-lane-keys':raw=>{
-  const x=json(raw);
-  return Array.isArray(x)&&x.length===4&&new Set(x).size===4&&x.every(k=>
-   typeof k==='string'&&/^(?:Key[A-Z]|Digit[0-9]|Arrow(?:Left|Up|Right|Down)|Space)$/.test(k))?JSON.stringify(x):null;
- },
- 'rustlaser-audio-volume':raw=>{
-  const x=json(raw);
-  return x&&integer(x.music,0,100)&&integer(x.sfx,0,100)?JSON.stringify({music:x.music,sfx:x.sfx}):null;
- },
-};
 const idx=x=>integer(x,0,Number.MAX_SAFE_INTEGER);
 const packageId=x=>x==='original'||isImportedPackId(x)&&x.length<=140&&/^[A-Za-z0-9_:.-]+$/.test(x);
 const text=(x,cap)=>typeof x==='string'&&x.length<=cap&&!/[\u0000-\u001f]/.test(x);
@@ -84,12 +57,8 @@ function parse(x){
     Object.keys(x).some(k=>!['kind','version','catalogueEdition','settings','scores','replays','packageProofs'].includes(k))||
     (x.packageProofs!==undefined&&(!Array.isArray(x.packageProofs)||x.packageProofs.length>128)))
   throw err('対応する端末設定・記録バックアップではありません。');
- const settings={},scores=[],replays=[],seen=new Set();
- for(const [key,value] of Object.entries(x.settings)){
-  const safe=Object.hasOwn(validators,key)&&typeof value==='string'&&value.length<=2048&&validators[key](value);
-  if(typeof safe!=='string')throw err('対象外の設定、または値が含まれています。');
-  settings[key]=safe;
- }
+ let settings;try{settings=normalizeNeSettings(x.settings)}catch{throw err('対象外の設定、または値が含まれています。')}
+ const scores=[],replays=[],seen=new Set();
  for(const row of x.scores){
   if(!Array.isArray(row)||row.length!==2||!owner(row[0])||seen.has(row[0])||!score(row[1]))
    throw err('スコアの書式または重複が不正です。');
@@ -114,11 +83,7 @@ export async function readProfileMigration(file){
 }
 export async function exportProfileMigration({storage=globalThis.localStorage,factory,catalogueEdition,
  readPackageProof=packageTransferProof,includePackageScore=()=>true,includeReplays=true}={}){
- const settings={},scores=[],replays=[];
- for(const [key,read] of Object.entries(validators)){
-  const raw=storage.getItem(key)??(key===edit?storage.getItem(legacyEdit):null),safe=typeof raw==='string'?read(raw):null;
-  if(typeof safe==='string')settings[key]=safe;
- }
+ const settings=readNeSettings(storage),scores=[],replays=[];
  for(let i=0;i<storage.length;i++){
   const key=storage.key(i);
   const id=owner(key);

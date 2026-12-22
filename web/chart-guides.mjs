@@ -1,4 +1,5 @@
 import {laneX, DEFAULT_SCROLL, LANE_START, LANE_END} from './playfield.mjs';
+import {guideLinkIndex,guideLinkTokens} from './guide-links.mjs';
 
 function point(wasm, row, mirror) {
   if(!Array.isArray(row)||row.length<3||row.slice(0,3).some(v=>typeof v!=='string'||!v.trim()||!Number.isFinite(Number(v))))return null;
@@ -14,10 +15,10 @@ export function compileGuides(wasm, rows, {mirror=false}={}) {
   const points=rows.map(row=>point(wasm,row,mirror));
   const segments=[];
   for(let i=0;i<rows.length;i++){
-    const a=points[i],links=typeof rows[i]?.[3]==='string'?rows[i][3].split(','):[];
+    const a=points[i],links=guideLinkTokens(rows[i]);
     if(!a)continue;
     for(const token of links){
-      const index=Number(token),b=Number.isSafeInteger(index)&&index>0?points[index-1]:null;
+      const b=points[guideLinkIndex(token)];
       if(b)segments.push(a[2]>b[2]?[b,a]:[a,b]);
     }
   }

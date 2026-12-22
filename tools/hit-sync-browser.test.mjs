@@ -29,13 +29,14 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' reserves exact hit s
   }).listen(0,'127.0.0.1');
   t.after(()=>server.close());await once(server,'listening');
   const {chromium,webkit}=await import(pathToFileURL(join(deps,'playwright-core/index.mjs')));
-  const {default:chrome}=await import(pathToFileURL(join(deps,'@sparticuz/chromium/build/index.js')));
-  const browser=engine==='Chromium'?await chromium.launch({executablePath:await chrome.executablePath(),args:chrome.args}):
+  const chromiumPath=process.env.RELASER_CHROMIUM_PATH;
+  const chrome=engine==='Chromium'&&!chromiumPath?(await import(pathToFileURL(join(deps,'@sparticuz/chromium/build/index.js')))).default:null;
+  const browser=engine==='Chromium'?await chromium.launch(chromiumPath?{executablePath:chromiumPath,args:['--no-sandbox','--disable-quic']}:{executablePath:await chrome.executablePath(),args:chrome.args}):
    await webkit.launch({executablePath:webkitPath});
   t.after(()=>browser.close());
   const page=await browser.newPage({viewport:{width:720,height:540},reducedMotion:'reduce'});
   t.after(()=>page.close());
-  await page.route('https://assets.scratch.mit.edu/**',route=>route.fulfill({
+  await page.route('https://ne-api.nyaitter.jp/api/relay/scratch/projects/**',route=>route.fulfill({
    headers:{'access-control-allow-origin':'*'},contentType:'audio/wav',body:wav,
   }).catch(()=>{}));
   await page.addInitScript(()=>{

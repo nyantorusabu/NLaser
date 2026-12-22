@@ -8,14 +8,14 @@ import {once} from 'node:events';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {parseProject} from '../web/charts.mjs';
-import {normalizeTouchLayout,sampleTouchRearm,touchContactMask,touchLane,touchLaneBoundaries,touchLayoutBoundaries} from '../web/playfield.mjs';
+import {normalizeTouchLayout,sampleTouchRearm,touchContactMask,touchLane,touchLayoutBoundaries} from '../web/playfield.mjs';
 
-test('screen-wide touch zones follow the judgment line, including its outer margins',()=>{
- const span=touchLaneBoundaries({point:([x])=>[195+x*1.2,0]},390);
- assert.deepEqual(span,[135/390,.5,255/390]);
+test('the fixed screen-wide touch zones include the stage outer margins',()=>{
+ const span=touchLayoutBoundaries('fixed',390,360);
+ assert.deepEqual(span,[151.84212/480,.5,328.15788/480]);
  assert.deepEqual([0,136,210,389].map(x=>touchLane(x,0,390,span)),[0,1,2,3]);
  assert.deepEqual([-1,391].map(x=>touchLane(x,0,390,span)),[null,null]);
- assert.deepEqual(touchLaneBoundaries({point:()=>null},390),[.25,.5,.75]);
+
 });
 
 test('NYADDON lane rearm samples a one-step release on a touch-count increase',()=>{
@@ -41,13 +41,13 @@ test('default tap zones stay on the original Type 1 lines even when the camera m
  assert.equal(normalizeTouchLayout(null),'fixed');
  assert.equal(normalizeTouchLayout('unknown'),'fixed');
  assert.equal(normalizeTouchLayout('equal'),'equal');
- assert.equal(normalizeTouchLayout('dynamic'),'dynamic');
+ assert.equal(normalizeTouchLayout('dynamic'),'note');
  same(touchLayoutBoundaries('fixed',480,360,'scratch',moved),base);
  same(touchLayoutBoundaries('fixed',480,360,'scratch',offStage),base);
  same(touchLayoutBoundaries('fixed',960,360,'native',moved),[391.84212/960,.5,568.15788/960]);
  same(touchLayoutBoundaries('fixed',960,360,'native',offStage),[391.84212/960,.5,568.15788/960]);
  assert.deepEqual(touchLayoutBoundaries('equal',480,360,'scratch',moved),[.25,.5,.75]);
- assert.deepEqual(touchLayoutBoundaries('dynamic',480,360,'scratch',moved),[260/480,310/480,360/480]);
+ assert.deepEqual(touchLayoutBoundaries('note',480,360,'scratch',moved),[]);
  const fixed=x=>touchContactMask(x,{left:0,width:480,height:360},base,'fixed','scratch');
  assert.deepEqual([149,151,152.5,153,154,238,239,240,242,243,327,328,330,331].map(fixed),
   [1,3,3,3,2,2,6,6,6,4,4,12,12,8]);
@@ -170,28 +170,33 @@ test('mobile opens on the title, enters the original catalogue and plays four la
   await wait('difficulty');
   assert.equal(await page.locator('#picker-settings').evaluate(el=>el===document.activeElement),true);
   assert.equal(await page.locator('#offset-readout').innerText(),'0');
-  await page.getByRole('button',{name:/5ミリ秒上げる/}).tap();
-  assert.equal(await page.locator('#offset-readout').innerText(),'+5');
-  await page.getByRole('button',{name:/5ミリ秒下げる/}).tap();
+  await page.getByRole('button',{name:/10ミリ秒上げる/}).tap();
+  assert.equal(await page.locator('#offset-readout').innerText(),'+10');
+  await page.getByRole('button',{name:/10ミリ秒下げる/}).tap();
   await page.getByRole('button',{name:/^hard/i}).tap();
   await wait('playing');
   const canvas=page.locator('#canvas');
   const box=await canvas.boundingBox();
   assert.ok(box.height>box.width,'this viewport must not be letterboxed to 4:3');
   assert.equal(await page.locator('.keys').isVisible(),false);
-  await page.evaluate(()=>advance(2.4));
+  // Initial play waits four seconds; the test fixture starts its clock at
+  // zero and uses chart-relative times below. Four beats apply to Resume only.
+  const stepSong=ms=>page.evaluate(ms=>advance(4+ms/1000),ms);
+  await page.evaluate(()=>advance(3.99));
+  assert.equal(await page.evaluate(()=>touchFrames.some(([ms])=>ms>=0)),false);
+  await stepSong(400);
   const cdp=await page.context().newCDPSession(page);
   const touchPoints=[.07,.40,.60,.94].map((x,id)=>({id,x:box.x+x*box.width,y:box.y+(id%2?.83:.29)*box.height}));
   await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints});
-  await page.evaluate(()=>advance(2.5));
+  await stepSong(500);
   assert.equal(await page.locator('#combo').textContent(),'4 COMBO');
-  await page.evaluate(()=>advance(3));
+  await stepSong(1000);
   assert.equal(await page.locator('#combo').textContent(),'5 COMBO');
   const extra={...touchPoints[0],x:touchPoints[0].x+3,id:7};
   await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[...touchPoints,extra]});
-  await page.evaluate(()=>advance(3.467));
+  await stepSong(1467);
   assert.deepEqual((await page.evaluate(()=>touchFrames.at(-1))).slice(1),[14,0]);
-  await page.evaluate(()=>advance(3.5));
+  await stepSong(1500);
   assert.deepEqual((await page.evaluate(()=>touchFrames.at(-1))).slice(1),[15,1]);
   assert.equal(await page.locator('#combo').textContent(),'6 COMBO');
   // Give the isolated live canvas an in-viewport letterbox. CDP can cancel a
@@ -202,18 +207,18 @@ test('mobile opens on the title, enters the original catalogue and plays four la
   const outside=[{...touchPoints[0],y:inset.y-10},...touchPoints.slice(1),{...extra,y:inset.y-12}];
   await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:outside});
   await page.waitForTimeout(80);
-  await page.evaluate(()=>advance(3.533));
+  await stepSong(1533);
   assert.deepEqual((await page.evaluate(()=>touchFrames.at(-1))).slice(1),[14,0]);
   await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[...touchPoints,extra]});
   await page.waitForTimeout(80);
-  await page.evaluate(()=>advance(3.566));
+  await stepSong(1566);
   assert.deepEqual((await page.evaluate(()=>touchFrames.at(-1))).slice(1),[15,1]);
   await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
-  await page.evaluate(()=>advance(3.6));
+  await stepSong(1600);
   await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[
    {...touchPoints[0],id:9,x:box.x+box.width/2},
   ]});
-  await page.evaluate(()=>advance(3.633));
+  await stepSong(1633);
   assert.deepEqual((await page.evaluate(()=>touchFrames.at(-1))).slice(1),[6,6]);
   await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
   await canvas.evaluate(el=>{el.style.height='';el.style.marginTop='';});

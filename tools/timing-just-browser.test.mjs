@@ -4,6 +4,7 @@ import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {routeScratchFixtureAudio,initWithFixtureAudio,phaseWaiter} from './scratch-audio-fixture.mjs';
 import {beatmapFixture} from './sb3-audio-fixture.mjs';
 
 const deps=process.env.RELASER_BROWSER_DEPS,webkitPath=process.env.RELASER_WEBKIT_PATH;
@@ -16,7 +17,7 @@ const chart={targets:[{isStage:true,lists:{chart:['譜面データ/charts',[
 const close=(actual,expected,label)=>assert.ok(Math.abs(actual-expected)<1e-6,`${label}: ${actual} != ${expected}`);
 
 for(const engine of ['Chromium','WPE WebKit'])test(engine+' colors timing-bar ticks, keeps fading echoes, excludes Long, and shows/records Just% from settings',
- {skip:!deps||(engine==='WPE WebKit'&&!webkitPath),timeout:90_000},async t=>{
+ {skip:!deps||(engine==='WPE WebKit'&&!webkitPath),timeout:200_000},async t=>{
   const {default:packed}=await import('../dist/server/index.js');
   const server=createServer(async(req,res)=>{
     const r=await packed.fetch(new Request(new URL(req.url,'http://127.0.0.1')));
@@ -31,18 +32,9 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' colors timing-bar ti
   t.after(()=>browser.close());
   const page=await browser.newPage({viewport:{width:480,height:360},hasTouch:true,reducedMotion:'reduce',deviceScaleFactor:1});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.route('https://**',route=>route.abort());
-  await page.addInitScript(()=>{
+  await routeScratchFixtureAudio(page);
+  await initWithFixtureAudio(page,()=>{
     localStorage.setItem('rustlaser-screen-mode','scratch');
-    let time=0,origin=0,id=0;
-    const pending=new Map(),nativeFrame=window.requestAnimationFrame.bind(window),nativeCancel=window.cancelAnimationFrame.bind(window);
-    Object.defineProperty(window,'AudioContext',{value:class{get currentTime(){return time;}async resume(){}}});
-    window.requestAnimationFrame=fn=>{
-      if(['playing','ended'].includes(document.body?.dataset.phase)){const n=--id;pending.set(n,fn);return n;}
-      return nativeFrame(fn);
-    };
-    window.cancelAnimationFrame=n=>n<0?pending.delete(n):nativeCancel(n);
-    window.rebase=()=>{origin=time;};
     window.__arcs=[];window.__strokes=[];window.__glyphs=[];
     const proto=CanvasRenderingContext2D.prototype,nativeArc=proto.arc,nativeStroke=proto.stroke,nativeImage=proto.drawImage;
     const nativeBegin=proto.beginPath,nativeMove=proto.moveTo,nativeLine=proto.lineTo;
@@ -80,8 +72,8 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' colors timing-bar ti
     };
     window.step=chartMs=>{
       window.__arcs=[];window.__strokes=[];window.__glyphs=[];
-      time=origin+(4000+chartMs)/1000;
-      const queue=[...pending.values()];pending.clear();queue.forEach(fn=>fn(time*1000));
+      fixturePlayClock.setAt(chartMs);
+      fixturePlayClock.paint();
       return {arcs:window.__arcs,strokes:window.__strokes,glyphs:window.__glyphs};
     };
     window.records=()=>{
@@ -92,8 +84,8 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' colors timing-bar ti
       }
       return out;
     };
-  });
-  const phase=value=>page.waitForFunction(x=>document.body.dataset.phase===x,value,{polling:25,timeout:12000});
+  },null,{playClock:true});
+  const phase=phaseWaiter(page);
   const settings=async()=>{
     await page.locator('#picker-settings').click();await phase('settings');
     await page.getByRole('button',{name:'表示',exact:true}).click();
@@ -107,13 +99,13 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' colors timing-bar ti
   const rowText=(shot,y,minX,maxX)=>shot.glyphs.filter(g=>Math.abs(g.y-y)<5&&g.x>=minX&&g.x<=maxX)
     .sort((a,b)=>a.x-b.x).map(g=>g.char).join('');
   await page.goto('http://127.0.0.1:'+server.address().port);
-  await page.waitForFunction(()=>!document.querySelector('#start').disabled,null,{polling:25,timeout:20000});
+  await phaseWaiter(page)('title',85_000);
   await page.locator('#project').setInputFiles(beatmapFixture('timing.sb3',chart));
   await phase('songs');
   await page.getByRole('button',{name:'Timing Test',exact:true}).click();await phase('difficulty');
   // Default OFF: with neither display option enabled, a hit draws no timing
   // bar ticks/markers and no Just% HUD text.
-  await page.evaluate(()=>window.rebase());
+  await page.evaluate(()=>fixturePlayClock.rebase());
   await enterNormal();
   assert.equal(await page.locator('#play-just-percent').textContent(),'');
   await page.keyboard.down('d');
@@ -146,7 +138,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' colors timing-bar ti
   assert.equal(await page.evaluate(()=>localStorage.getItem('rustlaser-timing-bar-display')),'1');
   await leaveSettings();
 
-  await page.evaluate(()=>window.rebase());
+  await page.evaluate(()=>fixturePlayClock.rebase());
   await enterNormal();
   await page.evaluate(async()=>{
     const m=await import('/original-glyphs.mjs');
@@ -291,7 +283,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' colors timing-bar ti
   assert.equal(await page.evaluate(()=>localStorage.getItem('rustlaser-just-percent-display')),'1');
   assert.equal(await page.evaluate(()=>localStorage.getItem('rustlaser-timing-bar-display')),'1');
   await page.reload();
-  await page.waitForFunction(()=>!document.querySelector('#start').disabled,null,{polling:25,timeout:20000});
+  await phaseWaiter(page)('title',85_000);
   await page.getByRole('button',{name:'PRESS START'}).click();await phase('packs');
   await page.getByRole('button',{name:'timing.sb3',exact:true}).click();await phase('songs');
   await page.getByRole('button',{name:'Timing Test',exact:true}).click();await phase('difficulty');

@@ -84,7 +84,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' sizes the first visi
    assert.deepEqual(draws[0].bitmap,[width*2,height*2]);
    assert.ok(draws.slice(0,2).some(d=>d.alpha===1&&d.style==='#ffffff'));
    assert.equal(starts.length,1);
-   assert.ok(Math.abs(starts[0]-(4-140/1000))<1e-6, 'Re:LASER four-second preroll with offset 140 ms: '+starts[0]);
+   assert.ok(Math.abs(starts[0]-(2-140/1000))<1e-6, 'Ne:Laser four-beat preroll at 120 BPM with offset 140 ms: '+starts[0]);
    assert.deepEqual(errors,[]);
    t.diagnostic(mode+': first bitmap '+draws[0].bitmap.join('×')+', audio scheduled once at '+starts[0]+'s');
    await page.close();

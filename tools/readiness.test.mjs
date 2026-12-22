@@ -30,10 +30,10 @@ test('chart-only local content and a broken declared soundtrack are different ou
 test('an associated recording is validated before it can be returned for atomic storage',async()=>{
  const data={charts:[{songRow:0,title:'Fixture'},{songRow:0,title:'Fixture'}],embeddedAudio:{0:a}};
  const progress=[],job={progress:(done,total)=>progress.push([done,total])};
- const fetched=await preparePackAudio(data,{remote:true,job,validate,fetcher:fetchRecording});
+ const fetched=await preparePackAudio(data,{remoteProject:388537072,job,validate,fetcher:fetchRecording});
  assert.equal(fetched.recordings.get(a).size,wav.length);assert.equal(fetched.total,3);
  assert.deepEqual(progress,[[1,3],[2,3]]);
- await assert.rejects(preparePackAudio(data,{remote:true,validate:()=>{throw Error('corrupt')},fetcher:fetchRecording}),/音源を取り込めません/);
+ await assert.rejects(preparePackAudio(data,{remoteProject:388537072,validate:()=>{throw Error('corrupt')},fetcher:fetchRecording}),/音源を取り込めません/);
 });
 test('cancelling an import releases a decoder that never completes',async()=>{
  const previous=globalThis.OfflineAudioContext,ctrl=new AbortController();
@@ -45,7 +45,7 @@ test('cancelling an import releases a decoder that never completes',async()=>{
  try{
   const job={signal:ctrl.signal,progress(){}};
   const pending=preparePackAudio({charts:[{songRow:0,title:'Fixture'}],embeddedAudio:{0:a}},
-   {remote:true,job,fetcher:fetchRecording});
+   {remoteProject:388537072,job,fetcher:fetchRecording});
   const rejected=assert.rejects(pending,/stale import/);
   await begun;
   ctrl.abort(new DOMException('stale import','AbortError'));

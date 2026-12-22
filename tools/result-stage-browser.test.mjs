@@ -152,7 +152,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' renders a whole char
   assert.notEqual((await page.evaluate(()=>resultPixels())).blue,portrait.blue);
   assert.equal(await page.locator('#result-title').evaluate(el=>el===document.activeElement),true);
   await page.evaluate(()=>{
-    const radio=document.querySelector('input[name=screen-mode][value=full]');radio.checked=true;
+    const radio=document.querySelector('input[name=screen-mode][value=native]');radio.checked=true;
     radio.dispatchEvent(new Event('change',{bubbles:true}));
   });
   await page.setViewportSize({width:740,height:320});

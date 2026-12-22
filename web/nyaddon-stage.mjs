@@ -1,18 +1,33 @@
 import {drawStageText as glyph,loadGlyphAssets,onGlyphAssets,setStageTextMode} from './glyph-stage.mjs';
 import {drawOriginalArt,loadOriginalArt} from './original-art.mjs';
 import {scratchProjectID,studioTitleLines} from './studio.mjs';
-import {MENU_ROUTE_MS,sampleMenuRoute} from './picker-stage.mjs';
+import {MAP_SEARCH_SOURCES,MAP_SEARCH_GAMES,MAP_SEARCH_SORTS,MAP_RECENT_ORDERS,mapImageURL,relayDifficultyLabel,relayCoverageNotices} from './map-relay.mjs';
+import {MAX_STUDIO_QUERY,studioQuery} from './scratch-relay.mjs';
+import {MENU_ROUTE_MS,sampleMenuRoute,uiStageViewport} from './picker-stage.mjs';
 import {roundedStroke} from './settings-stage.mjs';
 
 const palette={white:'#fff',header:'#e6efff',blue:'#aaccff',purple:'#6666ff',ink:'#232064',
  yellow:'#ffcf35',muted:'#474470'};
-const title={import:'Manage Package',store:'公式スタジオ',id:'ScratchプロジェクトURL',delete:'選択して削除',confirm:'削除の確認'};
+const sourceLabel={all:'すべて',scratch:'Scratch',ne:'Ne:Hub'};
+const gameLabel={all:'すべて',relaser:'Re:Laser',nelaser:'Ne:Laser',nodenote:'NODENOTE'};
+const orderLabel={latest:'新着',popular:'人気',relevance:'関連順',rating:'評価が高い順'};
+const fmt=new Intl.NumberFormat('ja-JP');
+const difficultyLabel=p=>p.difficulties.map(relayDifficultyLabel).join(' / ');
+function activityLabel(project,order){
+ const r=project.rating;
+ const rating=r?'作品評価 '+r.average.toFixed(1)+' / 5（'+fmt.format(r.count)+'件）':'作品評価なし';
+ const p=project.popularity;
+ if(order==='popular'&&p)return rating+' ／ '+(p.metric==='scratch_loves'?'プロジェクトのいいね ':'作品の評価件数 ')+fmt.format(p.value);
+ return rating;
+}
+const title={import:'Manage Package',store:'譜面を探す',id:'ScratchプロジェクトURL',delete:'選択して削除',confirm:'削除の確認'};
 const trim=(s,n)=>Array.from(s).length>n?Array.from(s).slice(0,Math.max(1,n-1)).join('')+'…':s;
-export function nyaddonLayout(w,h){
- const unit=Math.max(.74,Math.min(1.4,w/520,h/310));
- const head=Math.min(72,Math.max(48,62*unit)),gap=Math.max(8,13*unit), margin=Math.min(26,Math.max(12,w*.03));
- const status=Math.max(25,32*unit);
- return {w,h,unit,head,margin,gap,status};
+export function nyaddonLayout(w,h,mode){
+ const {width,height,sx,px,py}=uiStageViewport(w,h,mode);
+ // Keep the original 480×360 tuning in logical units. Only the available
+ // row width / scroll height change when Full exposes a different aspect.
+ const unit=480/520,head=62*unit,gap=13*unit,margin=480*.03,status=32*unit;
+ return {w:width,h:height,scale:sx,px,py,unit,head,margin,gap,status};
 }
 
 function scene(L,S,callbacks){
@@ -35,8 +50,8 @@ function scene(L,S,callbacks){
  if(S.page==='import'){
   y=g;
   section('追加する','add-heading');
-  rows('file','ファイルを選ぶ','.rlmap / .rmpack / .zip / .sb3',callbacks.chooseFile,{disabled:S.importing});
-  rows('store','公式スタジオ','',()=>callbacks.go('store'),{disabled:S.importing});
+  rows('file','ファイルを選ぶ','.rlmap / .rmpack / .rlpack / .zip / .sb3',callbacks.chooseFile,{disabled:S.importing});
+  rows('store','譜面を探す','Ne:Hub・Scratch',()=>callbacks.go('store'),{disabled:S.importing});
   rows('id','ScratchプロジェクトURL','',()=>callbacks.go('id'),{disabled:S.importing});
   y+=g;
   section('削除する','delete-heading');
@@ -65,23 +80,53 @@ function scene(L,S,callbacks){
  }
  if(S.page==='store'){
   y=g;fieldBox=[m,y,width,Math.max(44,46*u)];y+=fieldBox[3]+g;
-  const baseHeight=Math.max(74,97*u),pad=10*u,artworkH=baseHeight-2*pad;
+  const chipH=Math.max(44,45*u),chipGap=g/2,chipW=(width-2*chipGap)/3;
+  for(const [i,source] of MAP_SEARCH_SOURCES.entries()){
+   const selected=S.source===source;
+   block(content,'source-'+source,sourceLabel[source],[m+i*(chipW+chipGap),y,chipW,chipH],
+    {fill:selected?palette.purple:palette.header,ink:selected?palette.white:palette.ink,
+     selected,disabled:S.importing,act:()=>callbacks.filter(source)});
+  }
+  y+=chipH+g/2;
+  const optionW=(width-chipGap)/2;
+  block(content,'game-menu','ゲーム：'+gameLabel[S.game],[m,y,optionW,chipH],{
+   fill:palette.header,disabled:S.importing,selected:S.panel==='game',act:()=>callbacks.showFilter('game')});
+  block(content,'order-menu','並び順：'+orderLabel[S.sortMode],[m+optionW+chipGap,y,optionW,chipH],{
+   fill:palette.header,disabled:S.importing,selected:S.panel==='order',act:()=>callbacks.showFilter('order')});
+  y+=chipH+g/2;
+  if(S.panel){
+   const options=S.panel==='game'?MAP_SEARCH_GAMES:S.queryMode?MAP_SEARCH_SORTS:MAP_RECENT_ORDERS;
+   for(const [i,value] of options.entries()){
+    const gameChoice=S.panel==='game',selected=value===(gameChoice?S.game:S.sortMode);
+    block(content,'option-'+value,gameChoice?gameLabel[value]:orderLabel[value],
+     [m+(i%2)*(optionW+chipGap),y+Math.floor(i/2)*(chipH+chipGap),optionW,chipH],
+     {fill:selected?palette.purple:palette.header,ink:selected?palette.white:palette.ink,selected,disabled:S.importing,
+      act:()=>callbacks.chooseFilter(value)});
+   }
+   y+=Math.ceil(options.length/2)*(chipH+chipGap);
+  }
+  y+=g/2;
+  for(const notice of S.notices){label(notice,m,y+14*u,width,1,palette.muted);y+=23*u;}
+  const baseHeight=Math.max(88,108*u),pad=10*u,artworkH=baseHeight-2*pad;
   const titleWidth=width-artworkH*4/3-3*pad,lineHeight=17*u;
   for(const project of S.matches){
    const lines=studioTitleLines(project.title,titleWidth/(15*u));
-   const cardHeight=Math.max(baseHeight,2*pad+lines.length*lineHeight+27*u);
-   block(content,'project-'+project.id,project.title,[m,y,width,cardHeight],{fill:palette.header,
-    act:()=>callbacks.import(project.id,project.title),disabled:S.importing});
-   Object.assign(content.at(-1),{project,lines,artworkH,baseHeight,lineHeight});
+   const parent=project.parentTitle&&project.parentTitle!==project.title?project.parentTitle:null;
+   const difficulty=difficultyLabel(project),summary=studioTitleLines(difficulty,titleWidth/(10*u));
+   const cardHeight=Math.max(baseHeight,2*pad+lines.length*lineHeight+43*u+(parent?15*u:0)+summary.length*13*u);
+   block(content,'project-'+project.key,project.title,[m,y,width,cardHeight],{fill:palette.header,
+    detail:[parent,sourceLabel[project.source],gameLabel[project.game],'難易度 '+difficulty,activityLabel(project,S.sortMode)].filter(Boolean).join('、'),
+    act:()=>callbacks.import(project),disabled:S.importing});
+   Object.assign(content.at(-1),{project,lines,summary,parent,artworkH,baseHeight,lineHeight});
    y+=cardHeight+g;
   }
-  if(S.loading){label('読み込み中…',m,y+14*u,width);y+=32*u;}
-  else if(S.error)rows('retry','再読み込み','',()=>callbacks.fetch(S.next===0),{short:true});
-  else if(S.next!==null&&S.paused)rows('more','続きを見る','',callbacks.more,{short:true});
+  if(S.loading){label(S.query?'検索中…':'読み込み中…',m,y+14*u,width);y+=32*u;}
+  else if(S.error)rows('retry','再読み込み','',callbacks.fetch,{short:true});
+  else if(S.next!==null&&S.next!==undefined&&S.paused)rows('more','続きを見る','',callbacks.more,{short:true});
   else if(S.next===null&&S.exhausted){
-   if(!S.matches.length){label(S.query?'一致するPackageがありません':'Packageがありません',m,y+14*u,width);y+=27*u;}
-   label('すべてのPackageを読み込みました',m,y+14*u,width);y+=30*u;
-  }else if(S.next===null){label('ここまでのPackageを読み込みました',m,y+14*u,width);y+=30*u;}
+   if(!S.matches.length){label(S.emptyMessage,m,y+14*u,width);y+=27*u;}
+   label(S.completeMessage,m,y+14*u,width);y+=30*u;
+  }
  }
  if(S.page==='id'){
   label(title.id,m,18*u,width);y=31*u;
@@ -102,13 +147,14 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
  const ctx=canvas.getContext('2d',{alpha:false});
  const reduce=matchMedia('(prefers-reduced-motion: reduce)');
  let selection=new Set(),deletion=null,deleting=false;
- let page='import',typing='',projects=[],next=0;
+ let page='import',typing='',query='',source='all',game='all',sort='relevance',order='latest',panel=null,projects=[],next;
  let message='',error=false,loading=false,importing=false,generation=0,hover=null,waiting=false,contentMotion=0;
- let L,S,segments,formFault=false,exhausted=false,searchBudget=3,emptyPages=0,searchTimer,importJob=null;
- const normalized=text=>text.normalize('NFKC').toLowerCase();
+ let L,S,segments,formFault=false,exhausted=false,emptyPages=0,searchTimer,importJob=null;
+ let request=null,coverage={},debouncing=false,composing=false,retriedExpiry=false;
  const cardImages=new Map();
- function artFor(url){
-  if(!/^https:\/\/trampoline\.turbowarp\.org\/(?:thumbnails|avatars)\/[1-9]\d*\?width=\d+&height=\d+$/.test(url??''))return null;
+ function artFor(path){
+  const url=mapImageURL(path);
+  if(!url)return null;
   if(!cardImages.has(url)){
    if(cardImages.size>=144)cardImages.delete(cardImages.keys().next().value);
    const image=new Image();image.crossOrigin='anonymous';image.referrerPolicy='no-referrer';
@@ -124,11 +170,26 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
   ctx.drawImage(image,x+(w-dw)/2,y+(h-dh)/2,dw,dh);
  }
  function maybeLoad(){
-  if(root.hidden||page!=='store'||loading||importing||error||!Number.isSafeInteger(next)||next<1
-    ||emptyPages>=2||typing.trim()&&searchBudget<=0)return;
-  if(scroller.scrollHeight-scroller.scrollTop-scroller.clientHeight>Math.max(42,L.gap*2))return;
-  if(typing.trim())searchBudget--;
+  if(!L||root.hidden||page!=='store'||loading||debouncing||importing||error||typeof next!=='string'||emptyPages>=2)return;
+  if(scroller.scrollHeight-scroller.scrollTop-scroller.clientHeight>Math.max(42,L.gap*2)*L.scale)return;
   void actions.fetch();
+ }
+ function cancelSearch(){
+  clearTimeout(searchTimer);searchTimer=undefined;debouncing=false;
+  request?.abort();request=null;loading=false;
+ }
+ function resetSearch({preserveExpiry=false}={}){
+  cancelSearch();projects=[];next=undefined;exhausted=false;emptyPages=0;error=false;
+  coverage={};message='';if(!preserveExpiry)retriedExpiry=false;
+  scroller.scrollTop=0;
+ }
+ function queueSearch(immediate=false){
+  const value=studioQuery(typing);
+  if(value===query&&!debouncing)return;
+  if(value!==query){query=value;panel=null;resetSearch();}
+  clearTimeout(searchTimer);debouncing=!immediate;render();
+  if(immediate)void actions.fetch();
+  else searchTimer=setTimeout(()=>{debouncing=false;void actions.fetch();},270);
  }
  function cancelImport(){
   importJob?.abort();importJob=null;
@@ -147,16 +208,16 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
  const actions={
   back(){
    if(deleting)return;
-   if(page==='import'){generation++;cancelImport();clearTimeout(searchTimer);root.hidden=true;hide();return;}
+   if(page==='import'){generation++;cancelImport();cancelSearch();root.hidden=true;hide();return;}
    if(page==='confirm'){actions.cancelDelete();return;}
    const selected=page==='delete'?'select-delete':page;
    actions.go('import');render(selected);
   },
   go(to){
-   generation++;cancelImport();clearTimeout(searchTimer);page=to;message='';error=false;loading=false;importing=false;typing='';formFault=false;
-   if(to==='store'){projects=[];next=0;exhausted=false;searchBudget=3;emptyPages=0;}
-   scroller.scrollTop=0;contentMotion=performance.now();render('heading');
-   if(to==='store')void actions.fetch(true);
+   generation++;cancelImport();cancelSearch();page=to;message='';error=false;loading=false;importing=false;typing='';formFault=false;composing=false;
+   if(to==='store'){source='all';game='all';sort='relevance';order='latest';panel=null;query='';resetSearch();}
+   scroller.scrollTop=0;contentMotion=to==='import'?-Infinity:performance.now();render('heading');
+   if(to==='store')void actions.fetch();
    if(to==='id')input.focus({preventScroll:true});
   },
   selectDelete(){
@@ -190,45 +251,79 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
    }
   },
   chooseFile(){if(!importing)chooseFile();},
-  more(){searchBudget=3;emptyPages=0;if(typing.trim())searchBudget--;void actions.fetch();},
-  async fetch(reset=false){
-   if(loading||(!reset&&!next))return;
-   const token=generation,offset=reset?0:next;
-   loading=true;error=false;message='';render();
-   try{
-    const data=await fetchStore(offset);
-    if(token!==generation)return;
-    const prior=reset?new Map():new Map(projects.map(x=>[x.id,x]));
-    const before=prior.size;
-    for(const project of data.projects)prior.set(project.id,{...project,
-     search:normalized(project.title+' '+(project.author??'')+' '+project.id)});
-    emptyPages=prior.size===before?emptyPages+1:0;
-    projects=[...prior.values()];next=data.nextOffset;exhausted=data.exhausted===true;
-   }catch{
-    if(token!==generation)return;
-    error=true;message='ストアを読み込めませんでした。';
-   }finally{if(token===generation){loading=false;render();maybeLoad();}}
+  filter(value){
+   if(source===value||!MAP_SEARCH_SOURCES.includes(value)||importing)return;
+   source=value;panel=null;query=studioQuery(typing);resetSearch();render('source-'+source);void actions.fetch();
   },
-  async import(id,label){
+  showFilter(which){
+   if(importing)return;
+   panel=panel===which?null:which;render(which+'-menu');
+  },
+  chooseFilter(value){
+   if(!panel||importing)return;
+   const menu=panel;panel=null;
+   const before=menu==='game'?game:query?sort:order;
+   if(value===before){render(menu+'-menu');return;}
+   if(menu==='game')game=value;else if(query)sort=value;else order=value;
+   resetSearch();render(menu+'-menu');void actions.fetch();
+  },
+  more(){emptyPages=0;void actions.fetch();},
+  async fetch(){
+   if(page!=='store'||root.hidden||loading||debouncing||next===null)return;
+   const controller=new AbortController(),cursor=next,token=generation;
+   const current=()=>request===controller&&token===generation&&!controller.signal.aborted;
+   request=controller;loading=true;error=false;message='';render();
+   let restart=false;
+   try{
+    const data=await fetchStore({source,game,sort,order,q:query,cursor,signal:controller.signal});
+    if(!current())return;
+    const unique=new Map(projects.map(x=>[x.key,x]));
+    const before=unique.size;
+    for(const project of data.projects)unique.set(project.key,project);
+    if(data.nextCursor!==null&&data.nextCursor===cursor)throw Error('検索カーソルが進みません。');
+    emptyPages=unique.size===before?emptyPages+1:0;
+    projects=[...unique.values()];next=data.nextCursor;exhausted=data.exhausted===true;coverage={scratchState:data.scratchState,scratchCoverage:data.scratchCoverage,neCoverage:data.neCoverage};
+   }catch(reason){
+    if(!current())return;
+    if(reason?.status===409&&cursor!==undefined&&!retriedExpiry){retriedExpiry=true;restart=true;}
+    else{error=true;message=reason?.status===503&&source!=='ne'?
+     '検索データを取得できません。再試行するかNe:Hubを選んでください。':'譜面を検索できませんでした。';}
+   }finally{
+    if(current()){
+     request=null;loading=false;
+     if(restart){resetSearch({preserveExpiry:true});void actions.fetch();}
+     else{render();maybeLoad();}
+    }
+   }
+  },
+  async import(entry){
    const job=startImport();
    if(!job)return;
-   try{await importProject(id,label,job);}
-   catch(error){if(job.current()){formFault=true;job.fail(error?.name==='StudioGlyphError'?error.message:'公開PackageのMapまたは音源を取り込めませんでした。');}}
+   const started=entry??{},id=started.id;
+   try{await importProject(id,started.title,job,started);}
+   catch(reason){
+    if(job.current()){formFault=true;job.fail(reason?.name==='StudioGlyphError'||started.source==='ne'||started.revision&&reason?.message?.includes('版が検索結果と一致しません')?
+     reason.message:'公開PackageのMapまたは音源を取り込めませんでした。');}
+   }
   },
   submit(){
    typing=input.value;
    const id=scratchProjectID(typing);
    if(!id){formFault=true;message='ScratchプロジェクトのURLを入力してください。';render();input.focus();return;}
-   formFault=false;void actions.import(id);
+   formFault=false;void actions.import({source:'scratch',id});
   },
  };
  function spec(){
-  const query=normalized(typing.trim()),terms=query.split(/\s+/).filter(Boolean);
-  return {page,message,next,error,loading,importing,progress:importJob?.value,deleting,packs:listBeatmaps(),selection,deletion,
-   exhausted,query,matches:terms.length?projects.filter(project=>terms.every(term=>project.search.includes(term))):projects,
-   paused:emptyPages>=2||query&&searchBudget<=0};
+  const notices=relayCoverageNotices({...coverage,source,game});
+  const emptyMessage=notices.length?'取得済みの範囲に該当する譜面がありません':query?'一致する譜面がありません':'公開譜面がありません';
+  const completeMessage=notices.length?'取得済みの譜面を読み込みました':'すべての譜面を読み込みました';
+  return {page,message,next,error,loading:loading||debouncing,importing,progress:importJob?.value,deleting,packs:listBeatmaps(),selection,deletion,
+   exhausted,query,source,game,panel,queryMode:Boolean(query),sortMode:query?sort:order,notices,emptyMessage,completeMessage,matches:projects,paused:emptyPages>=2};
  }
- const positioned=(node,[x,y,w,h])=>Object.assign(node.style,{left:x+'px',top:y+'px',width:w+'px',height:h+'px'});
+ const cssPx=value=>value*L.scale+'px';
+ const positioned=(node,[x,y,w,h],px=0,py=0)=>Object.assign(node.style,{
+  left:x*L.scale+px+'px',top:y*L.scale+py+'px',width:cssPx(w),height:cssPx(h),
+ });
  const ariaName=item=>item.id==='back'?(page==='import'?'Package一覧に戻る':page==='confirm'?'削除の確認を閉じる':'Manage Packageに戻る'):item.name;
  function sync(node,items){
   const keys=new Set(),old=new Map([...node.children].map(btn=>[btn.dataset.nya,btn]));
@@ -247,7 +342,7 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
     btn.onclick=()=>btn.activate();node.append(btn);
    }
    btn.setAttribute('aria-label',ariaName(item));
-   if(item.detail)btn.setAttribute('aria-description',item.detail);
+   if(item.detail)btn.setAttribute('aria-description',item.detail);else btn.removeAttribute('aria-description');
    if(typeof item.selected==='boolean')btn.setAttribute('aria-pressed',String(item.selected));
    btn.disabled=item.disabled;btn.activate=item.act;positioned(btn,item.rect);
   }
@@ -255,16 +350,21 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
  }
  function render(focusId){
   if(root.hidden)return;
-  if(!root.clientWidth||!root.clientHeight)return;
-  const nextLayout=nyaddonLayout(root.clientWidth,root.clientHeight);
+  const {width,height}=root.getBoundingClientRect();
+  if(!width||!height)return;
+  const nextLayout=nyaddonLayout(width,height,document.body.dataset.screenMode);
+  const scroll=L&&L.scale!==nextLayout.scale?scroller.scrollTop/L.scale:null;
+  root.style.setProperty('--nya-unit',nextLayout.scale+'px');
   L=nextLayout;S=spec();if(!S.message)L.status=0;segments=scene(L,S,actions);
   heading.textContent=title[page];
-  const studioStatus=page==='store'?
-   loading?'読み込み中…':exhausted&&!error?'すべてのPackageを読み込みました':'':'';
-  const announcement=message||studioStatus;
+  const studioStatus=page!=='store'?'':S.loading?(query?'検索中…':'読み込み中…'):
+   exhausted&&!error?(!projects.length?S.emptyMessage:S.completeMessage):'';
+  const announcement=message||(page==='store'?[studioStatus,...S.notices].filter(Boolean).join('。'):'');
   if(live.textContent!==announcement)live.textContent=announcement;
-  positioned(scroller,[0,L.head,L.w,Math.max(0,L.h-L.head-L.status)]);
-  lane.style.height=segments.contentHeight+'px';
+  positioned(top,[0,0,L.w,L.head],L.px,L.py);
+  positioned(scroller,[0,L.head,L.w,Math.max(0,L.h-L.head-L.status)],L.px,L.py);
+  lane.style.height=cssPx(segments.contentHeight);
+  if(scroll!==null)scroller.scrollTop=scroll*L.scale;
   sync(top,segments.surface);sync(controls,segments.content);
   progress.hidden=!importing;
   if(importJob?.value){
@@ -273,7 +373,8 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
   const searching=page==='store';
   input.hidden=!segments.fieldBox;
   input.classList.toggle('is-studio-search',searching);
-  input.setAttribute('aria-label',searching?'Packageを検索':title.id);
+  input.setAttribute('aria-label',searching?'譜面を検索':title.id);
+  input.maxLength=searching?MAX_STUDIO_QUERY*2:160;
   input.setAttribute('placeholder',searching?'Search…':'https://scratch.mit.edu/projects/…');
   input.inputMode=searching?'search':'url';
   if(segments.fieldBox)positioned(input,segments.fieldBox);
@@ -309,17 +410,21 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
   }
   if(obj.project){
    const project=obj.project,pad=10*u;
-   const {lines,lineHeight,artworkH,baseHeight}=obj,artworkW=artworkH*4/3;
+   const {lines,summary,parent,lineHeight,artworkH}=obj,artworkW=artworkH*4/3;
    drawArt(project.thumbnail,x+pad,y+pad,artworkW,artworkH);
    const left=x+artworkW+2*pad,avail=w-(left-x)-pad;
-   const titleY=lines.length===1?y+baseHeight*.36:y+pad+lineHeight/2;
+   const titleY=y+pad+lineHeight/2;
    const first=Math.max(0,Math.floor((L.head-titleY)/lineHeight)-1);
    const end=Math.min(lines.length,Math.ceil((L.h-L.status-titleY)/lineHeight)+1);
    for(let i=first;i<end;i++)glyph(ctx,lines[i],left,titleY+i*lineHeight,15*u,avail,'left',palette.ink);
-   if(project.cardAuthor){
-    const mini=18*u,authorY=lines.length===1?y+baseHeight*.64:titleY+lines.length*lineHeight+2*u;
+   if(project.cardAuthor||project.source){
+    const mini=16*u;let authorY=titleY+lines.length*lineHeight;
+    if(parent){glyph(ctx,parent,left,authorY,10*u,avail,'left',palette.muted);authorY+=15*u;}
     drawArt(project.avatar,left,authorY-mini/2,mini,mini);
-    glyph(ctx,'@'+project.cardAuthor,left+(project.avatar?mini+5*u:0),authorY,11*u,avail-mini,'left',palette.muted);
+    const author=(project.cardAuthor?'@'+project.cardAuthor+'  ':'')+sourceLabel[project.source]+' / '+gameLabel[project.game];
+    glyph(ctx,author,left+(project.avatar?mini+5*u:0),authorY,11*u,avail-mini,'left',palette.muted);
+    for(const [i,line] of summary.entries())glyph(ctx,line,left,authorY+16*u+i*13*u,10*u,avail,'left',palette.ink);
+    glyph(ctx,activityLabel(project,S.sortMode),left,authorY+16*u+summary.length*13*u,10*u,avail,'left',palette.muted);
    }
    if(highlighted&&!obj.disabled){ctx.strokeStyle=palette.purple;ctx.lineWidth=2;ctx.strokeRect(x+2,y+2,w-4,h-4);}
    ctx.globalAlpha=1;return;
@@ -335,23 +440,26 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
  }
  function paint(){
   if(root.hidden||!L||!segments||!ctx)return;
-  const {w,h,head,status,unit:u}=L,dpr=Math.min(2,devicePixelRatio||1);
-  const dw=Math.round(w*dpr),dh=Math.round(h*dpr);
+  const {w,h,head,status,scale,px,py,unit:u}=L,dpr=Math.min(2,devicePixelRatio||1);
+  const bounds=canvas.getBoundingClientRect(),dw=Math.round(bounds.width*dpr),dh=Math.round(bounds.height*dpr);
+  if(!dw||!dh)return;
   if(canvas.width!==dw||canvas.height!==dh){canvas.width=dw;canvas.height=dh;}
   setStageTextMode(ctx,document.body.dataset.screenMode);
-  ctx.setTransform(dw/w,0,0,dh/h,0,0);ctx.fillStyle=palette.white;ctx.fillRect(0,0,w,h);
+  ctx.setTransform(dw/bounds.width*scale,0,0,dh/bounds.height*scale,
+   dw/bounds.width*px,dh/bounds.height*py);
+  ctx.fillStyle=palette.white;ctx.fillRect(0,0,w,h);
   ctx.fillStyle=palette.header;ctx.fillRect(0,0,w,head);
   const wasm=getWasm?.(),elapsed=performance.now()-contentMotion;
   const move=!reduce.matches&&wasm?.menu_route_frame&&elapsed<MENU_ROUTE_MS?
    sampleMenuRoute(wasm,true,elapsed,true):null;
   if(move)queue();
   const headerY=move?.top??0,rowsX=move?.rows??0;
-  top.style.translate='0 '+headerY+'px';lane.style.translate=rowsX+'px 0';
+  top.style.translate='0 '+cssPx(headerY);lane.style.translate=cssPx(rowsX)+' 0';
   ctx.save();ctx.translate(0,headerY);
   for(const item of segments.surface)drawItem(item,0);
   ctx.restore();
   ctx.save();ctx.beginPath();ctx.rect(0,head,w,h-head-status);ctx.clip();ctx.translate(rowsX,0);
-  const offset=head-scroller.scrollTop;
+  const topScroll=scroller.scrollTop/scale,offset=head-topScroll;
   if(segments.fieldBox){
    const [x,y,w,h]=segments.fieldBox;
    ctx.fillStyle=palette.header;ctx.fillRect(x,y+offset,w,h);
@@ -368,9 +476,9 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
    drawItem(item,offset);
   }
   ctx.restore();
-  const visible=h-head-status,total=scroller.scrollHeight;
+  const visible=h-head-status,total=scroller.scrollHeight/scale;
   if(total>visible+2){
-   const size=Math.max(18,(visible-8)*visible/total),at=head+4+(visible-8-size)*scroller.scrollTop/(total-visible);
+   const size=Math.max(18,(visible-8)*visible/total),at=head+4+(visible-8-size)*topScroll/(total-visible);
    ctx.fillStyle=palette.blue;ctx.fillRect(w-5,at,3,size);
   }
   if(S.message){
@@ -389,22 +497,24 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
  root.addEventListener('pointermove',e=>{if(e.pointerType==='mouse'){const id=e.target.dataset.nya;if(id!==hover){hover=id;queue();}}});
  root.addEventListener('pointerleave',()=>{hover=null;queue();});
  reduce.addEventListener('change',queue);
- input.addEventListener('input',()=>{
+ input.addEventListener('compositionstart',()=>{if(page==='store'){composing=true;clearTimeout(searchTimer);searchTimer=undefined;}});
+ input.addEventListener('compositionend',()=>{if(page==='store'){composing=false;typing=input.value;queueSearch();}});
+ input.addEventListener('input',e=>{
   typing=input.value;formFault=false;
-  if(page==='store'){
-   scroller.scrollTop=0;render();
-   clearTimeout(searchTimer);searchTimer=setTimeout(maybeLoad,320);
-  }else if(message){message='';render();}
+  if(page==='store'){if(!composing&&!e.isComposing)queueSearch();}
+  else if(message){message='';render();}
  });
  input.addEventListener('keydown',e=>{
-  if(page==='id'&&e.key==='Enter'&&!e.isComposing){e.preventDefault();actions.submit();}
+  if(e.key!=='Enter'||e.isComposing||composing)return;
+  if(page==='id'){e.preventDefault();actions.submit();}
+  if(page==='store'&&debouncing){e.preventDefault();queueSearch(true);}
  });
  new ResizeObserver(()=>render()).observe(root);
  loadOriginalArt().then(queue);loadGlyphAssets().then(queue);onGlyphAssets(queue);
  document.fonts?.load('16px MenuJapanese','追加').then(queue,queue);
  return {
   open(){root.hidden=false;show();actions.go('import');},
-  close(){if(!root.hidden){generation++;cancelImport();clearTimeout(searchTimer);root.hidden=true;hide(true);}},
+  close(){if(!root.hidden){generation++;cancelImport();cancelSearch();root.hidden=true;hide(true);}},
   startFile(){return page==='import'?startImport():null;},
   back:actions.back,
  };

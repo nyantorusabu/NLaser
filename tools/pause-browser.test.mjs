@@ -4,7 +4,7 @@ import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {wav} from './scratch-audio-fixture.mjs';
+import {wav,routeScratchFixtureAudio,initWithFixtureAudio,phaseWaiter} from './scratch-audio-fixture.mjs';
 import {scratchZip} from './sb3-audio-fixture.mjs';
 
 const deps=process.env.RELASER_BROWSER_DEPS,webkitPath=process.env.RELASER_WEBKIT_PATH;
@@ -22,7 +22,7 @@ const setup={name:'pause.sb3',mimeType:'application/zip',buffer:scratchZip([
 ])};
 
 for(const engine of ['Chromium','WPE WebKit'])test(engine+' pauses on Canvas with a four-beat count-in, retries and exits without polluting records',
- {skip:!deps||(engine==='WPE WebKit'&&!webkitPath),timeout:90_000},async t=>{
+ {skip:!deps||(engine==='WPE WebKit'&&!webkitPath),timeout:200_000},async t=>{
   const {default:packed}=await import('../dist/server/index.js');
   const server=createServer(async(req,res)=>{
     const r=await packed.fetch(new Request(new URL(req.url,'http://127.0.0.1')));
@@ -37,31 +37,12 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' pauses on Canvas wit
   t.after(()=>browser.close());
   const page=await browser.newPage({viewport:{width:480,height:360},hasTouch:true,reducedMotion:'reduce',deviceScaleFactor:1});
   const errors=[];page.on('pageerror',e=>errors.push(e.message));
-  await page.route('https://**',route=>route.abort());
-  await page.addInitScript(()=>{
+  await routeScratchFixtureAudio(page);
+  await initWithFixtureAudio(page,()=>{
     localStorage.setItem('rustlaser-screen-mode','scratch');
-    window.__t=0;
-    window.__sources=[];window.__pending=new Map();window.__nextId=0;
+    const audio=window.fixtureAudio;
+    window.__sources=audio.sources;window.__pending=new Map();window.__nextId=0;
     const nativeFrame=window.requestAnimationFrame.bind(window),nativeCancel=window.cancelAnimationFrame.bind(window);
-    class FakeAudio{
-      constructor(){this.state='running';this.destination={};window.__audio=this;}
-      get currentTime(){return window.__t;}
-      async resume(){this.state='running';}
-      addEventListener(){}
-      async decodeAudioData(bytes){
-        // Music recordings are large; the packed SFX bank cues are small.
-        return {duration:bytes.byteLength>50000?30:0.17};
-      }
-      createGain(){return {gain:{value:1,setTargetAtTime(){},setValueAtTime(){}},connect(){},disconnect(){}};}
-      createBufferSource(){
-        const source={context:this,buffer:null,connect(){},disconnect(){},addEventListener(){},removeEventListener(){},
-          start(when=0,offset=0){this.when=when;this.offset=offset;this.started=true;window.__sources.push(this);},
-          stop(){this.stopped=true;this.stopCount=(this.stopCount??0)+1;},
-        };
-        return source;
-      }
-    }
-    Object.defineProperty(window,'AudioContext',{value:FakeAudio});
     window.requestAnimationFrame=fn=>{
       if(['playing','paused','ended'].includes(document.body?.dataset.phase)){
         const id=++window.__nextId;window.__pending.set(id,fn);return id;
@@ -73,15 +54,14 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' pauses on Canvas wit
       nativeCancel(id);
     };
     window.step=seconds=>{
-      window.__t=seconds;
+      audio.time=seconds;
       const queue=[...window.__pending.values()];window.__pending.clear();
       queue.forEach(fn=>fn(seconds*1000));
     };
-    window.musicSources=()=>window.__sources.filter(s=>s.buffer?.duration>1);
-    window.cueSources=()=>window.__sources.filter(s=>s.buffer?.duration<1);
-    window.hitCues=()=>window.cueSources().filter(s=>s.when>0);
+    window.musicSources=()=>audio.music();
+    window.hitCues=()=>audio.cues();
   });
-  const phase=value=>page.waitForFunction(x=>document.body.dataset.phase===x,value,{polling:25,timeout:12000});
+  const phase=phaseWaiter(page);
   const step=seconds=>page.evaluate(s=>window.step(s),seconds);
   const status=()=>page.locator('#pause-status').textContent();
   const records=()=>page.evaluate(()=>{
@@ -113,7 +93,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' pauses on Canvas wit
     return [...c.getContext('2d').getImageData(x,y,1,1).data];
   },[x,y]);
   await page.goto('http://127.0.0.1:'+server.address().port);
-  await page.waitForFunction(()=>!document.querySelector('#start').disabled,null,{polling:25,timeout:20000});
+  await phaseWaiter(page)('title',85_000);
   await page.locator('#project').setInputFiles(setup);
   await phase('songs');
   const pickNormal=async()=>{
@@ -191,7 +171,9 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' pauses on Canvas wit
   // Future cues are rescheduled from the new origin; the past cue is not replayed.
   // musicStart = resumeAt - (500ms) = 7.0; note 3 at 1500ms -> 7.0 + 1.41 = 8.41.
   const cues=await page.evaluate(()=>window.hitCues().map(s=>({when:s.when,offset:s.offset,stopped:!!s.stopped})));
-  assert.deepEqual(cues.filter(s=>!s.stopped).map(s=>s.when).sort((a,b)=>a-b),[8.41,9.41]);
+  const liveCues=cues.filter(s=>!s.stopped).map(s=>s.when).sort((a,b)=>a-b);
+  assert.deepEqual(liveCues.filter(when=>when<music[1].when),[5.5,6,6.5,7],'four countdown hits, all before music');
+  assert.deepEqual(liveCues.filter(when=>when>=music[1].when),[8.41,9.41],'the authored future cue times are unchanged');
   assert.equal(cues.some(s=>Math.abs(s.when-7.41)<1e-9),false);
   // Continue judging on the same timeline: beat 3 at 1500 ms -> ctx 8.5.
   await page.keyboard.down('f');await step(8.5);await page.keyboard.up('f');

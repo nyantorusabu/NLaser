@@ -19,7 +19,6 @@
   <div class="entry-content">
    <h1 id="game-title">Ne:Laser</h1>
    <button id="start" disabled>PRESS START</button>
-   <button id="title-account" type="button" aria-label="Nyaitterアカウント">ACCOUNT</button>
   </div>
   <div class="title-volume" data-title-volume="music" hidden>
    <button type="button" aria-expanded="false" aria-controls="title-music-volume">MUSIC</button>
@@ -29,12 +28,12 @@
    <button type="button" aria-expanded="false" aria-controls="title-sfx-volume">SFX</button>
    <input id="title-sfx-volume" data-channel="sfx" type="range" min="0" max="100" step="1" value="20" aria-label="SFX 音量" hidden>
   </div>
-  <p class="credit">原作 Re:LASER / ZVA6・こむぎ湖</p>
+  <p id="title-version" class="sr-only" hidden></p>
  </section>
  <div hidden><span id="title"></span><span id="meta"></span></div>
  <section id="game-field" class="field" aria-label="プレイフィールド" aria-describedby="play-title">
    <canvas id="canvas" width="800" height="465"></canvas>
-   <div class="hud"><button id="stop" aria-label="プレイを終了して戻る"><svg aria-hidden="true" viewBox="0 0 32 32" preserveAspectRatio="none"><path d="M1 13 14 1v8h17v22H6v-8h7v5h4v-8h5v-3h-8v8z"/></svg></button><div class="sr-only"><span id="play-title"></span><span id="combo"></span><span id="play-score"></span><span id="play-just-percent"></span><span id="play-timing-error"></span><span id="pause-status" role="status" aria-live="polite"></span></div></div>
+   <div class="hud"><button id="stop" aria-label="プレイを終了して戻る"><svg aria-hidden="true" viewBox="0 0 32 32" preserveAspectRatio="none"><path d="M1 13 14 1v8h17v22H6v-8h7v5h4v-8h5v-3h-8v8z"/></svg></button><div class="sr-only"><span id="play-title"></span><span id="combo"></span><span id="play-score"></span><span id="play-just-percent"></span><span id="play-timing-error"></span><span id="play-start-count" aria-label="開始前4カウント"></span><span id="pause-status" role="status" aria-live="polite"></span></div></div>
  </section>
  <section id="song-picker" class="song-picker" hidden aria-labelledby="pick-title">
   <canvas id="picker-canvas" aria-hidden="true"></canvas>
@@ -57,8 +56,8 @@
    </form>
   </dialog>
   <div class="selection"><aside class="selection-tuning" aria-label="曲選択の設定">
-   <div class="selection-tools"><button id="picker-settings" class="menu-settings" aria-label="設定"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 2h4l1 3 3-1 2 2-1 3 3 1v4l-3 1 1 3-2 2-3-1-1 3h-4l-1-3-3 1-2-2 1-3-3-1v-4l3-1-1-3 2-2 3 1z"/><circle cx="12" cy="12" r="3"/></svg></button><button type="button" id="picker-account" aria-label="Nyaitterアカウント">ACCOUNT</button></div>
-   <span>OFFSET</span><div><button id="offset-minus" aria-label="判定調整を5ミリ秒下げる">−</button><output id="offset-readout">0</output><button id="offset-plus" aria-label="判定調整を5ミリ秒上げる">+</button></div>
+   <div class="selection-tools"><button id="picker-settings" class="menu-settings" aria-label="設定"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10 2h4l1 3 3-1 2 2-1 3 3 1v4l-3 1 1 3-2 2-3-1-1 3h-4l-1-3-3 1-2-2 1-3-3-1v-4l3-1-1-3 2-2 3 1z"/><circle cx="12" cy="12" r="3"/></svg></button></div>
+   <span>OFFSET</span><div><button id="offset-minus" aria-label="判定調整を下げる">−</button><output id="offset-readout">0</output><button id="offset-plus" aria-label="判定調整を上げる">+</button></div>
    <button type="button" id="picker-practice" data-mode="off" aria-label="PRACTICE：オフ" aria-pressed="false">PRACTICE OFF</button>
    <label class="sr-only" for="picker-skip-intro">SKIP INTRO（曲の先頭からスキップする秒数）</label>
    <input id="picker-skip-intro" type="number" min="0" max="9999" step="1" inputmode="numeric" value="0" autocomplete="off">
@@ -85,6 +84,7 @@
   <button type="button" data-tool="link" aria-label="ノードをリンク" aria-pressed="false" hidden></button>
   <button type="button" data-tool="meta" aria-label="Map情報"></button>
   <button type="button" data-tool="inspect" aria-label="ノーツ属性・リンク"></button>
+  <button type="button" data-tool="guide" aria-label="ガイドを置く・消す" aria-pressed="false" hidden></button>
   <button type="button" data-tool="events" aria-label="イベント編集"></button>
   <button type="button" data-tool="playHere" aria-label="この位置から試聴"></button>
   <button type="button" data-tool="playStart" aria-label="先頭から試聴"></button>
@@ -94,6 +94,7 @@
   </select>
   <input type="range" data-tool="zoom" aria-label="拍の表示間隔" step="any">
   <input type="range" data-tool="snap" aria-label="拍の分割" min="1" max="16" step="1" value="4">
+  <input type="range" data-tool="guideHeight" aria-label="ガイドの高さ" min="0" max="100" step="10" value="0" hidden>
   <input type="range" data-tool="xGrid" aria-label="横方向のグリッド分割" min="1" max="16" step="1" value="4" hidden>
   <div role="dialog" aria-modal="true" aria-label="未保存の変更" hidden>
    <button type="button" data-tool="outside" aria-label="編集を続ける"></button>
@@ -106,6 +107,18 @@
     <canvas aria-hidden="true"></canvas>
     <button type="button" data-export-native>Ne:Laser (.rlmap)</button>
     <button type="button" data-export-scratch>Scratch (.sb3)</button>
+    <button type="button" data-export-hub hidden>Ne:Hub に投稿</button>
+    <section data-hub-draft hidden aria-label="Ne:Hub 投稿">
+     <p data-hub-actor></p>
+     <label>作品名<input type="text" data-hub-field="title" maxlength="160" required></label>
+     <label>バージョン<input type="text" data-hub-field="version" maxlength="64" required value="1.0"></label>
+     <label>説明（任意）<textarea data-hub-field="description" maxlength="2000" rows="2"></textarea></label>
+     <label>ライセンス・配布条件<input type="text" data-hub-field="license" maxlength="250" required></label>
+     <label class="editor-upload-rights"><input type="checkbox" data-hub-rights>譜面・音源・素材の配布権限がある</label>
+     <button type="button" data-hub-submit>この内容で審査に送る</button>
+    </section>
+    <p data-hub-status role="status" hidden></p>
+    <a href="https://game.nyaitter.jp/#/maps" data-hub-receipt target="_blank" rel="noopener noreferrer" hidden>Ne:Hubで提出した版を確認</a>
     <div data-export-template hidden>
      <label>対応する原作の.sb3<input type="file" accept=".sb3"></label>
      <label><input type="checkbox" data-template-rights>同梱素材の再配布権限がある</label>
@@ -134,8 +147,13 @@
  <div class="keys" aria-label="タップ操作"><button data-lane="0">D</button><button data-lane="1">F</button><button data-lane="2">J</button><button data-lane="3">K</button></div>
  <section id="results" class="result" hidden aria-labelledby="result-title">
   <button id="result-back" aria-label="戻る"></button>
+  <div id="result-replay-actions">
+   <button type="button" id="result-replay" aria-label="リプレイを再生" hidden></button>
+   <button type="button" id="result-download" aria-label="リプレイをWebMで保存" hidden></button>
+  </div>
+  <p id="result-replay-status" class="sr-only" role="status"></p>
   <div class="sr-only">
-   <h2 id="result-title" tabindex="-1"></h2><p id="result-difficulty"></p>
+   <h2 id="result-title" tabindex="-1"></h2><p id="result-difficulty"></p><p id="result-source" hidden></p>
    <p>ランク <strong id="result-rank"></strong></p>
    <p>スコア <strong id="result-score"></strong></p>
    <dl>
@@ -160,7 +178,9 @@
     <button id="settings-display" aria-controls="settings-display-panel" aria-pressed="false">表示</button>
     <button id="settings-system" type="button" aria-controls="settings-system-panel" aria-pressed="false">システム</button>
     <button id="settings-files" aria-controls="settings-files-panel" aria-pressed="false">音源</button>
-    <button id="settings-account" type="button">アカウント</button>
+    <button id="settings-ui-style" aria-controls="settings-ui-style-panel" aria-pressed="false">UI Style</button>
+    <button id="settings-account" type="button" aria-controls="settings-account-panel" aria-pressed="false">アカウント</button>
+    <button id="settings-resources" type="button" aria-controls="settings-resources-panel" aria-pressed="false">Resources</button>
    </nav>
    <div id="settings-panels" class="settings-panels">
     <section id="settings-view-panel" class="settings-panel" aria-labelledby="settings-screen">
@@ -193,18 +213,44 @@
      <button id="option-touch-enabled" type="button" aria-label="タップ操作" aria-pressed="true">タップ操作：オン</button>
      <button id="option-touch-fixed" type="button" aria-pressed="true" aria-description="デフォルトのライン配置で固定します">固定</button>
      <button id="option-touch-equal" type="button" aria-pressed="false" aria-description="均等な幅で固定します">等幅固定</button>
-     <button id="option-touch-dynamic" type="button" aria-pressed="false" aria-description="カメラに合わせて調整します。高度なMapでは叩けないノートがあるかもしれません">動的</button>
+     <button id="option-touch-note" type="button" aria-pressed="false" aria-description="画面に見えているノートを直接タップします。長押しはノートに続く線を指で追います">ノート</button>
     </section>
     <section id="settings-display-panel" class="settings-panel options" aria-labelledby="settings-display" hidden>
      <button id="option-just-percent" type="button" aria-label="Just% 表示" aria-pressed="false" aria-description="プレイ中のJust%とリザルトのJust%を表示します">Just% 表示：オフ</button>
      <button id="option-timing-bar" type="button" aria-label="タイミングバー 表示" aria-pressed="false" aria-description="プレイ中にタイミング誤差バーを表示します">タイミングバー：オフ</button>
+     <button id="option-initial-count" type="button" aria-label="開始前4カウント" aria-pressed="false" aria-description="最初のノーツの4拍前から、タップ音と中央上部の数字でお知らせします">開始前4カウント：オフ</button>
     </section>
     <section id="settings-system-panel" class="settings-panel options" aria-labelledby="settings-system" hidden>
+     <div id="migration-profile-section">
+      <button id="migration-profile-export" type="button">端末設定・記録を書き出す</button>
+      <button id="migration-package-export" type="button" aria-expanded="false" aria-controls="migration-package-choices">書き出すPackage・Mapを選ぶ</button>
+      <div id="migration-package-choices" role="group" hidden></div>
+      <a id="migration-profile-download" download="Ne013-local-profile.json" hidden>バックアップを保存</a>
+      <button id="migration-profile-select" type="button">移行ファイルを選ぶ</button>
+      <input id="migration-profile-file" class="sr-only" tabindex="-1" aria-label="移行ファイル" type="file" accept=".json,.ne013package,application/json">
+      <p id="migration-profile-summary" class="option-readout" role="status" hidden></p>
+      <p id="migration-profile-details" class="option-readout" hidden></p>
+      <button id="migration-profile-apply" type="button" hidden>取り込む</button>
+      <button id="migration-profile-cancel" type="button" hidden>キャンセル</button>
+      <button id="migration-profile-reload" type="button" hidden>移行後に再読み込み</button>
+     </div>
      <p id="cache-description" class="option-readout">譜面・記録・設定は消えません。</p>
      <button id="option-clear-cache" type="button" aria-describedby="cache-description">Clear Cache</button>
      <button id="confirm-clear-cache" type="button" hidden>削除して再起動</button>
      <button id="cancel-clear-cache" type="button" hidden>キャンセル</button>
+     <button id="option-replay-video" type="button">リプレイ動画の画質：360p</button>
      <p id="cache-status" class="option-readout" role="status" aria-live="polite" hidden></p>
+     <div class="replay-retention">
+      <label id="option-replay-keep-label" for="option-replay-keep">リプレイの保存数：5 件</label>
+      <input type="number" id="option-replay-keep" aria-label="リプレイの保存数" inputmode="numeric" min="0" step="1" value="5">
+     </div>
+     <button id="replay-history-toggle" type="button" aria-expanded="false" aria-controls="replay-history-list">リプレイ履歴</button>
+     <div id="replay-history-list"></div>
+     <button id="replay-history-more" type="button" hidden>さらに表示</button>
+    </section>
+    <section id="settings-ui-style-panel" class="settings-panel options" aria-labelledby="settings-ui-style" hidden>
+     <button type="button" data-ui-style-choice="nelaser" aria-pressed="true">Ne:Laser</button>
+     <button type="button" data-ui-style-choice="nodenote" aria-pressed="false">NODENOTE</button>
     </section>
     <section id="settings-files-panel" class="settings-panel options" aria-labelledby="settings-files" hidden>
      <p id="music-context"></p>
@@ -213,20 +259,25 @@
       <output id="music-name" for="music"></output>
       <button id="music-remove" aria-label="この曲の音源を外す" hidden>音源を外す</button>
      </div>
-     <a href="https://scratch.mit.edu/projects/388537072/" target="_blank" rel="noopener">原作を開く</a>
+    </section>
+    <section id="settings-account-panel" class="settings-panel options" aria-labelledby="settings-account" hidden>
+     <p id="account-status" class="option-readout" role="status" aria-live="polite"></p>
+     <button id="account-link" type="button" hidden>Nyaitterと連携する</button>
+     <p id="cloud-settings-state" class="option-readout" role="status" aria-live="polite" hidden></p>
+     <button id="cloud-settings-save" type="button" hidden>この端末の設定をクラウドに保存</button>
+     <button id="cloud-settings-restore" type="button" hidden>クラウドの設定をこの端末に復元して再起動</button>
+     <button id="cloud-settings-check" type="button" hidden>クラウド設定を再確認</button>
+     <button id="account-unlink" type="button" hidden>Nyaitterとの連携を解除する</button>
+    </section>
+    <section id="settings-resources-panel" class="settings-panel options" aria-labelledby="settings-resources" hidden>
+     <a id="resource-discord" href="https://discord.gg/AFUnP34MuZ" target="_blank" rel="noopener noreferrer">原作 Re:LASER 公式 Discord</a>
+     <a id="resource-original" href="https://scratch.mit.edu/projects/388537072/" target="_blank" rel="noopener noreferrer">原作 Re:LASER / ZVA6・こむぎ湖</a>
+     <a id="resource-nyankoaddon" href="https://github.com/nyantorusabu/Re-013" target="_blank" rel="noopener noreferrer">NyankoAddon / nyantorusabu</a>
     </section>
     <p id="settings-status" role="status"></p>
    </div>
   </div>
   <input id="offset" type="hidden" value="0">
- </section>
- <section id="account-stage" class="account-stage" hidden aria-labelledby="account-title">
-  <canvas id="account-canvas" aria-hidden="true"></canvas>
-  <h2 id="account-title" class="sr-only" tabindex="-1">Nyaitterアカウント</h2>
-  <button id="account-back" type="button" aria-label="戻る"></button>
-  <button id="account-link" type="button" aria-label="Nyaitterと連携する"></button>
-  <button id="account-unlink" type="button" aria-label="Nyaitterとの連携を解除する"></button>
-  <p id="account-status" class="sr-only" role="status" aria-live="polite"></p>
  </section>
  <section id="nyaddon" aria-labelledby="nyaddon-title" hidden>
   <canvas aria-hidden="true"></canvas><h2 id="nyaddon-title" class="sr-only" tabindex="-1">Manage Package</h2>
@@ -234,7 +285,7 @@
   <div class="nya-scroll"><div class="nya-lane"><div class="nya-controls"></div>
    <input class="nya-id" aria-label="Scratchの作品IDまたはURL" type="text" maxlength="160" autocomplete="off" autocapitalize="off" spellcheck="false" hidden>
   </div></div>
-  <input id="project" class="sr-only" type="file" accept=".rlmap,.rmpack,.zip,.sb3" tabindex="-1" aria-label="PackageまたはMapファイル">
+  <input id="project" class="sr-only" type="file" accept=".rlmap,.rmpack,.rlpack,.zip,.sb3" tabindex="-1" aria-label="PackageまたはMapファイル">
   <progress id="beatmap-import-progress" class="sr-only" aria-label="Package取り込みの進捗" hidden></progress>
   <p class="sr-only" role="status" aria-live="polite"></p>
  </section>

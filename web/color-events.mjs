@@ -1,3 +1,4 @@
+import {validColorRow} from './charts.mjs';
 // Re:LASER's col rows keep three independent RGBA tracks. Background
 // transitions sweep in as a pen circle; lane and note colors interpolate.
 export const chartDefaults = ['#ffffff', '#dfdfdf', '#6666ff'];
@@ -11,8 +12,8 @@ const defaults = chartDefaults.map(c => rgbaFromInt(Number('0x'+c.slice(1))));
 const mix = (a,b,ratio) => a.map((value,i) => value+(b[i]-value)*ratio);
 const hex = c => '#'+c.slice(0,c[3]===255?3:4).map(v=>Math.round(clamp(v,0,255)).toString(16).padStart(2,'0')).join('');
 function decode(raw, i) {
-  const kind = String(raw??'').toLowerCase();
-  if (kind==='null') return null;
+  const kind=String(raw??'').trim().toLowerCase();
+  if(!kind||kind==='null')return null;
   if (kind==='clear') return 'clear';
   if (kind==='res') return defaults[i];
   return rgbaFromInt(raw);
@@ -20,7 +21,9 @@ function decode(raw, i) {
 
 export function chartColors(wasm, rows) {
   const events = [];
-  for (const [start, duration, ...colors] of rows) {
+  for(const row of rows){
+    if(!validColorRow(row))continue;
+    const [start,duration,...colors]=row;
     const first = Number(start), last = first+Number(duration);
     if (Number.isFinite(first) && Number.isFinite(last)) {
       events.push({first,last,values:defaults.map((_,i)=>decode(colors[i],i))});

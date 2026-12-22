@@ -1,9 +1,21 @@
 import {audioDownloadKey,readDownloaded,rememberDownloaded} from './download-cache.mjs';
-import {isScratchSoundAsset,loadScratchAudio} from './original-audio.mjs';
+import {isScratchSoundAsset,loadScratchAudio,TITLE_RECORDING} from './original-audio.mjs';
+import {ORIGINAL_SCRATCH_PROJECT,SCRATCH_RELAY_READ,scratchAssetURL,scratchID} from './scratch-relay.mjs';
 import {readScratchAudio} from './charts.mjs';
 import {glyphSource,pngGlyphDimensions} from './glyph-stage.mjs';
 
-export const titleRecording='55f806f84774057868313f0b7f7ee00f.mp3';
+import {SONG_AUDIO_PROOF_LIMITS} from './song-audio-grouping.mjs';
+
+export const titleRecording=TITLE_RECORDING;
+function recordingProofCandidates(){
+ const found=new Map();let size=0;
+ return {found,add(key,file){
+  if(!file?.size||file.size>SONG_AUDIO_PROOF_LIMITS.bytesPerRecording||
+   found.size>=SONG_AUDIO_PROOF_LIMITS.newRecordingsPerPass||
+   size+file.size>SONG_AUDIO_PROOF_LIMITS.bytesPerPass)return;
+  size+=file.size;found.set(key,file);
+ }};
+}
 const catalogueBudget=96*1024*1024,packBudget=128*1024*1024;
 const checkpoint=signal=>{if(signal?.aborted)throw signal.reason??new DOMException('Cancelled','AbortError');};
 const asBlob=(bytes,id)=>new Blob([bytes],{type:id.endsWith('.wav')?'audio/wav':'audio/mpeg'});
@@ -22,6 +34,7 @@ async function probe(bytes,signal){
   const decode=new Offline(1,1,44100).decodeAudioData(bytes.slice(0));
   const sound=await Promise.race([decode,limit]);
   if(!(sound.duration>0))throw Error('音源が空です。');
+  return sound.duration;
  }finally{clearTimeout(timer);signal?.removeEventListener('abort',abort);}
 }
 
@@ -67,7 +80,7 @@ export async function prepareCatalogue(plan,{readCharts,step=()=>{},validate=pro
    if(bytes)try{await validate(bytes,signal);}catch{bytes=null;}
    checkpoint(signal);
    if(!bytes){
-    bytes=await loadScratchAudio(asset,fetcher,signal,24000);checkpoint(signal);
+    bytes=await loadScratchAudio(ORIGINAL_SCRATCH_PROJECT,asset,fetcher,signal,24000);checkpoint(signal);
     await validate(bytes,signal);checkpoint(signal);
     await rememberDownloaded(key,bytes,signal);
    }
@@ -83,7 +96,9 @@ export async function prepareCatalogue(plan,{readCharts,step=()=>{},validate=pro
  return {charts:chartMap,audio:audioMap};
 }
 
-export async function preparePackAudio(parsed,{archive,remote=false,builtin=new Map(),job,extra=0,validate=probe,fetcher=fetch}={}){
+export async function preparePackAudio(parsed,{archive,remoteProject=null,builtin=new Map(),job,extra=0,validate=probe,fetcher=fetch}={}){
+ if(remoteProject!==null&&!scratchID(remoteProject))throw Error('作品IDが無効です。');
+ const remote=remoteProject!==null;
  const byId=new Map(),invalid=new Set(parsed.invalidAudio);
  for(const chart of parsed.charts){
   if(invalid.has(chart.songRow))throw Error(chart.title+' の音源情報が無効です。');
@@ -96,7 +111,7 @@ export async function preparePackAudio(parsed,{archive,remote=false,builtin=new 
  const controller=new AbortController(),parent=job?.signal;
  const cancel=()=>controller.abort(parent.reason);
  parent?.addEventListener('abort',cancel,{once:true});
- const recordings=new Map();
+ const recordings=new Map(),proofs=recordingProofCandidates();
  let bytesTotal=0,done=1;
  const total=byId.size+extra+2;
  job?.progress(done,total);
@@ -107,15 +122,17 @@ export async function preparePackAudio(parsed,{archive,remote=false,builtin=new 
     if(remote&&builtin.has(id)){
      const blob=builtin.get(id);bytesTotal+=blob.size;
      if(bytesTotal>packBudget)throw Error('Packageの音源が大きすぎます。');
-     recordings.set(id,blob);
+     recordings.set(id,blob);proofs.add(id,blob);
     }else{
      const file=archive?await readScratchAudio(archive,id):null;
-     const bytes=file?await file.arrayBuffer():remote?await loadScratchAudio(id,fetcher,signal,24000):null;
+     const bytes=file?await file.arrayBuffer():remote?await loadScratchAudio(remoteProject,id,fetcher,signal,24000):null;
      if(!bytes)throw Error('録音がありません。');
      checkpoint(signal);await validate(bytes,signal);checkpoint(signal);
      bytesTotal+=bytes.byteLength;
      if(bytesTotal>packBudget)throw Error('Packageの音源が大きすぎます。');
-     if(remote)recordings.set(id,asBlob(bytes,id));
+     const recording=file??asBlob(bytes,id);
+     proofs.add(id,recording);
+     if(remote)recordings.set(id,recording);
     }
     job?.progress(++done,total);
    }catch(error){
@@ -123,7 +140,7 @@ export async function preparePackAudio(parsed,{archive,remote=false,builtin=new 
     throw Error(title+' の音源を取り込めません。',{cause:error});
    }
   },controller);
-  return {recordings,total,done};
+  return {recordings,validated:proofs.found,total,done};
  }finally{parent?.removeEventListener('abort',cancel);}
 }
 
@@ -157,7 +174,7 @@ async function validateGlyph(bytes,dimensions,signal){
   image.src=url;
  });
 }
-async function fetchGlyph(id,fetcher,signal){
+async function fetchGlyph(project,id,fetcher,signal){
  if(!glyphId.test(id))throw Error('Invalid font image ID');
  checkpoint(signal);
  const controller=new AbortController();
@@ -165,9 +182,8 @@ async function fetchGlyph(id,fetcher,signal){
  const timer=setTimeout(()=>controller.abort(new DOMException('Font image timed out','TimeoutError')),8000);
  signal.addEventListener('abort',abort,{once:true});
  try{
-  const url='https://assets.scratch.mit.edu/internalapi/asset/'+id+'/get';
-  const response=await fetcher(url,{credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',cache:'no-store',signal:controller.signal});
-  if(!response.ok||!response.body)throw Error('Font image unavailable');
+  const response=await fetcher(scratchAssetURL(project,id),{...SCRATCH_RELAY_READ,signal:controller.signal});
+  if(!response.ok||!response.body)throw Object.assign(Error('Font image unavailable'),{status:response.status});
   if(Number(response.headers.get('content-length'))>maxGlyphBytes)throw Error('Font image exceeds limit');
   const reader=response.body.getReader(),chunks=[];
   let length=0;
@@ -182,28 +198,41 @@ async function fetchGlyph(id,fetcher,signal){
   return bytes;
  }finally{clearTimeout(timer);signal.removeEventListener('abort',abort);}
 }
-export async function prepareStudioGlyphs(ids,{job,done=1,total=ids.length+2,fetcher=fetch,validate=validateGlyph}={}){
- const files=new Map(),controller=new AbortController(),parent=job?.signal;
+export async function prepareStudioGlyphs(ids,{projectId,job,done=1,total=ids.length+2,fetcher=fetch,validate=validateGlyph}={}){
+ if(ids.length&&!scratchID(projectId))throw fontError('フォントの公開作品IDが無効です。');
+ const files=new Map(),missing=new Set(),controller=new AbortController(),parent=job?.signal;
+ const deadline=AbortSignal.timeout(18_000);
  const cancel=()=>controller.abort(parent.reason);
  parent?.addEventListener('abort',cancel,{once:true});
  let size=0;
  try{
   checkpoint(parent);
   await batch(ids,async(id,signal)=>{
+   const request=AbortSignal.any([signal,deadline]);
    try{
-    const bytes=await fetchGlyph(id,fetcher,signal);checkpoint(signal);
+    let bytes;
+    for(let attempt=0;attempt<2;attempt++){
+     try{bytes=await fetchGlyph(projectId,id,fetcher,request);break;}
+     catch(error){
+      if(request.aborted||attempt!==0||error.status&&![500,502,503,504].includes(error.status))throw error;
+     }
+    }
+    checkpoint(request);
     const dimensions=pngGlyphDimensions(bytes);
     if(!dimensions)throw Error('Font image is not a small PNG');
-    await validate(bytes,dimensions,signal);checkpoint(signal);
+    await validate(bytes,dimensions,request);checkpoint(request);
+    if(size+bytes.byteLength>maxGlyphPackBytes)throw Error('Pack font data exceeds limit');
     size+=bytes.byteLength;
-    if(size>maxGlyphPackBytes)throw Error('Pack font data exceeds limit');
-    files.set(id,bytes.buffer);job?.progress(++done,total);
+    files.set(id,bytes.buffer);
    }catch(error){
     if(signal.aborted)throw error;
-    throw fontError('このPackageのフォント画像を取り込めませんでした。',error);
-   }
+    // Glyphs are optional decoration; one failed immutable bitmap must not
+    // invalidate a playable chart. Persist only verified bytes, report fallback,
+    // and never try again while drawing or playing.
+    missing.add(id);
+   }finally{job?.progress(++done,total);}
   },controller);
-  return files;
+  return {files,missing};
  }finally{parent?.removeEventListener('abort',cancel);}
 }
 
@@ -211,10 +240,10 @@ export async function prepareStudioGlyphs(ids,{job,done=1,total=ids.length+2,fet
 // before the Package and all its Maps are visible or written to one storage transaction.
 export async function preparePackageAudio(parsed,archive,{job,validate=probe}={}){
  const {readPackagedAudio}=await import('./package-formats.mjs');
- const refs=new Map();
+ const refs=new Map(),proofs=recordingProofCandidates();
  for(const chart of parsed.charts){
   const ref=parsed.maps[chart.songRow]?.media;
-  if(ref)refs.set(JSON.stringify([ref.kind,ref.entry,ref.member]),{ref,title:chart.title});
+  if(ref)refs.set(packagedRecordingKey(ref),{ref,title:chart.title});
  }
  const controller=new AbortController(),parent=job?.signal,cancel=()=>controller.abort(parent.reason);
  parent?.addEventListener('abort',cancel,{once:true});
@@ -227,13 +256,21 @@ export async function preparePackageAudio(parsed,archive,{job,validate=probe}={}
    try{
     const recording=await readPackagedAudio(archive,ref,signal);
     if(!recording?.size)throw Error('録音がありません。');
-    checkpoint(signal);await validate(await recording.arrayBuffer(),signal);checkpoint(signal);
+    checkpoint(signal);const duration=await validate(await recording.arrayBuffer(),signal);checkpoint(signal);
+    if(ref.kind==='ndnt'&&(!Number.isFinite(duration)||Math.abs(duration*1000-ref.durationMs)>48||duration*1000+1<ref.lastEventMs))
+     throw Error('収録されたAACと譜面の時間が一致しません。');
+    proofs.add(packagedRecordingKey(ref),recording);
     job?.progress(++done,total);
    }catch(error){
     if(signal.aborted)throw error;
     throw Error(title+' の音源を取り込めません。',{cause:error});
    }
   },controller);
-  return {recordings:new Map(),total,done};
+  return {recordings:new Map(),validated:proofs.found,total,done};
  }finally{parent?.removeEventListener('abort',cancel);}
 }
+
+export const packagedRecordingKey=ref=>JSON.stringify([ref.kind,ref.entry,ref.member]);
+
+// The same local decoder for ordinary imports and transferred recordings.
+export {probe as validateRecordingBytes};

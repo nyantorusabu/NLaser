@@ -1,8 +1,5 @@
-// Re:LASER reserves a four-second preparation before beat 0 when a chart
-// starts (Scratch counted CHART.ms up from -4000). The port plays the
-// recording normally from its own beginning and schedules it for
-// max(200 ms, 4 s - chart offset), the same margin as the original game.
-export const RELASER_PREROLL_SECONDS = 4;
+// Scratch 2.17 used four wall-clock seconds. Ne:Laser's preparation follows
+// four musical beats; no Scratch-style pitch fast-forward.
 const SCHEDULE_AHEAD_SECONDS = .2;
 
 // Resume from pause counts in four beats at the paused position's BPM.
@@ -90,45 +87,36 @@ export function resumeLeadInMs(bpm, tempo = [], beat = 0, beats = LEAD_IN_BEATS,
   return Math.min(max, Math.max(min, raw));
 }
 
-// Four-beat count-in from beat 0 (bounded). Kept as a convenient alias of the
-// same bounded beat-span used when resuming from pause.
+// Initial preparation and pause/resume use the same four-beat span.
 export function leadInMs(bpm, tempo = [], beats = LEAD_IN_BEATS, options = {}) {
   return resumeLeadInMs(bpm, tempo, 0, beats, options);
 }
 
-// Scratch's CHART.ms counted up from -4000; its music starts when CHART.ms
-// reaches -CHART.offset. WASM note times are relative to audio zero and
-// already include the authored offset. Both need the same audio origin.
-export function musicStartTime(contextTime, chartOffsetMs, imported) {
-  if (!imported) return contextTime + SCHEDULE_AHEAD_SECONDS;
-  const offset = Number.isFinite(Number(chartOffsetMs)) ? Number(chartOffsetMs) : 0;
-  return contextTime + Math.max(SCHEDULE_AHEAD_SECONDS, RELASER_PREROLL_SECONDS - offset / 1000);
+// Keep the visual pips and audible cues on the same tempo marker boundaries.
+export function resumeCountInPlan(bpm,tempo=[],beat=0){
+  const totalMs=resumeLeadInMs(bpm,tempo,beat),raw=tempoBeatSpanMs(bpm,tempo,beat);
+  const cueMs=Array.from({length:LEAD_IN_BEATS},(_,i)=>
+    Number.isFinite(raw)&&raw>0?tempoBeatSpanMs(bpm,tempo,beat,i)*totalMs/raw:i*totalMs/LEAD_IN_BEATS);
+  return {totalMs,cueMs};
 }
 
-// SKIP INTRO: Re:LASER's Scratch build fast-forwards through the intro by
-// raising the pitch and then slowing down to align. This port never
-// fast-forwards: the recording starts directly at the audio position that
-// still leaves the original four-second preparation before the skip point
-// (`skipMs` chart milliseconds after beat 0), with the same 200 ms
-// schedule-ahead minimum as a normal start. `audioOrigin` is the context time
-// of audio zero, so playbackTimeMs() and SFX cues use one coherent epoch:
-// at `contextTime + 4 s` the chart time equals `skipMs`, and during the
-// preparation the chart clock runs from `skipMs - 4000`. A skip target past
-// the recording (or on the practice meter / non-imported chart) falls back to
-// the normal start clock.
-export function skipIntroStart(contextTime, chartOffsetMs, skipMs, imported = true, audioDurationMs = Infinity) {
+// Music, note times and scheduled hit sounds use one audio-zero origin.
+// Authored offset stays separate from both input calibration and SFX offset.
+export function skipIntroStart(contextTime, chartOffsetMs, skipMs, imported = true, audioDurationMs = Infinity,
+    {bpm=FALLBACK_BPM,tempo=[],targetBeat=0}={}) {
   const offset = Number.isFinite(Number(chartOffsetMs)) ? Number(chartOffsetMs) : 0;
   const requested = Number.isFinite(Number(skipMs)) ? Math.max(0, Number(skipMs)) : 0;
   const duration = Number.isFinite(Number(audioDurationMs)) && audioDurationMs > 0 ? Number(audioDurationMs) : Infinity;
-  if (!imported || requested <= 0 || offset + requested > duration) {
-    const musicStart = musicStartTime(contextTime, offset, imported);
-    return { startAt: musicStart, audioStartMs: 0, audioOrigin: musicStart, skipMs: 0 };
-  }
-  const targetAudioMs = offset + requested;
-  const startAt = contextTime + Math.max(SCHEDULE_AHEAD_SECONDS, RELASER_PREROLL_SECONDS - targetAudioMs / 1000);
-  const audioStartMs = Math.max(0, targetAudioMs - (RELASER_PREROLL_SECONDS - SCHEDULE_AHEAD_SECONDS) * 1000);
-  const audioOrigin = startAt - audioStartMs / 1000;
-  return { startAt, audioStartMs, audioOrigin, skipMs: requested };
+  const skip=imported&&requested>0&&offset+requested<=duration?requested:0;
+  const prepare=imported?resumeLeadInMs(bpm,tempo,skip?targetBeat:0)/1000:SCHEDULE_AHEAD_SECONDS;
+  const targetAudioMs=offset+skip;
+  // Early audio or the skipped passage can contribute to preparation. For
+  // normal Play always start the recording at sample zero, never cut an intro
+  // just because the chart puts beat 0 further into the audio.
+  const audioStartMs=skip?Math.max(0,targetAudioMs-(prepare-SCHEDULE_AHEAD_SECONDS)*1000):0;
+  const startAt=imported?contextTime+Math.max(SCHEDULE_AHEAD_SECONDS,prepare-targetAudioMs/1000):contextTime+SCHEDULE_AHEAD_SECONDS;
+  return {startAt,audioStartMs,audioOrigin:startAt-audioStartMs/1000,skipMs:skip,
+    prepareMs:prepare*1000};
 }
 
 export function playbackTimeMs(adjustedContextTime, musicStart, inputOffsetMs) {
@@ -140,4 +128,47 @@ export function playbackTimeMs(adjustedContextTime, musicStart, inputOffsetMs) {
 export function playEntryOpacity(elapsedSeconds) {
   const progress = Math.max(0, Math.min(1, elapsedSeconds / .375));
   return Math.floor(255 * (1 - progress)) / 255;
+}
+
+// Output correlation may be absent or use a different epoch (observed WPE).
+// In either case use the same native AudioContext clock, never an invented timer.
+// Performance timestamps far in the future cannot identify a sample already presented.
+export function presentedContextTime(contextNow,performanceNow,timestamp){
+ const rendered=Number.isFinite(contextNow)&&contextNow>=0?contextNow:0;
+ const {contextTime,performanceTime}=timestamp??{};
+ if(!Number.isFinite(contextTime)||contextTime<=0||contextTime>rendered||
+    !Number.isFinite(performanceTime)||performanceTime<=0||!Number.isFinite(performanceNow))return rendered;
+ const age=performanceNow-performanceTime;
+ if(age< -50||age>10_000)return rendered;
+ return Math.max(0,Math.min(rendered,contextTime+age/1000));
+}
+
+// First actual input note on the judge's authored clock. No hit test, judgement,
+// prediction from scroll distance, or beat-clock reimplementation here.
+export function firstNoteCountPlan(records,beatTime,isPlayable=()=>true){
+  let first;
+  for(const n of records)if(Number.isFinite(n.beat)&&Number.isFinite(n.time)&&isPlayable(n)&&(!first||n.time<first.time))first=n;
+  if(!first)return null;
+  const times=Array.from({length:LEAD_IN_BEATS},(_,i)=>Number(beatTime(first.beat-LEAD_IN_BEATS+i)));
+  if(!times.every((v,i)=>Number.isFinite(v)&&(i===0||times[i-1]<v))||!(times.at(-1)<first.time))return null;
+  return {times,end:first.time};
+}
+
+// Fresh starts may need more pre-audio time if the four preceding beats
+// exceed the existing preparation (e.g. a tempo change exactly on beat 0).
+// A seek / mid-play entry never moves the transport: only future beats count.
+export function initialCountSchedule(clock,plan,epoch,allowPrepare){
+ if(!plan)return {clock,display:null};
+ const earliest=clock.audioOrigin+plan.times[0]/1000;
+ const shift=allowPrepare?Math.max(0,epoch-earliest):0;
+ const origin=clock.audioOrigin+shift;
+ const steps=plan.times.map((ms,i)=>({digit:LEAD_IN_BEATS-i,when:origin+ms/1000}))
+   .filter(c=>c.when>=epoch-1e-7);
+ return {clock:shift?{...clock,startAt:clock.startAt+shift,audioOrigin:origin,prepareMs:clock.prepareMs+shift*1000}:clock,
+   display:steps.length?{steps,end:origin+plan.end/1000}:null};
+}
+export function firstCountDigit(display,at){
+ if(!display||!Number.isFinite(at)||at>=display.end-1e-7)return 0;
+ for(let i=display.steps.length-1;i>=0;i--)if(at>=display.steps[i].when-1e-7)return display.steps[i].digit;
+ return 0;
 }

@@ -1,4 +1,4 @@
-import {wav} from './scratch-audio-fixture.mjs';
+import {routeScratchFixtureAudio} from './scratch-audio-fixture.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -16,12 +16,11 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' paints the original 
  }).listen(0,'127.0.0.1');
  t.after(()=>server.close());await once(server,'listening');
  const {chromium,webkit}=await import(pathToFileURL(join(dependencies,'playwright-core/index.mjs')));
- const {default:chrome}=await import(pathToFileURL(join(dependencies,'@sparticuz/chromium/build/index.js')));
- const browser=engine==='Chromium'?await chromium.launch({executablePath:await chrome.executablePath(),args:chrome.args}):
+ const chromePath=process.env.RELASER_CHROMIUM_PATH||(engine==='Chromium' ? await (await import(pathToFileURL(join(dependencies,'@sparticuz/chromium/build/index.js')))).default.executablePath():null);
+ const browser=engine==='Chromium'?await chromium.launch({executablePath:chromePath,args:['--no-sandbox','--disable-dev-shm-usage']}):
   await webkit.launch({executablePath:wpe});
  t.after(()=>browser.close());
  const page=await browser.newPage({viewport:{width:480,height:360},deviceScaleFactor:1,reducedMotion:'no-preference'});
- await page.route('https://**',route=>route.abort());
  const errors=[];page.on('pageerror',error=>errors.push(error.message));
  await page.addInitScript(()=>{
   localStorage.setItem('rustlaser-screen-mode','scratch');
@@ -34,6 +33,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' paints the original 
   const isPicker=ctx=>ctx.canvas.id==='picker-canvas';
   proto.drawImage=function(asset){
    if(this.canvas.id==='title-canvas'&&(asset.naturalWidth||asset.width)===47)window.landingTitleReady=true;
+   if(this.canvas.id==='title-canvas'&&(asset.naturalWidth||asset.width)===656)window.lastIconClock=clock;
    return originals.drawImage.apply(this,arguments);
   };
   proto.fillRect=function(x,y,w,h){
@@ -60,11 +60,21 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' paints the original 
   return page.evaluate(at=>window.landingFrames.filter(r=>r.at===at&&r.phase==='packs').at(-1),at);
  };
  const near=(actual,expected)=>assert.ok(Math.abs(actual-expected)<.001,actual+' ≈ '+expected);
- await page.route('https://assets.scratch.mit.edu/**',r=>r.fulfill({body:wav,contentType:'audio/wav',headers:{'Access-Control-Allow-Origin':'*'}}));
+ await routeScratchFixtureAudio(page);
  await page.goto('http://127.0.0.1:'+server.address().port);
  await page.waitForFunction(()=>window.landingTitleReady,null,{polling:25,timeout:20000});
  await phase('title');await advance(3000);await armed();
- await page.locator('#start').click({timeout:20000});await advance(3801);await phase('packs');
+ await page.locator('#start').click({timeout:20000});
+ // Scratch 2.17 TITLE.draw.sub/l=: at t=.75 s the centered solid interior
+ // covers this viewport. Exercise actual pixels, not just the transform.
+ await advance(3750);
+ await page.waitForFunction(()=>window.lastIconClock===3750,null,{polling:25});
+ const samples=await page.locator('#title-canvas').evaluate(c=>{
+  const ctx=c.getContext('2d');return [[10,10],[240,180],[470,340],[474,350]].map(
+   ([x,y])=>[...ctx.getImageData(x,y,1,1).data].slice(0,3));
+ });
+ assert.deepEqual(samples,Array.from({length:4},()=>[170,204,255]));
+ await advance(3801);await phase('packs');
  let f=await frame(3801);
  assert.equal(f.locked,true);assert.equal(f.ring.diameter,300);assert.equal(f.ring.points.length,20);
  assert.deepEqual(f.ring.points[0],[240,30]);

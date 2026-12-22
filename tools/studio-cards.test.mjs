@@ -1,19 +1,17 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {studioCardMetadata,studioPage,studioTitleLines} from '../web/studio.mjs';
+import {scratchImageURL} from '../web/scratch-relay.mjs';
 
-test('NYADDON cards use case-sensitive title cleanup and full titles',()=>{
- const source={id:4321,creator_id:9876,username:'ExampleAuthor',
-  title:'　音ゲー：ZERONEIII ZERONEⅢ ZERONE ReLASER [] One:Two:Three　'};
- assert.deepEqual(studioCardMetadata(source),{
-  id:4321,title:'One:Two:Three',author:'ExampleAuthor',cardAuthor:'ExampleAu',
-  thumbnail:'https://trampoline.turbowarp.org/thumbnails/4321?width=240&height=180',
-  avatar:'https://trampoline.turbowarp.org/avatars/9876?width=32&height=32',
- });
- assert.equal(studioCardMetadata({id:1,title:'123456789:文'}).title,'123456789:文');
- assert.equal(studioCardMetadata({id:1,title:'123456789🎵文'}).title,'123456789🎵文');
- assert.equal(studioCardMetadata({id:1,title:'relaser [光]：残る'}).title,'relaser [光]残る');
- assert.equal(studioCardMetadata({id:1,title:'ReLASER： []'}).title,'Scratch #1');
+test('NYADDON cards preserve the title/author chosen by the index and validate scoped media',()=>{
+ const card={id:4321,title:'One:Two:Three',author:'ExampleAuthor',cardAuthor:'ExampleAu',
+  thumbnail:'/api/relay/scratch/thumbnails/4321',avatar:'/api/relay/scratch/avatars/9876'};
+ assert.deepEqual(studioCardMetadata(card),card);
+ assert.equal(studioCardMetadata({...card,thumbnail:'/api/relay/scratch/thumbnails/4'}).thumbnail,null);
+ for(const url of ['https://bad.invalid/api/relay/scratch/thumbnails/1','//bad.invalid/x','/api/relay/scratch/thumbnails/1?token=bad',
+  '/api/relay/scratch/thumbnails/1\n','/api/relay/scratch/thumbnails/9007199254740992','/api/relay/scratch/projects/1'])
+  assert.equal(scratchImageURL(url),null);
+ assert.equal(scratchImageURL(card.avatar),'https://ne-api.nyaitter.jp'+card.avatar);
 });
 
 test('full titles longer than the old limits are preserved and wrapped without splitting emoji',()=>{
@@ -25,29 +23,28 @@ test('full titles longer than the old limits are preserved and wrapped without s
  assert.equal(lines.join(''),full);
 });
 
-test('catalog artwork comes only from validated public IDs, with no extra catalog fetch',async()=>{
+test('catalog artwork is optional and no arbitrary hosts come from public data',async()=>{
  const requests=[];
  const {projects}=await studioPage(async(url,limit,timeout,options)=>{
-  requests.push(url);
-  assert.equal(options.credentials,'omit');assert.equal(options.redirect,'error');
-  return [
-   {id:7,creator_id:'https://any.invalid',title:'Only data',image:'https://any.invalid/abc'},
-   {id:'7',title:'Not a numeric ID'},null,
-   {id:9007199254740992,title:'Unsafe ID'},
-  ];
+  requests.push(url);assert.equal(options.credentials,'omit');assert.equal(options.redirect,'error');
+  return {projects:[{id:7,title:'Only data',thumbnail:'/api/relay/scratch/thumbnails/7',avatar:'https://any.invalid/abc'},
+   {id:'7',title:'Not a numeric ID'},null,{id:9007199254740992,title:'Unsafe ID'}],nextOffset:null,exhausted:true};
  },0);
  assert.equal(requests.length,1);
  assert.equal(projects.length,1);assert.equal(projects[0].avatar,null);
- assert.equal(projects[0].thumbnail,'https://trampoline.turbowarp.org/thumbnails/7?width=240&height=180');
+ assert.equal(projects[0].thumbnail,'/api/relay/scratch/thumbnails/7');
  assert.equal(JSON.stringify(projects).includes('any.invalid'),false);
 });
 
-test('the exact end is distinguishable from a safety-limited full page',async()=>{
- const last=Array.from({length:24},(_,i)=>({id:i+1,title:'BeatMap '+i}));
- const limited=await studioPage(async()=>last,2400);
- assert.equal(limited.nextOffset,null);
- assert.equal(limited.exhausted,false);
- const exhausted=await studioPage(async()=>last.slice(0,23),2400);
- assert.equal(exhausted.nextOffset,null);
- assert.equal(exhausted.exhausted,true);
+test('end, safety-limited result and mismatched snapshots are distinct',async()=>{
+ const snapshot='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',q='猫とレーザー';
+ const projects=Array.from({length:24},(_,i)=>({id:i+1,title:'BeatMap '+i}));
+ const fetcher=(url,exhausted=false)=>{
+  const u=new URL(url);assert.equal(u.searchParams.get('snapshot'),snapshot);assert.equal(u.searchParams.get('q'),q);
+  return {projects,nextOffset:null,exhausted,snapshot};
+ };
+ const limited=await studioPage(u=>fetcher(u),2400,{q,snapshot});
+ assert.equal(limited.nextOffset,null);assert.equal(limited.exhausted,false);
+ assert.equal((await studioPage(u=>fetcher(u,true),2400,{q,snapshot})).exhausted,true);
+ await assert.rejects(studioPage(async()=>({projects,nextOffset:null,exhausted:true}),24,{q,snapshot}),/無効/);
 });

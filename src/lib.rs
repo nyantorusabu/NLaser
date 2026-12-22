@@ -1,3 +1,4 @@
+mod build_version;
 mod camera_events;
 mod links;
 mod menu_motion;
@@ -25,17 +26,32 @@ struct Feedback { kind: u8, from: usize, to: usize, fraction: f64 }
 
 fn clock(markers: &[Marker], at: f64) -> f64 {
     let i = markers.partition_point(|m| m.at <= at).saturating_sub(1);
-    let m = markers[i];
-    m.base + (at - m.at) * m.value
+    let anchor = clock_anchor(markers, i);
+    anchor.base + (at - anchor.at) * markers[i].value
 }
-fn prepare(markers: &mut [Marker]) {
+fn clock_anchor(markers: &[Marker], i: usize) -> Marker {
+    // The initial marker is a sentinel far from ordinary chart beats.
+    // Evaluate its segment backwards from the first real boundary instead.
+    markers[if i == 0 && markers.len() > 1 { 1 } else { i }]
+}
+fn prepare(markers: &mut Vec<Marker>) {
     markers.sort_by(|a, b| a.at.total_cmp(&b.at));
-    for i in 1..markers.len() {
+    let mut zero = markers.partition_point(|m| m.at <= 0.) - 1;
+    if markers[zero].at != 0. {
+        zero += 1;
+        markers.insert(zero, Marker { at: 0., value: markers[zero - 1].value, base: 0. });
+    }
+    // Anchor the integral at zero. Starting at the distant sentinel and
+    // subtracting its origin erases small deltas before fast scroll events.
+    markers[zero].base = 0.;
+    for i in (0..zero).rev() {
+        let next = markers[i+1];
+        markers[i].base = next.base - (next.at - markers[i].at) * markers[i].value;
+    }
+    for i in zero+1..markers.len() {
         let p = markers[i-1];
         markers[i].base = p.base + (markers[i].at - p.at) * p.value;
     }
-    let origin = clock(markers, 0.);
-    for m in markers { m.base -= origin; }
 }
 #[derive(Default)]
 struct Engine {
@@ -54,6 +70,8 @@ struct Engine {
     judgments: Vec<(usize,u8,usize,f64,u8)>,
     feedback: Vec<Feedback>,
     offset_average: OffsetAverage,
+    touch_notes: Vec<usize>, touch_links: Vec<usize>,
+    touch_started_in: Vec<u64>, judge_serial: u64,
 }
 impl Engine {
     fn configure(&mut self, bpm: f64, offset: f64) {
@@ -83,6 +101,9 @@ impl Engine {
         self.combo=0; self.best=0; self.last=0; self.delta=0.; self.input=0;
         self.last_time=None; self.judgments.clear(); self.feedback.clear();
         self.offset_average=OffsetAverage::default();
+        self.touch_notes.clear(); self.touch_links.clear();
+        self.judge_serial=0;
+        self.touch_started_in.clear();self.touch_started_in.resize(self.links.edges.len(),0);
         for n in &mut self.notes { n.state=0; n.handled=false; }
         self.active.clear();
         self.expired_unblocked.clear();
@@ -137,7 +158,10 @@ impl Engine {
         // The fifth field lets the timing bar keep manual presses and tap misses
         // while excluding Long continuation/completion/target misses.
         self.judgments.push((note,kind,log_note,delta,source));
-        if kind!=4 {self.feedback.push(Feedback{kind,from:note,to:note,fraction:0.});}
+        // A held link completion scores but does not create a success label.
+        // Actual presses still show feedback. MISS glyphs come from the
+        // separate head-timeout and broken-link paths to avoid duplicates.
+        if source==1 && kind!=4 {self.feedback.push(Feedback{kind,from:note,to:note,fraction:0.});}
         self.last=kind; self.delta=delta;
         match kind {
             1 => {self.just+=1; self.combo+=1;}
@@ -149,10 +173,11 @@ impl Engine {
     fn lane_hits(mask:u8, center:f64, width:f64)->bool {
         (0..4).any(|k| mask&(1<<k)!=0 && (center-(k as f64+1.)).abs() < (width.max(0.12)+1.)/2.-0.00001)
     }
-    fn start_links(&mut self, from:usize, covered:f64) {
+    fn start_links(&mut self, from:usize, covered:f64, touch:bool) {
         for &i in &self.links.outgoing[from] {
             if self.progress[i]==Progress::Pending {
                 self.progress[i]=Progress::Active(covered);
+                if touch {self.touch_started_in[i]=self.judge_serial;}
                 self.active.push(i);
             }
         }
@@ -170,7 +195,7 @@ impl Engine {
         if kind==1 && !self.notes[to].handled {
             self.notes[to].handled=true;
             self.notes[to].state=1;
-            self.start_links(to,continuation_coverage);
+            self.start_links(to,continuation_coverage,self.touch_started_in[i]!=0);
         } else if self.incoming_open[to]==0 && !self.notes[to].handled {
             if self.links.outgoing[to].is_empty() {
                 self.notes[to].handled=true;
@@ -237,7 +262,7 @@ impl Engine {
         }
         mask
     }
-    fn update_links(&mut self,t:f64,held:u8,half_frame:f64) {
+    fn update_links(&mut self,t:f64,held:u8,half_frame:f64,exact_links:&[usize]) {
         let (mut read,mut written)=(0,0);
         // New outgoing links are appended in source order. Equal-time joints
         // can pass through a chain this frame, but each edge is processed once.
@@ -246,8 +271,15 @@ impl Engine {
             let Progress::Active(last_covered)=self.progress[i] else {continue};
             let to=self.links.edges[i].to;
             let (lane,width)=self.link_geometry(i,t);
-            let covered=Self::lane_hits(held,lane,width);
-            if self.notes[to].time-t<half_frame || self.notes[to].time<=t {
+            let touch=self.touch_started_in[i]!=0;
+            let covered=if touch {exact_links.binary_search(&i).is_ok()} else {Self::lane_hits(held,lane,width)};
+            // Newly started edges have not appeared in the prior painted frame.
+            // After that sample, Note links must stay physically covered in x/y.
+            if touch&&!covered&&self.touch_started_in[i]!=self.judge_serial {
+                let edge=self.links.edges[i];
+                self.feedback.push(Feedback{kind:4,from:edge.from,to,fraction:self.link_fraction(i,t)});
+                self.finish_link(i,4,t,last_covered,None);
+            } else if self.notes[to].time-t<half_frame || self.notes[to].time<=t {
                 self.finish_link(i,1,t,if covered {t} else {last_covered},None);
             } else if covered {
                 self.progress[i]=Progress::Active(t);
@@ -264,9 +296,40 @@ impl Engine {
         }
         self.active.truncate(written);
     }
+    fn touch_candidate(&self,i:usize)->bool {
+        self.notes.get(i).is_some_and(|n| !n.handled && self.incoming_open.get(i)==Some(&0))
+    }
+    fn manual_hit(&mut self,i:usize,t:f64,on_moving_link:bool,touch:bool) {
+        let n=self.notes[i];
+        let dt=t-n.time;
+        let head=n.head||!self.links.outgoing[i].is_empty();
+        let kind=if dt.abs()>FAR {4}
+            else if head||on_moving_link||dt.abs()<=JUST {1}
+            else if dt<0. {2} else {3};
+        if kind==4 {self.miss_note(i,t);}
+        else {
+            self.notes[i].state=kind;
+            self.notes[i].handled=true;
+            self.offset_average.observe_manual_hit(n.time-self.offset,t-self.offset);
+            self.score(i,kind,dt,i,1);
+            if head {self.start_links(i,t,touch);}
+        }
+    }
     fn judge_frame(&mut self,t:f64,held:u8,pressed:u8) {
+        self.judge_inputs(t,held,pressed,&[],&[]);
+    }
+    fn judge_touch_frame(&mut self,t:f64,held:u8,pressed:u8) {
+        let (mut notes,mut links)=(std::mem::take(&mut self.touch_notes),std::mem::take(&mut self.touch_links));
+        notes.sort_unstable();
+        links.sort_unstable();
+        self.judge_inputs(t,held,pressed,&notes,&links);
+        notes.clear();links.clear();
+        self.touch_notes=notes;self.touch_links=links;
+    }
+    fn judge_inputs(&mut self,t:f64,held:u8,pressed:u8,exact_notes:&[usize],exact_links:&[usize]) {
         self.judgments.clear();
         self.feedback.clear();
+        self.judge_serial+=1;
         self.input=held;
         let half_frame=self.last_time.map_or(0.,|previous|(t-previous).max(0.)*0.5);
         self.last_time=Some(t);
@@ -283,39 +346,27 @@ impl Engine {
                 self.miss_note(i,t);
                 continue;
             }
+            let exact=exact_notes.binary_search(&i).is_ok();
             if !self.links.incoming[i].is_empty()&&!self.detached.get(i).copied().unwrap_or(false) {
-                if n.time-t<half_frame && Self::lane_hits(held,n.lane,n.width) {
+                if n.time-t<half_frame && (exact && dt.abs()<=FAR || Self::lane_hits(held,n.lane,n.width)) {
                     self.notes[i].handled=true;
                     self.notes[i].state=1;
-                    self.start_links(i,t);
+                    self.start_links(i,t,exact);
                 }
                 continue;
             }
+            if exact {self.manual_hit(i,t,false,true);continue;}
             for (k,limit) in ceiling.iter_mut().enumerate() {
                 let bit=1<<k;
                 if pressed&bit==0 || n.time>*limit || !Self::lane_hits(bit,n.lane,n.width) {continue}
                 let on_moving_link=moving&bit!=0;
                 if on_moving_link && dt.abs()>FAR {continue}
                 *limit=n.time;
-                let head=n.head||!self.links.outgoing[i].is_empty();
-                let kind=if dt.abs()>FAR {4}
-                    else if head||on_moving_link||dt.abs()<=JUST {1}
-                    else if dt<0. {2} else {3};
-                if kind==4 {
-                    self.miss_note(i,t);
-                } else {
-                    self.notes[i].state=kind;
-                    self.notes[i].handled=true;
-                    // @z/@C/@G/@U: an actual manual JUST/FAR or a linked head.
-                    // Score and link continuation do not consume the calibration.
-                    self.offset_average.observe_manual_hit(n.time-self.offset, t-self.offset);
-                    self.score(i,kind,dt,i,1);
-                    if head {self.start_links(i,t);}
-                }
+                self.manual_hit(i,t,on_moving_link,false);
                 break;
             }
         }
-        self.update_links(t,held,half_frame);
+        self.update_links(t,held,half_frame,exact_links);
     }
     fn press(&mut self,k:u8,t:f64) {
         if k<4 {self.judge_frame(t,self.input|1<<k,1<<k);}
@@ -350,6 +401,20 @@ macro_rules! state { ($name:ident,$($body:tt)*)=>{ ENGINE.with(|e| {let mut borr
 #[no_mangle] pub extern "C" fn tick(t:f64,mask:u8) {state!(e,e.judge_frame(t,mask,0))}
 #[no_mangle] pub extern "C" fn press(k:u8,t:f64) {state!(e,e.press(k,t))}
 #[no_mangle] pub extern "C" fn judge_frame(t:f64,held:u8,pressed:u8) {state!(e,e.judge_frame(t,held,pressed))}
+#[no_mangle] pub extern "C" fn touch_note_candidate(i:usize)->bool {state!(e,e.touch_candidate(i))}
+#[no_mangle] pub extern "C" fn touch_note_window_ms()->f64 {MISS}
+#[no_mangle] pub extern "C" fn touch_link_active(i:usize)->bool {
+    state!(e, e.touch_started_in.get(i).is_some_and(|&frame|frame!=0) && matches!(e.progress.get(i),Some(Progress::Active(_))))
+}
+
+#[no_mangle] pub extern "C" fn touch_note_press(i:usize) {
+    state!(e, if i<e.notes.len() && e.touch_notes.len()<32 {e.touch_notes.push(i)})
+}
+#[no_mangle] pub extern "C" fn touch_link_cover(i:usize) {
+    state!(e, if i<e.links.edges.len() && e.touch_links.len()<32 {e.touch_links.push(i)})
+}
+#[no_mangle] pub extern "C" fn judge_touch_frame(t:f64,held:u8,pressed:u8) {state!(e,e.judge_touch_frame(t,held,pressed))}
+
 #[no_mangle] pub extern "C" fn stat(k:u8)->u32 {state!(e,match k {0=>e.just,1=>e.far,2=>e.miss,3=>e.combo,4=>e.best,5=>e.last as u32,_=>0})}
 // Visual feedback consumes events from the exact judgment frame, not from note scans.
 // Scratch does not show results while a backward-link revisit is outstanding.
@@ -379,7 +444,10 @@ macro_rules! state { ($name:ident,$($body:tt)*)=>{ ENGINE.with(|e| {let mut borr
 #[no_mangle] pub extern "C" fn chart_beat(time:f64)->f64 {state!(e,{
     let ms=time-e.offset;
     let index=e.tempo.partition_point(|m|m.base<=ms).saturating_sub(1);
-    e.tempo.get(index).map_or(f64::NAN, |m|m.at+(ms-m.base)/m.value)
+    e.tempo.get(index).map_or(f64::NAN, |m|{
+        let anchor=clock_anchor(&e.tempo,index);
+        anchor.at+(ms-anchor.base)/m.value
+    })
 })}
 #[no_mangle] pub extern "C" fn position(time:f64)->f64 {state!(e,clock(&e.speed,time-e.offset))}
 // Guide positions follow the same BPM and scroll conversions as notes.
@@ -392,6 +460,26 @@ macro_rules! state { ($name:ident,$($body:tt)*)=>{ ENGINE.with(|e| {let mut borr
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chart_clocks_anchor_at_zero_even_with_a_short_fast_scroll() {
+        let mut e=Engine::default();
+        e.configure(165.,125.);
+        let ms_per_beat=60_000./165.;
+        for (at,value) in [(-2.,2.),(-1.,1.),(60.,99_999.),(60.001,0.)] {
+            e.speed.push(Marker{at,value,base:0.});
+        }
+        e.compile();
+        let at=|beat|clock(&e.speed,clock(&e.tempo,beat));
+        let close=|a:f64,b:f64|assert!((a-b).abs()<1e-8,"{a} != {b}");
+        close(at(-3.),-4.*ms_per_beat);
+        close(at(-1.5),-2.*ms_per_beat);
+        close(at(0.),0.);
+        close(at(1.),ms_per_beat);
+        let fast_end=60.*ms_per_beat+(60.001*ms_per_beat-60.*ms_per_beat)*99_999.;
+        close(at(60.001),fast_end);
+        close(at(61.),fast_end);
+    }
 
     #[test]
     fn offset_records_regular_far_and_manual_head_but_not_hold_end_miss_or_repeat() {
@@ -530,6 +618,85 @@ mod tests {
         assert!(sources.contains(&(0,4)));
         assert!(sources.iter().any(|&(note,source)|note==1&&source==4));
         assert!(sources.iter().any(|&(note,source)|note==2&&source==3));
+    }
+
+    #[test]
+    fn projected_touch_uses_exact_note_even_with_a_same_lane_same_time_chord() {
+        let mut e=Engine::default();
+        e.configure(120.,0.);
+        for lane in [1.,1.,2.] {
+            e.notes.push(Note{beat:2.,time:0.,z:0.,lane,width:1.,head:false,state:0,handled:false});
+        }
+        e.compile();
+        assert!(e.touch_candidate(1));
+        e.touch_notes.extend([1,1]); // duplicates do not double-score the same note
+        e.judge_touch_frame(1000.,2,2); // independently use the keyboard on lane 2
+        assert_eq!(e.notes.iter().map(|n|n.state).collect::<Vec<_>>(),vec![0,1,1]);
+        assert!(!e.touch_candidate(1));
+        e.judge_touch_frame(1001.,0,0);
+        assert_eq!(e.just,2);
+        e.judge_frame(1140.,0,0);
+        assert_eq!((e.just,e.miss),(2,1));
+    }
+
+    #[test]
+    fn direct_long_requires_exact_coverage_after_the_head_even_before_legacy_grace_expires() {
+        let mut e=Engine::default();
+        e.configure(120.,0.);
+        for (beat,lane) in [(2.,1.),(2.15,2.),(3.,1.),(3.15,2.)] {
+            e.notes.push(Note{beat,time:0.,z:0.,lane,width:1.,head:false,state:0,handled:false});
+        }
+        e.pairs.extend([(0,1),(2,3)]);e.compile();
+        e.touch_notes.push(0);e.judge_touch_frame(1000.,0,0);
+        assert!(matches!(e.progress[0],Progress::Active(_)));
+        e.touch_links.push(1);e.judge_touch_frame(1020.,1,0);
+        assert_eq!((e.just,e.miss),(1,1),"neither another exact edge nor a lane mask holds a direct link");
+        e.judge_frame(1500.,1,1);
+        e.judge_frame(1520.,0,0);
+        e.judge_frame(1575.,0,0);
+        assert_eq!((e.just,e.miss),(3,1),"legacy lane/keyboard links retain the original grace and completion");
+    }
+
+    fn held_chain() -> Engine {
+        let mut e=Engine::default();
+        e.configure(120.,0.);
+        for beat in [1.,2.,3.,4.] {
+            e.notes.push(Note{beat,time:0.,z:0.,lane:1.,width:1.,head:false,state:0,handled:false});
+        }
+        e.pairs.extend([(0,1),(1,2),(2,3)]);
+        e.compile();
+        e
+    }
+
+    #[test] fn held_link_success_counts_but_only_manual_taps_show_a_success_glyph() {
+        let mut e=held_chain();
+        e.judge_frame(490.,1,0); // held without a new press is not a new head
+        assert_eq!(e.just,0);
+        e.judge_frame(500.,1,1);
+        assert_eq!(e.feedback.iter().map(|f|f.kind).collect::<Vec<_>>(),vec![1]);
+        for ms in (520..=2000).step_by(20) {
+            e.judge_frame(f64::from(ms),1,0);
+            assert!(e.feedback.is_empty(),"held success popup at {ms}ms");
+        }
+        assert_eq!((e.just,e.far,e.miss,e.combo),(4,0,0,4));
+        assert_eq!(e.judgments[0].4,2);
+    }
+
+    #[test] fn a_broken_link_retains_miss_and_a_held_joint_restarts_without_a_press() {
+        let mut e=held_chain();
+        e.judge_frame(500.,1,1);
+        let mut miss_popup=false;
+        for ms in (520..=780).step_by(20) {
+            e.judge_frame(f64::from(ms),0,0);
+            miss_popup|=e.feedback.iter().any(|f|f.kind==4);
+        }
+        assert!(miss_popup);
+        assert_eq!((e.miss,e.combo),(1,0));
+        for ms in (800..=2000).step_by(20) {
+            e.judge_frame(f64::from(ms),1,0);
+        }
+        assert_eq!((e.just,e.far,e.miss,e.combo),(3,0,1,2));
+        assert_eq!(e.judgments[0].4,2);
     }
 
     #[test] fn skip_before_passes_notes_without_judgement_and_detaches_crossing_links() {
