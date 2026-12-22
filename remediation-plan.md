@@ -242,6 +242,45 @@
   floating windows outside it.
 - Tests: `ui-style-browser`, `ui-fixes-browser`, `editor-styles-undo-browser`
   plus screenshot comparison against the 1.0.2 reference screens.
+- WS4 (remediation `muse/remediation-1222`, 2026-12-23): landed in three
+  commits. `34376bd`: single `#88ddff` accent, `#99d9f9`/`#bfbfbd` dropped
+  from NODENOTE style code, `web/nodenote-style.mjs` (palette, chrome,
+  window frame, N button, search match, spanner). `349a363`: picker search
+  field, difficulty-card hover + spanner (spanner opens the editor),
+  picker window frame, ink settings header, FILTER ink header.
+  `25061c6`: title N button + NODENOTE brand, in-screen play window frame
+  with restart button, nodenote pause/result branches (B4 modal kept).
+  `deaf5a2`: parameterised craft module (`web/nodenote-craft.mjs`,
+  resize/rotate/bend/subdivide/flip/random; intersect stays one-shot),
+  thumbnail helper, craft panel in `web/editor-panels.mjs`.
+  Editor-stage wiring (inventory row, thumbnail dock, hit targets, panel
+  wiring) and its tests are implemented in the working tree and saved in
+  `~/workspace/ws4-commit4-deferred/` (full-file copies + README) but NOT
+  yet committed: they depend on WS3's uncommitted editor rewrite
+  (`editorHitTargets`/`activateTool`/`hitDisabled` absent from HEAD) and
+  a parallel-lane commit overwrote the working-tree file once, so the
+  edits were re-applied from the saved diff and verified (subset 30 pass,
+  0 fail, 6 skipped). They land once WS3's rewrite is committed.
+  Evidence at the time: full suite 609 tests, 380 pass, 2 fail (both
+  pre-existing song-audio-grouping), 227 skipped, vs baseline 542/310/3/
+  225; cargo 35 pass, 0 fail; `node tools/package.mjs` exit 0;
+  `sh build.sh` stops at `original-pack` (RELASER_REFERENCE unset,
+  pre-existing environment limit). Live-browser feel is unconfirmed:
+  browser tests skip/fail in this shell for the pre-existing
+  egress-proxy reason.
+- Unconfirmed (user judgment): the reference source itself defines
+  `--nn-p-accent:#99d9f9` (select-panel tab/list strip) and
+  `--nn-u-button-bg:#bfbfbd` (default button background), and
+  `content/editor.js` uses `#bfbfbd` for the seek track and UI lines —
+  against the task premise that `#99d9f9` is wrong and `#bfbfbd` does
+  not exist in the real palette. Implemented per the task (`#88ddff`
+  only); whether the panel-strip role should stay `#99d9f9` per the
+  real source is pending the user's call.
+- Mapping notes: the real ↻ resets the play window position; with no
+  movable window in-screen, the in-screen equivalent is restarting the
+  chart from the beginning. The real inventory holds craft input/output
+  items; Ne:Laser maps it onto one saved selection serialised like the
+  copy clipboard in `rustlaser-editor-inventory`.
 
 ### WS5 — Mod / Sprite3 wiring (tutorial first)
 - Runner model (user 2026-12-22 22:55/22:57 JST): a Mod runs only inside
