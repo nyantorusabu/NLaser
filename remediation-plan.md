@@ -295,10 +295,12 @@
   `stopPlayer` on end, globals via `captureHow2PlayState`.
 - Resolve the `// %s` no-op (cross-sprite empty procedure → no-op or
   sibling-sprite resolution; record the decision, do not guess silently).
-- Implement type 3 (text) and type 2 (image) rendering in `mod-renderer`
+- Implement type 2 (text) and type 3 (image) rendering in `mod-renderer`
   with the original glyph data and the two allow-listed costumes
   (`arrow`, `013chan`); bounded visual-only lens output for `3D.camera`
   items 7–9. Frame-equality gate: first/middle/end frames vs the original.
+  (Type numbers corrected 2026-12-23: the original has 2=text, 3=image;
+  the plan and docs previously had them swapped.)
 - Then HOW2 monitor semantics; then STG via the variable API (decided B5):
   expose the needed state through a variable API only — never as a general
   host binding for score mutation — and check variable names against the
@@ -485,6 +487,27 @@
   credentials, personal information, or internal information).
 
 ## Status log
+- 2026-12-23 (WS5, unpushed): Step 5 renderer landed. `mod-renderer`
+  decodes type 2 (text) and type 3 (image) — the type numbers in the plan
+  and docs were swapped vs the original (2=text, 3=image, verified from
+  the pinned project SHA `7eff6921…b2b68`) and are corrected in
+  `docs/original-mod-contract.md`, `docs/mod-runtime.md` and this plan.
+  `parseModText` ports original `drawTEXT` markup (colour spans, `::`,
+  `\n`, cut ranges, `syntax error!`); text paints through the original
+  glyph stage in pixel space, images paint only the allow-listed
+  `arrow`/`013chan` costumes; `cameraProjection` takes an optional lens
+  (offsets bounded ±480/±360, zoom 0.25–4, visual-only). Earlier WS5
+  commits on this branch: Hikkaku→TSMod rename (`8b7f297`), tutorial
+  arrow costume (`17fa46e`), sandbox runs the tutorial (`8ea2989`),
+  oracle `traceTutorial` + Node frame-equality gate (`5b59a31`). Mod
+  subset 57 tests, 52 pass, 0 fail, 5 skipped; full suite 609 tests,
+  424 pass, 3 fail (song-audio-grouping ×2 pre-existing; title-landing
+  flake under full-suite parallelism, passes in isolation), 182 skipped
+  (baseline 547/362/3/182). `cargo test` / `sh build.sh` not runnable in
+  this shell (no cargo); `web-dist` synced by hand for the two changed
+  files so the packed-player test passes, `node tools/package.mjs` passes.
+  Remaining WS5: loader `web/mod-play.mjs` + play-loop wiring (flag off),
+  HOW2 monitor rendering, browser pixel gate, docs/Tasks.md D08.
 - 2026-12-23 (WS7 done, items 1–6; unpushed): title glitch
   (`web/title-glitch.mjs`, deterministic 50 ms frames: offset/colour/ghost/
   speckles echoing the original logo costume's broken bottom rows; off
@@ -693,3 +716,52 @@
   meaning; zoom is the DIS (distance) slider and the guide-height
   slider is the HEI-adjacent control, both now visible in all styles —
   recorded as unconfirmed, not decided. Tasks.md D05 updated.
+- 2026-12-23 (WS3b, item 1 of the remainder, commit 6b6f6af on branch
+  `muse/remediation-1222`, unpushed): Canvas-only hit layer landed —
+  the `opacity:0` HTML-button double structure is gone. The editor
+  canvas is the one transparent hit layer (`editorHitTargets` /
+  `hitEditorTarget` in editor-stage.mjs; tools, then event tracks, then
+  grid); all `[data-tool]` buttons/select/range inputs removed from
+  index.html (canvas takes tabindex=0 instead; the orphaned
+  `[data-tool=mods]` trigger is gone too), the opacity:0 tool rules and
+  event-track rules removed from style.css (canvas gets
+  pointer-events:auto and a focus-visible ring). Only the
+  browser-required recording file input stays as HTML, and the dock's
+  numeric text inputs stay in the panel layer. Keyboard kept via a
+  roving focus model (one tab stop, Tab cycles focusId, arrows move
+  focus or adjust a focused slider, Home/End jump to its ends,
+  Enter/Space activates, canvas aria-label names the focused control);
+  canvas dataset observables added (save/undo/redo/copyDisabled,
+  editStyle, editorMode, guideHeight, xGrid, snap, zoom, visibleTools,
+  scrollBeat, selectedCount, previewBeat). Browser tests drive the
+  canvas through new helpers in tools/editor-test-route.mjs
+  (tapEditorTool, editorTargetPoint/Box, editorToolAt/Disabled/Visible,
+  setEditStyle, setEditorSlider, editorSliderValue, editorMode,
+  waitEditorSaveIdle); new tools/editor-hit-layer.test.mjs (11 tests)
+  covers hit routing, style-specific tools, disabled states,
+  tool-over-grid/track priority, event-track rects, slider math, style
+  cycling, focus order and toolbar non-overlap. The index.html half of
+  this step already landed in f52b107 (WS7's commit swept the worktree
+  file in). web/editor-stage.mjs in 6b6f6af also keeps WS4's uncommitted
+  NODENOTE inventory work that was in the worktree
+  (invSave/invLoad/invReset/craftParams/thumbnail dock, inventory row,
+  readEditorInventory) because WS4 builds that step on this hit layer
+  (see deaf5a2); it is WS4's feature, kept only so the shared file
+  stays whole, and WS4's re-application of it over the cleaned file was
+  verified (nodenote-style.test.mjs passes). Evidence: hit-layer tests
+  11 pass; editor subset 39 pass, 0 fail, 25 skipped (browser tests
+  skip here: no RELASER_BROWSER_DEPS); full suite 609 tests, 379 pass,
+  3 fail, 227 skipped (baseline 547/319/3/225 — totals moved because
+  other lanes landed tests meanwhile); the 3 fails are the 2
+  pre-existing song-audio-grouping failures plus a title-landing-ring
+  failure that passes in isolation (flaky/order-dependent). The
+  pause-stage baseline failure is gone (fixed by another lane).
+  `node tools/package.mjs` cannot run here: web-dist/mod-tsmod.mjs is
+  missing (generated by build.sh; cargo is not installed on this VM),
+  so no package/dist claim. `cargo test --locked` and `sh build.sh`
+  likewise not run here. git diff --check clean. REMAINING for WS3b
+  (not landed): Mod screen as an in-screen Canvas panel, export
+  `<details>` + Hub form as a separate screen, parameterised craft (or
+  removal), waveform, metronome, jump-to-beat, autosave indicator, and
+  live-browser verification. HEI/DIS stays UNCONFIRMED. Tasks.md D05
+  updated.

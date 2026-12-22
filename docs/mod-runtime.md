@@ -205,11 +205,13 @@ setPenColorTo changePenSizeBy setPenSizeTo`。
 
 - 実プレイ（`app.mjs` の再生ループ）への Mod ランタイム接続は**していない**。編集 UI の
   「再生未対応」表示はそのまま。
-- 固定原本 `MOD-playtutorial` / `MOD-HOW2` / `MOD-STG` はコンパイル時点で明示拒否される
-  （未対応ブロック `sensing_of`、別スプライトのプロシージャ `// %s`、`easyRenderer.add` /
-  `text` / `image`）。テスト用 fixture で動作を確認しているのであって、実譜面の再生互換を
-  主張するものではない。
-- `mod-renderer` の type 2（image）/ type 3（text）描画は未実装。
+- 固定原本 `MOD-playtutorial` / `MOD-HOW2` はサンドボックスでコンパイルできる
+  （`// %s` は no-op、ローカルプロシージャ優先、warp 対応）。`MOD-STG` は未対応ブロック
+  `sensing_of` で明示拒否される。Node のチュートリアルゲート
+  （`tools/mod-tutorial-gate.test.mjs`）が原本の行とレンズを独立オラクルと
+  haku 0 / 50 / 183.09 / 400 でセル単位に比較して通る。ブラウザの画素ゲートは未実施。
+- `mod-renderer` の type 2（text）/ type 3（image）描画を実装済み。原文書の型番号は
+  逆だったので `docs/original-mod-contract.md` とともに修正した。
 - WPE WebKit / iOS Safari / 低性能 Android 実機での確認は未実施。Chromium のみ実行。
   デスクトップ環境の実時間聴感・実機タッチも未確認。
 - テスト結果は `README.md` を参照。

@@ -2,7 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
-import {createModDrawFrame, decodeModDrawCommands, drawModCommands, projectModLine3D, rectangleStrokes, spatialLineStrokes} from '../web/mod-renderer.mjs';
+import {createModDrawFrame, decodeModDrawCommands, drawModCommands, parseModText, projectModLine3D, rectangleStrokes, spatialLineStrokes} from '../web/mod-renderer.mjs';
 
 import {originalOracle} from './mod-scratch-trace.mjs';
 import {stageCameraTransform} from '../web/playfield.mjs';
@@ -215,4 +215,68 @@ test('frame host keeps submission order on equal layers and never carries data f
   assert.deepEqual(commands,['#0000ff','#00ffff','#ffcc00']);
   host.draw(ctx,480,360);
   assert.deepEqual(commands,['#0000ff','#00ffff','#ffcc00']);
+});
+
+test('type 2 is text and type 3 is image, with the original row layouts',()=>{
+  const header=Array(20).fill('');
+  const textRow=[3,2,'hi',-92,-170,'',28,70,'#ffffff','','LC','','',...Array(7).fill('')];
+  const imageRow=[4,3,'013chan',190,-128,-90,80,'','',...Array(11).fill('')];
+  const badText=[3,2,'hi','','-170','',28,70,'#ffffff','','LC','','',...Array(7).fill('')];
+  const commands=decodeModDrawCommands([...header,...textRow,...imageRow,...badText]);
+  assert.equal(commands.length,2);
+  assert.deepEqual(commands[0],{type:2,layer:3,text:'hi',x:-92,y:-170,dx:10.5,dy:28,size:70,
+    color:'#ffffff',ghost:0,align:'LC',cut1:'',cut2:''});
+  assert.deepEqual(commands[1],{type:3,layer:4,name:'013chan',x:190,y:-128,dir:-90,size:80,color:'',ghost:0});
+});
+
+test('drawTEXT markup parses colour spans, literal colons, breaks and cuts',()=>{
+  const {lines}=parseModText('a:#ffcc88:re::laser:#:b\\nc', '', '');
+  assert.equal(lines.length,2);
+  assert.deepEqual(lines[0].cells,[
+    {char:'a'},{color:'#ffcc88'},{char:'r'},{char:'e'},{char:':'},{char:'l'},{char:'a'},{char:'s'},{char:'e'},{char:'r'},{color:null},{char:'b'},
+  ]);
+  assert.equal(lines[0].displayWidth,10);
+  assert.deepEqual(lines[1].cells,[{char:'c'}]);
+  const cut=parseModText('abcdef','',3);
+  assert.deepEqual(cut.lines[0].cells,[{char:'a'},{char:'b'},{char:'c'}]);
+  const cut2=parseModText('abcdef',2,4);
+  assert.deepEqual(cut2.lines[0].cells,[{char:'b'},{char:'c'},{char:'d'}]);
+  assert.deepEqual(parseModText('a:#ffcc88:bc','').lines[0].cells[0],{char:'a'});
+  assert.deepEqual(parseModText('a:unclosed','').lines[0].cells.map(c=>c.char).join(''),'syntax error!');
+  assert.deepEqual(parseModText('a\\','').lines[0].cells.map(c=>c.char).join(''),'syntax error!');
+});
+
+test('tutorial rows at haku 50 all decode, text and image included', {skip:!process.env.RELASER_REFERENCE},()=>{
+  const data=readFileSync(process.env.RELASER_REFERENCE);
+  assert.equal(createHash('sha256').update(data).digest('hex'),
+    '7eff6921b08fdabab94f8c197926375140614bdaf63ad2d5adf6ef882d8b2b68');
+  const {traceTutorial}=originalOracle(JSON.parse(data));
+  const {rows}=traceTutorial(50,['d','f','j','k']);
+  assert.equal(rows.length,200);
+  const commands=decodeModDrawCommands(rows);
+  assert.equal(commands.length,9);
+  assert.deepEqual(commands.map(c=>c.type),[1,1,2,2,2,2,2,2,3]);
+  const texts=commands.filter(c=>c.type===2);
+  assert.equal(texts[0].text,':#dddddd:(キーコンフィグは　せっていで　かえられます)');
+  assert.equal(texts[0].align,'LC');
+  assert.equal(texts[1].text,'じゅんびは　いい？\\nいくわよー！');
+  assert.deepEqual(texts.slice(2).map(c=>c.text),['d','f','j','k']);
+  assert.deepEqual(commands.at(-1),{type:3,layer:4,name:'013chan',x:190,y:-128,dir:-90,size:80,color:'',ghost:0});
+});
+
+test('text rows paint their runs through the glyph stage in pixel space',()=>{
+  const header=Array(20).fill('');
+  const textRow=[3,2,'a:#ffcc88:bc',-92,-170,'',28,70,'#ffffff','','LC','','',...Array(7).fill('')];
+  const calls=[];
+  const ctx=new Proxy({}, {get:(_,name)=> (...args)=>calls.push([name,...args]),
+    set:(_,name,value)=>(calls.push([name,value]),true)});
+  drawModCommands(ctx,[...header,...textRow],960,720);
+  // Pixel space: stage centre (480,360), scale 2, first centre at x=-92.
+  // drawStageText draws one fillText per letter at its translated origin;
+  // the run origins are the translates: run 'a' then run 'bc'.
+  const fills=calls.filter(x=>x[0]==='fillText');
+  assert.deepEqual(fills.map(x=>x[1]),['a','b','c']);
+  assert.deepEqual(calls.filter(x=>x[0]==='translate').slice(1),
+    [['translate',480+(-92)*2-10.5,360-(-170)*2],['translate',480+(-92+10.5)*2-10.5,360-(-170)*2]]);
+  assert.deepEqual(calls.filter(x=>x[0]==='fillStyle').map(x=>x[1]),['#ffffff','#ffcc88']);
 });

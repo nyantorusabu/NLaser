@@ -1,9 +1,12 @@
 import {clipStageCameraSegment, spatialLineStrokes} from './playfield.mjs';
+import {drawStageText} from './glyph-stage.mjs';
+import {drawOriginalArt} from './original-art.mjs';
 export {spatialLineStrokes} from './playfield.mjs';
 
 // The Scratch stage's easyRenderer list starts with 20 bookkeeping cells.
 // Each following 20-cell row is already ordered by the original producer.
-const ROW_CELLS = 20, LINE_3D = 0, LINE = 1, RECTANGLE = 4, MAX_ROWS = 512;
+const ROW_CELLS = 20, LINE_3D = 0, LINE = 1, TEXT = 2, IMAGE = 3, RECTANGLE = 4, MAX_ROWS = 512;
+// Type numbers are the original's, not the docs': 2 is text, 3 is image.
 const coordinate = value => {
   if (typeof value !== 'number' &&
       !(typeof value === 'string' && value.trim() !== '')) return NaN;
@@ -11,6 +14,10 @@ const coordinate = value => {
   return Number.isFinite(n) && Math.abs(n) <= 10_000 ? n : NaN;
 };
 const hexColor = value => typeof value === 'string' && /^#[\da-f]{6}$/i.test(value);
+const positiveOr = (value, fallback) => {
+  const n = coordinate(value);
+  return Number.isFinite(n) && n > 0 ? n : fallback;
+};
 
 function rowCount(list) {
   if(!Array.isArray(list)||list.length<ROW_CELLS||
@@ -52,6 +59,37 @@ export function decodeModDrawCommands(list) {
       }
       continue;
     }
+    if (type === TEXT) {
+      // Row order is text, x, y, Dx, Dy, size, color, ghost, align, cut1, cut2.
+      // Dx/Dy default to 0.15*size, size to 100, color to white, ghost to 0.
+      const x = coordinate(list[i+3]), y = coordinate(list[i+4]);
+      const size = positiveOr(list[i+7], 100);
+      const color = hexColor(list[i+8]) ? list[i+8] : '#ffffff';
+      if (![x, y].every(Number.isFinite)) continue;
+      commands.push({
+        type, layer, text: list[i+2] === undefined || list[i+2] === null ? '' : String(list[i+2]),
+        x, y, dx: positiveOr(list[i+5], .15 * size), dy: positiveOr(list[i+6], .15 * size),
+        size, color, ghost: Math.max(0, Math.min(100, coordinate(list[i+9]) || 0)),
+        align: typeof list[i+10] === 'string' ? list[i+10] : '',
+        cut1: list[i+11] === '' || list[i+11] === undefined ? '' : list[i+11],
+        cut2: list[i+12] === '' || list[i+12] === undefined ? '' : list[i+12],
+      });
+      continue;
+    }
+    if (type === IMAGE) {
+      // Row order is name, x, y, dir, size, color, ghost.
+      const name = list[i+2];
+      const x = coordinate(list[i+3]), y = coordinate(list[i+4]);
+      if (typeof name !== 'string' || !name || ![x, y].every(Number.isFinite)) continue;
+      commands.push({
+        type, layer, name, x, y,
+        dir: coordinate(list[i+5]) || 0,
+        size: positiveOr(list[i+6], 100),
+        color: hexColor(list[i+7]) ? list[i+7] : '',
+        ghost: Math.max(0, Math.min(100, coordinate(list[i+8]) || 0)),
+      });
+      continue;
+    }
     if (type !== RECTANGLE) continue;
     const [x,y,width,height] = [i+2,i+3,i+4,i+5].map(j => coordinate(list[j]));
     const color = list[i + 6];
@@ -60,6 +98,54 @@ export function decodeModDrawCommands(list) {
     commands.push({type,layer,x,y,width,height,color});
   }
   return commands;
+}
+
+// The original main drawTEXT markup, as a pure parse. `:` opens a span that
+// closes at the next `:`: `:#rrggbb:` changes the colour (a bare `#` resets
+// to the row colour), `:r:` is one random character, `:name:` is a named
+// costume cell, `::` is a literal colon. `\n` breaks the line, `\\` is a
+// literal backslash. Characters are counted for the cut range; colour cells
+// are not. An unterminated span or escape draws `syntax error!` instead,
+// which is what the original does. Returns lines of cells; a line's display
+// width counts drawn cells only (chars and emoji), never colour cells.
+const RANDOM_CHARS = 'abcdefghijklmnopqrstuvwxyz0123456789アイウエオカキクケコサシスセソタチツテトナニヌネノハヒフヘホマミムメモラリルレロワヲン';
+export function parseModText(text, cut1, cut2) {
+  const str = typeof text === 'string' ? text : '';
+  const from = cut1 === '' || cut1 === undefined || cut1 === null || !Number.isFinite(Number(cut1)) ? -Infinity : Number(cut1);
+  const to = cut2 === '' || cut2 === undefined || cut2 === null || !Number.isFinite(Number(cut2)) ? Infinity : Number(cut2);
+  const lines = [[]];
+  let count = 0, status = '-', span = '';
+  const addCell = cell => { lines[lines.length - 1].push(cell); };
+  const addDrawn = cell => { count++; if (count >= from && count <= to) addCell(cell); };
+  let i = 0;
+  while (i < str.length) {
+    const ch = str[i];
+    if (status === '-') {
+      if (ch === ':') { status = ':'; span = ''; }
+      else if (ch === '\\') { status = '\\'; span = ''; }
+      else addDrawn({char: ch});
+      i++;
+    } else if (status === ':') {
+      if (ch === ':') {
+        if (span === '') addDrawn({char: ':'});
+        else if (span === 'r') addDrawn({char: RANDOM_CHARS[Math.floor(Math.random() * RANDOM_CHARS.length)]});
+        else if (span.startsWith('#')) addCell({color: span === '#' ? null : span});
+        else addDrawn({emoji: span});
+        status = '-';
+        i++;
+      } else { span += ch; i++; }
+    } else {
+      if (ch === 'n') lines.push([]);
+      else addDrawn({char: ch});
+      status = '-';
+      i++;
+    }
+  }
+  if (status !== '-') return parseModText('syntax error!', '', '');
+  return {lines: lines.map(cells => ({
+    cells,
+    displayWidth: cells.filter(cell => cell.char !== undefined || cell.emoji !== undefined).length,
+  }))};
 }
 
 // Geometry passed to original drawLINE, in Scratch stage units (+y up).
@@ -129,6 +215,8 @@ function paintModCommands(ctx,commands,width,height,camera) {
   if(!commands.some(command=>hasCamera||command.type!==LINE_3D)||
       !(width>0&&height>0)||!Number.isFinite(width+height))return;
   const scale = Math.min(width/480,height/360);
+  const strokes=commands.filter(command=>command.type===LINE_3D||command.type===LINE||command.type===RECTANGLE);
+  const overlays=commands.filter(command=>command.type===TEXT||command.type===IMAGE);
   ctx.save();
   try {
     ctx.translate(width/2,height/2);
@@ -138,7 +226,7 @@ function paintModCommands(ctx,commands,width,height,camera) {
     ctx.clip();
     ctx.lineCap='round';
     ctx.globalAlpha=1;
-    for (const command of commands) {
+    for (const command of strokes) {
       if(command.type===LINE_3D&&!hasCamera)continue;
       ctx.strokeStyle=ctx.fillStyle=command.color;
       let strokes;
@@ -163,6 +251,83 @@ function paintModCommands(ctx,commands,width,height,camera) {
           ctx.stroke();
         }
       }
+    }
+  } finally { ctx.restore(); }
+  if (!overlays.length) return;
+  // Text and images paint in pixel space: the stage transform above flips y,
+  // which would mirror glyphs and costumes. Positions and advances convert
+  // from stage units (480x360, +y up) to pixels here.
+  ctx.save();
+  try {
+    ctx.beginPath();
+    ctx.rect(width/2-240*scale,height/2-180*scale,480*scale,360*scale);
+    ctx.clip();
+    for (const command of overlays) {
+      if (command.type===TEXT) paintModText(ctx,command,width,height,scale);
+      else paintModImage(ctx,command,width,height,scale);
+    }
+  } finally { ctx.restore(); }
+}
+
+// Only the two allow-listed costumes paint. Anything else is a row the
+// producer wrote but the host has no art for, and is skipped, not guessed.
+const MOD_IMAGE_COSTUMES = {arrow: 'arrow', '013chan': 'resultCharacter'};
+function paintModImage(ctx,command,width,height,scale) {
+  const key = MOD_IMAGE_COSTUMES[command.name];
+  if (!key) return;
+  const px = width/2 + command.x*scale, py = height/2 - command.y*scale;
+  // drawOriginalArt takes a Scratch size (100 is native, bitmapResolution 2
+  // is inside its size/200 factor); scale it to pixels here. Its angle is
+  // clockwise on screen in this unflipped ctx, and the original's dir is
+  // exactly that visual clockwise rotation (dir 180 points the arrow down,
+  // dir -90 leaves 013chan upright).
+  drawOriginalArt(ctx,key,px,py,command.size*scale,{
+    color: command.color || undefined,
+    angle: command.dir,
+    alpha: Math.max(0,Math.min(1,1-command.ghost*0.01)),
+  });
+}
+
+function paintModText(ctx,command,width,height,scale) {
+  const {lines} = parseModText(command.text,command.cut1,command.cut2);
+  if (!lines.some(line => line.displayWidth > 0)) return;
+  const alignX = (command.align?.[0] ?? 'L').toUpperCase();
+  const alignY = (command.align?.[1] ?? 'U').toUpperCase();
+  const dx = command.dx*scale, dy = command.dy*scale;
+  // drawTEXT anchors: x is the first/last/centre column per alignX, y is the
+  // first/last/centre line per alignY; each line is placed from line 1 down.
+  const alignYOffset = alignY === 'U' ? 0 : (lines.length-1)*command.dy*(alignY === 'C' ? .5 : 1);
+  ctx.save();
+  ctx.globalAlpha = Math.max(0,Math.min(1,1-command.ghost*0.01));
+  try {
+    for (let li = 0; li < lines.length; li++) {
+      const line = lines[li];
+      if (!line.displayWidth) continue;
+      const yStage = command.y + (1-(li+1))*command.dy + alignYOffset;
+      const py = height/2 - yStage*scale;
+      const alignXOffset = alignX === 'L' ? 0 : (line.displayWidth-1)*command.dx*(alignX === 'C' ? .5 : 1);
+      let col = 0, color = command.color, run = '';
+      const flushRun = () => {
+        if (!run) return;
+        // drawStageText's left alignment starts at its x; the first costume
+        // centre sits half an advance in, which is the drawTEXT anchor.
+        const px = width/2 + (command.x + col*command.dx - alignXOffset)*scale - dx/2;
+        drawStageText(ctx,run,px,py,dx,Infinity,'left',color);
+        col += Array.from(run).length;
+        run = '';
+      };
+      for (const cell of line.cells) {
+        if (cell.color !== undefined) { flushRun(); color = cell.color ?? command.color; continue; }
+        if (cell.emoji !== undefined) {
+          flushRun();
+          const px = width/2 + (command.x + col*command.dx - alignXOffset)*scale;
+          drawOriginalArt(ctx,cell.emoji,px,py,command.size*3.75*scale,{alpha: 1});
+          col++;
+          continue;
+        }
+        run += cell.char;
+      }
+      flushRun();
     }
   } finally { ctx.restore(); }
 }

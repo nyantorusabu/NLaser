@@ -61,12 +61,12 @@ or grant DOM, storage, network or user-script extension capabilities.
 
 Existing `mod-renderer` handles validated line/3D-line/rectangle commands
 (types 1/0/4), with clipping and stable layers. The tutorial specifically
-emits types **1** (line), **2** (image), and **3** (text). Type 2 needs a small
+emits types **1** (line), **2** (text), and **3** (image). Type 3 needs a small
 allowlist of original main costumes: `arrow`
 (`176eb89592d8f154b63a5e345772db85.png`) and `013chan`
 (`ab263270492b1beaddf4869a123e161a.png`). Use original rotation centers,
 bitmap resolution and clipping; no arbitrary URL or unverified costume.
-Type 3 must use the original glyph data and port alignment/spacing/clipping.
+Type 2 must use the original glyph data and port alignment/spacing/clipping.
 Neither is currently rendered by `mod-renderer` as a live Mod. Existing
 `play-mod-layer` renders bounded, precomputed test frames only.
 
@@ -95,3 +95,24 @@ Therefore the original tutorial frame-equality gate in this document is **not** 
 enabling real Mod playback remains off until that gate is met. Synthetic fixture tests in
 `tools/mod-block-runtime.test.mjs` and `tools/mod-ts-runtime.test.mjs` cover the runtime
 subset and must not be read as real-chart playback compatibility.
+
+## Status update (2026-12-23, WS5)
+
+The type numbers in this document were swapped: in the original, type **2** is
+text and type **3** is image (verified from the pinned project: the tutorial's
+`easyRenderer.text` wrapper passes type `"2"`, `easyRenderer.image` passes
+`"3"`, and main's `draw()` dispatches 2 to `drawTEXT` and 3 to `drawIMAGE`).
+The body above is corrected to the original's numbers.
+
+`mod-renderer` now decodes types 2 and 3: `parseModText` ports the original
+`drawTEXT` markup (`:#rrggbb:` colour spans, `::` literal colon, `\n` breaks,
+cut ranges, `syntax error!` on unterminated spans), text paints through the
+original glyph stage, images paint only the two allow-listed costumes
+(`arrow`, `013chan`) with the original rotation centres. `MOD-playtutorial`
+compiles in the sandbox (`// %s` is a no-op, local procedures win over
+extensions, warp is honoured) and the Node tutorial gate
+(`tools/mod-tutorial-gate.test.mjs`) compares its rows and the `3D.camera`
+lens against an independent oracle at haku 0, 50, 183.09 and 400, cell for
+cell. The browser pixel gate (first/middle/end frames in Chromium with the
+real glyph atlas and costume images) is still open, and real Mod playback
+stays off until it passes. `MOD-STG` still rejects explicitly (`sensing_of`).

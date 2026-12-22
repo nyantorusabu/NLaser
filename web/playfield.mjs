@@ -47,12 +47,18 @@ export function clipStageCameraSegment(a,b) {
   return [a,b];
 }
 
-export function cameraProjection(camera, width, height) {
+export function cameraProjection(camera, width, height, lens) {
   const toCamera=stageCameraTransform(camera);
   const scale=Math.min(width/480,height/360), focal=400;
+  // The Mod lens (3D.camera items 7-9: screen X offset, screen Y offset,
+  // zoom) is a visual-only overlay on the projection: it shifts and zooms
+  // the projected notes and lanes, and never touches the camera axes.
+  const zoom=lens&&Number.isFinite(lens[2])&&lens[2]>0?lens[2]:1;
+  const offsetX=lens&&Number.isFinite(lens[0])?lens[0]:0;
+  const offsetY=lens&&Number.isFinite(lens[1])?lens[1]:0;
   const pixel=([px,py,pz])=>{
-    const factor=focal*scale/pz;
-    return [width/2+px*factor,height/2-py*factor,factor];
+    const factor=focal*scale*zoom/pz;
+    return [width/2+px*factor+offsetX*scale,height/2-py*factor-offsetY*scale,factor];
   };
   const segment=(p,q)=>clipStageCameraSegment(toCamera(p),toCamera(q))?.map(pixel)??null;
   const polygon=points=>{
