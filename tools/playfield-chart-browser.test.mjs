@@ -98,14 +98,14 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' plays the packaged c
   assert.deepEqual(laneQuads(restart)[0],laneQuads(rest)[0]);
   assert.deepEqual(restart.pixel,[255,255,255,255]);
 
-  await stop();await page.locator('#pick-back').click();await wait('songs');
+  await stop();await page.keyboard.press('Escape');await wait('songs');
   await open('Guides');
   const pre=laneQuads(await frame(-200));
   assert.equal(pre.length,5,'one guide and four ground judgment lanes replace the default rails');
   const moving=laneQuads(await frame(300));
   assert.equal(moving.length,6,'the guide crosses the judgment plane and adds a height line');
   assert.notDeepEqual(moving[0].path,pre[0].path,'guide travels in world space');
-  await stop();await page.locator('#pick-back').click();await wait('songs');
+  await stop();await page.keyboard.press('Escape');await wait('songs');
 
   await open('Chord');
   await page.evaluate(()=>fixturePlayClock.setAt(1000));

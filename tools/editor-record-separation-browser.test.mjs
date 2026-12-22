@@ -82,7 +82,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' keeps edited-chart r
   };
   const ensureAll=async()=>{
    if(await page.locator('#pick-title').textContent()!=='ALL'){
-    if(await page.evaluate(()=>document.body.dataset.phase)==='songs'){await page.locator('#pick-back').tap();await phase('packs');}
+    if(await page.evaluate(()=>document.body.dataset.phase)==='songs'){await page.keyboard.press('Escape');await phase('packs');}
     await page.getByRole('button',{name:'ALL',exact:true}).click();await phase('songs');
    }
   };

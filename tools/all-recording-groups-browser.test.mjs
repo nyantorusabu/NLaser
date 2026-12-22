@@ -52,7 +52,6 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+': ALL merges only ver
  const phase=phaseWaiter(page),button=(name)=>page.getByRole('button',{name,exact:typeof name==='string'});
  const tap=(name)=>button(name).tap({timeout:22000});
  const list=page.locator('#pick-list');
- const back=page.locator('#pick-back');
  const boot=async()=>{
   await phase('title',95000);await tap('PRESS START');await phase('songs');
   assert.equal(await page.locator('#pick-title').textContent(),'ALL');
@@ -136,8 +135,8 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+': ALL merges only ver
  await page.waitForFunction(()=>document.querySelector('#music-name')?.textContent==='Override.wav');
  await page.locator('#settings-close').tap();await phase('difficulty');
  assert.equal(await page.locator('#pick-title').textContent(),name);
- await back.tap();await phase('songs');
- await back.tap();await phase('packs');
+ await page.keyboard.press('Escape');await phase('songs');
+ await page.keyboard.press('Escape');await phase('packs');
  await tap('ALL');await phase('songs');
  await page.locator('#picker-filter').tap();
  assert.equal(await page.getByRole('dialog',{name:'Pack別に絞り込む'}).isVisible(),true);

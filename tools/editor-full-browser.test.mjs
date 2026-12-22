@@ -394,7 +394,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' uses every editor fe
   {
    const packsBtn=page.getByRole('button',{name:'Pack一覧',exact:true});
    if(await packsBtn.isVisible().catch(()=>false))await packsBtn.click();
-   else await page.locator('#pick-back').tap();
+   else await page.keyboard.press('Escape');
   }
   await phase('packs');
   await tap('Re:LASER');await phase('songs');
@@ -411,7 +411,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' uses every editor fe
   assert.equal(addedLevel.songs[0].charts[0].difficulty,'NEW LEVEL');
   assert.equal(addedLevel.songs[0].charts[0].notes.length,1);
   await tap('エディターから戻る');await phase('difficulty');
-  await page.locator('#pick-back').tap();await phase('songs');
+  await page.keyboard.press('Escape');await phase('songs');
   await tap('EDIT');await tap('+ 新しい曲');await phase('editor');
   assert.match(await page.locator('#chart-editor-title').textContent(),/新しい曲 \/ NORMAL/);
   await tapCell(2,1);

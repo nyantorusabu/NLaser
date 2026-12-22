@@ -194,27 +194,20 @@ for(const [name,exe] of engines)test(name+' keeps browser pixel aspect and modal
    const rows=await page.locator('#pick-list').boundingBox();
    const pickerX=Math.min(picker.width/480,picker.height/360),pickerY=pickerX;
    const pickerLeft=picker.x,pickerBottom=picker.y+picker.height;
-   const back=await page.locator('#pick-back').boundingBox();
-   assert.ok(Math.abs(back.x-pickerLeft)<1&&Math.abs(back.width-picker.width)<1&&Math.abs(back.height-95*pickerY)<1);
+   // WS1: no header and no back plate on the picker; the top strip of the
+   // canvas is white where the header band used to be.
+   assert.equal(await page.locator('#pick-back').count(),0,'no back plate (B1)');
    const headerPixel=(factor=.8,y=4)=>page.locator('#picker-canvas').evaluate((c,[x,y])=>{
     const r=c.getBoundingClientRect();
     return [...c.getContext('2d').getImageData((x-r.x)*c.width/r.width,(y-r.y)*c.height/r.height,1,1).data];
-   },[back.x+back.width*factor,back.y+y*pickerY]);
+   },[picker.x+picker.width*factor,picker.y+y*pickerY]);
    for(const factor of [.35,.98]){
-    assert.equal(await page.getByRole('button',{name:'Package一覧に戻る',exact:true}).count(),1);
-    assert.deepEqual(await headerPixel(factor,75),[170,204,255,255]);
-    const point=[back.x+factor*back.width,back.y+75*pickerY];
-    assert.equal(await page.evaluate(([x,y])=>document.elementFromPoint(x,y)?.id,point),'pick-back');
-    await page.touchscreen.tap(...point);await wait('packs');
-    assert.equal(await page.locator('#pick-back').isVisible(),false);
-    assert.equal(await page.locator('#pick-title').textContent(),'Package一覧');
-    assert.deepEqual(await headerPixel(),[255,255,255,255]);
-    await page.getByRole('button',{name:packName,exact:true}).click();await wait('songs');
+    assert.deepEqual(await headerPixel(factor,4),[255,255,255,255]);
    }
    assert.ok(Math.abs(rows.x+rows.width-pickerLeft-picker.width+20*pickerX)<1&&Math.abs(rows.y+rows.height-pickerBottom)<1,
     JSON.stringify({mode,picker,rows}));
    await shot('songs');
-   if(mode==='native')await assertUniformResize('#picker-canvas',['#pick-back','#pick-list','#pick-list button','.pick-scroll-rail','#picker-edit','#picker-settings'],w,h);
+   if(mode==='native')await assertUniformResize('#picker-canvas',['#pick-list','#pick-list button','.pick-scroll-rail','#picker-edit','#picker-settings'],w,h);
    const rail=await page.locator('.pick-scroll-rail').boundingBox();
    await page.waitForFunction(()=>{
     const list=document.querySelector('#pick-list');return list.scrollHeight-list.clientHeight>20;

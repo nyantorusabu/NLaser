@@ -190,7 +190,7 @@ test('Chromium keeps picker and settings scroll positions through animated trans
  // Scroll the difficulty list, then return to the song list: restored from the first incoming frame.
  await list.evaluate(el=>el.scrollTop=140);await page.waitForTimeout(80);
  from=await mark();
- await page.locator('#pick-back').tap();
+ await page.keyboard.press('Escape');
  await phase(page,'songs');await unlocked(page);
  frames=await since(from);
  const backSongs=frames.filter(f=>f.phase==='songs');
@@ -204,8 +204,8 @@ test('Chromium keeps picker and settings scroll positions through animated trans
  frames=await since(from);
  const backDiff=frames.filter(f=>f.phase==='difficulty');
  assert.ok(backDiff.length>4&&backDiff.every(f=>f.scroll===140),'difficulty list replays at its restored scroll');
- await page.locator('#pick-back').tap();await phase(page,'songs');await unlocked(page);
- await page.locator('#pick-back').tap();await phase(page,'packs');await unlocked(page);
+ await page.keyboard.press('Escape');await phase(page,'songs');await unlocked(page);
+ await page.keyboard.press('Escape');await phase(page,'packs');await unlocked(page);
  // ALL in the Pack list returns to the Map list at its own saved offset.
  from=await mark();
  await page.locator('#pick-list button').filter({hasText:'ALL'}).tap();
@@ -277,7 +277,7 @@ test('Chromium opens on the Map list with Pack order, Pack filter and direct Map
  assert.equal(await page.locator('#picker-sort-type').textContent(),'Pack');
  assert.equal(await page.locator('#picker-sort-order').textContent(),'↑');
  assert.equal(await page.locator('#picker-packs').isVisible(),true);
- assert.equal(await page.locator('#pick-back').getAttribute('aria-label'),'タイトルに戻る');
+ assert.equal(await page.locator('#pick-back').count(),0,'no title-return button (B1)');
  assert.equal(await page.locator('#picker-filter').getAttribute('aria-label'),'Pack別に絞り込む');
  assert.equal(await page.locator('#picker-practice').isVisible(),true,'the left rail stays on the Map list');
  assert.equal(await page.locator('#picker-skip-intro').isVisible(),true);
@@ -350,27 +350,21 @@ test('Chromium opens on the Map list with Pack order, Pack filter and direct Map
  assert.deepEqual(await labels(),['ALL','Manage Package','Re:LASER','Z Package','A Package']);
  await list.locator('button').filter({hasText:'A Package'}).tap();await phase(page,'songs');await unlocked(page);
  assert.equal(await page.locator('#pick-title').textContent(),'A Package');
- assert.equal(await page.locator('#pick-back').getAttribute('aria-label'),'Package一覧に戻る');
+ assert.equal(await page.locator('#pick-back').count(),0,'no back plate (B1)');
  assert.deepEqual(await labels(),['Able']);
- await page.locator('#pick-back').tap();await phase(page,'packs');await unlocked(page);
+ await page.keyboard.press('Escape');await phase(page,'packs');await unlocked(page);
  await list.locator('button').filter({hasText:'ALL'}).tap();await phase(page,'songs');await unlocked(page);
  assert.equal(await page.locator('#pick-title').textContent(),'ALL');
  await page.locator('#picker-packs').tap();await phase(page,'packs');await unlocked(page);
  await list.locator('button').filter({hasText:'Manage Package'}).tap();await phase(page,'nyaddon');
  assert.equal(await page.locator('#nyaddon').isVisible(),true);
- // Map list → title → Map list keeps its entry/return route.
+ // B1: there is no Map list → title return any more. Escape in the ALL
+ // list is a no-op, so the Map list stays put.
  await page.getByRole('button',{name:'Package一覧に戻る',exact:true}).tap();await phase(page,'packs');await unlocked(page);
  await list.locator('button').filter({hasText:'ALL'}).tap();await phase(page,'songs');await unlocked(page);
- await page.locator('#pick-back').tap();await phase(page,'title');await page.waitForTimeout(200);
- assert.equal(await page.locator('#start').isDisabled(),false);
- assert.equal(await page.locator('#song-picker').isHidden(),true);
- const titleInk=await page.locator('#title-canvas').evaluate(c=>{
-  const ctx=c.getContext('2d'),d=ctx.getImageData(0,0,c.width,c.height).data;let ink=0;
-  for(let i=0;i<d.length;i+=4*97)if(d[i]<230||d[i+1]<230||d[i+2]<250)ink++;return ink;
- });
- assert.ok(titleInk>20,'the title canvas repaints after returning from the Map list');
- await shot(page,'ne_fix_title_return.png');
- await tapStart(page);await phase(page,'songs');
+ await page.keyboard.press('Escape');await page.waitForTimeout(200);
+ assert.equal(await page.locator('body').getAttribute('data-phase'),'songs');
+ assert.equal(await page.locator('#song-picker').isHidden(),false);
  assert.equal(await page.locator('#pick-title').textContent(),'ALL');
  // NODENOTE style keeps the Map list usable.
  await page.locator('#picker-settings').tap();await phase(page,'settings');
@@ -427,9 +421,9 @@ test('Chromium keeps the fixed left operation panel and right scrollbar painted 
  await list.locator('button').nth(2).tap();
  await page.waitForTimeout(280);await shot(page,'ne_fix_transition_right_left_songs_out.png');
  await phase(page,'difficulty');await unlocked(page);
- await page.locator('#pick-back').tap();
+ await page.keyboard.press('Escape');
  await phase(page,'songs');await unlocked(page);
- await page.locator('#pick-back').tap();
+ await page.keyboard.press('Escape');
  await phase(page,'packs');await unlocked(page);
  await list.locator('button').filter({hasText:'ALL'}).tap();
  await phase(page,'songs');await unlocked(page);

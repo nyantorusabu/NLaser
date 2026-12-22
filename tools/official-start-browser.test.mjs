@@ -51,18 +51,13 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' starts the packaged 
   await page.getByRole('button',{name:'PRESS START'}).tap();
   await wait('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await wait('packs');
   assert.equal(await page.locator('body').getAttribute('data-screen-mode'),'native');
-  const back=page.locator('#pick-back');
   const checkPacksBack=async()=>{
-   assert.equal(await back.isVisible(),false);
+   // WS1/B1: the back plate is gone entirely, so there is nothing to focus
+   // or click; Escape/Backspace in packs stay put.
+   assert.equal(await page.locator('#pick-back').count(),0,'no back plate (B1)');
    assert.equal(await page.locator('#picker-packs').count(),0);
    assert.equal(await page.locator('#song-picker header').count(),0);
    assert.equal(await page.getByRole('button',{name:'戻る',exact:true}).count(),0);
-   await back.evaluate(element=>{element.focus();element.click();});
-   assert.notEqual(await page.evaluate(()=>document.activeElement.id),'pick-back');
-   for(let i=0;i<5;i++){
-    await page.keyboard.press('Tab');
-    assert.notEqual(await page.evaluate(()=>document.activeElement.id),'pick-back');
-   }
    await page.keyboard.press('Escape');await page.keyboard.press('Backspace');
    const blank=await page.locator('#picker-canvas').evaluate(canvas=>{
     const s=Math.min(canvas.width/480,canvas.height/360),c=canvas.getContext('2d');
