@@ -2,24 +2,31 @@
 
 ## 1. Song start: musical preparation, common audio epoch
 
-In the upstream Scratch 2.17 source the preparation is a fixed four seconds. The
-Ne:Laser setting requested here is four beats at the active chart tempo, without
-fast-forward. The prepared length integrates tempo markers over the four beats
-and is bounded between one and eight seconds for extreme BPM charts.
+In the upstream Scratch 2.17 source the preparation is a fixed four seconds.
+Ne:Laser restores that fixed preroll for imported starts (`RELASER_PREROLL_SECONDS
+= 4`); only pause/resume counts four beats at the paused BPM. A SKIP INTRO target
+is also reached four seconds after the epoch while starting the recording
+directly at `max(0, targetAudioMs - 3800)`. Non-imported practice meters keep the
+0.2 s schedule-ahead.
 
 ```text
-prepareMs = bounded chart duration of 4 beats at the start / skip target
-musicStart = epoch + max(0.2 s, (prepareMs - chart.offset) / 1000)  (normal Play)
-musicStart = epoch + 0.2 s                                        (calibration meter)
+prepareMs = 4000                                                (imported starts)
+musicStart = epoch + max(0.2 s, 4 - (chart.offset + skip) / 1000)
+audioOrigin = musicStart - audioStartMs / 1000
+musicStart = epoch + 0.2 s                                      (calibration meter)
 ```
 
-A normal recording always starts at sample zero. A long authored intro may
-cover more than the minimum preparation. Beat 0 reaches
-`epoch + max(prepareMs, 200 + chart.offset) / 1000`. Audio-zero time is shared:
+A normal recording always starts at sample zero. Audio-zero time is shared:
 `chartMs = (contextTime - audioOrigin) * 1000 - inputOffset - chart.offset`.
 The hit cue is `audioOrigin + (note_time - 90 + sfx adjustment) / 1000`; changing
-the judgement offset does not move it. Startup verifies and caches built-in
-recordings, checks the raw effects bank and loads result artwork before play.
+the judgement offset does not move it. The optional initial four-count
+(`firstNoteCountPlan` / `initialCountSchedule`) is overlaid on that same start
+timeline without shifting it: beats before the epoch are dropped, display steps
+and their end follow `inputOffset` to match the visual/judgement tap moment, and
+count cues use the authored beat time with `defaultSfxOffsetMs + sfxTiming` so
+the last count is one musical beat before the first note's hit sound. Startup
+verifies and caches built-in recordings, checks the raw effects bank and loads
+result artwork before play.
 
 Original 2.17 (all 29 charts), 90/180 BPM real native WebAudio, a public older
 Scratch project, and Long-feedback/continuation have separate QA cases. In

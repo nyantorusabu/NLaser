@@ -8,22 +8,23 @@ import * as clock from '../web/playback-clock.mjs';
 const close=(actual,expected)=>assert.ok(Math.abs(actual-expected)<1e-7,`${actual} != ${expected}`);
 const chartMs=(contextTime,musicStart,offsetMs,inputOffsetMs=0)=>playbackTimeMs(contextTime,musicStart,inputOffsetMs)-offsetMs;
 
-test('a regular start uses four tempo-aware beats and does not seek audio',()=>{
+test('a regular start restores the fixed four-second preroll independent of tempo',()=>{
   const now=80.5;
-  assert.equal('RELASER_PREROLL_SECONDS' in clock,false);
-  for(const bpm of [60,90,120,180,240])for(const offset of [280,-640,0,.125]){
-    const {startAt,prepareMs,audioStartMs,audioOrigin}=skipIntroStart(now,offset,0,true,Infinity,{bpm});
-    const ms=240000/bpm;
-    close(prepareMs,ms);close(startAt-now,(ms-offset)/1000);
+  assert.equal(clock.RELASER_PREROLL_SECONDS,4);
+  for(const bpm of [30,60,90,120,180,240])for(const offset of [280,-640,0,.125]){
+    const {startAt,prepareMs,audioStartMs,audioOrigin}=skipIntroStart(now,offset,0,true,Infinity,{bpm,tempo:[[2,60]]});
+    close(prepareMs,4000);close(startAt-now,4-offset/1000);
     close(audioStartMs,0);close(audioOrigin,startAt);
-    close(chartMs(now,audioOrigin,offset),-ms);
-    close(chartMs(now+ms/1000,audioOrigin,offset),0);
-    close(chartMs(now,audioOrigin,offset,32),-ms-32);
-    close(chartMs(now,audioOrigin,offset,-32),-ms+32);
+    close(chartMs(now,audioOrigin,offset),-4000);
+    close(chartMs(now+4,audioOrigin,offset),0);
+    close(chartMs(now,audioOrigin,offset,32),-4032);
+    close(chartMs(now,audioOrigin,offset,-32),-3968);
+    close(chartMs(now+4,audioOrigin,offset,32),-32);
   }
   close(skipIntroStart(now,280,0,false).startAt,now+.2);
   close(skipIntroStart(now,60000,0,true).startAt,now+.2);
-  close(skipIntroStart(now,140,0,true,Infinity,{bpm:120,tempo:[[2,60]]}).startAt,now+3-.14);
+  close(skipIntroStart(now,140,0,true).startAt,now+4-.14);
+  close(skipIntroStart(now,140,0,true,Infinity,{bpm:120,tempo:[[2,60]]}).startAt,now+4-.14);
 });
 
 test('resume count-in is four beats at the paused BPM, tempo-aware and bounded',()=>{
@@ -63,25 +64,24 @@ test('resume count-in is four beats at the paused BPM, tempo-aware and bounded',
   close(resumeLeadInMs(120,[['-2',60]],-3),3500);
 });
 
-test('skip intro preserves the audio origin with four beats from the target tempo',()=>{
+test('skip intro keeps the fixed four-second preroll and reaches the target on the audio origin',()=>{
   const launch=100;
   const options={bpm:120,tempo:[[16,60]],targetBeat:30};
-  // Four beats at the target are four seconds (60 BPM). Audio is already at normal speed.
   const long=skipIntroStart(launch,140,30000,true,Infinity,options);
   assert.equal(long.skipMs,30000);close(long.prepareMs,4000);
   close(long.startAt-launch,.2);close(long.audioStartMs,26340);
   close(long.audioStartMs+(launch+4-long.startAt)*1000,30140);
   close(playbackTimeMs(launch+4,long.audioOrigin,32),30108);
   const short=skipIntroStart(launch,0,1000,true);
-  assert.equal(short.audioStartMs,0);close(short.startAt,launch+1);
-  close(playbackTimeMs(launch+2,short.audioOrigin,0),1000);
+  assert.equal(short.audioStartMs,0);close(short.startAt,launch+3);
+  close(playbackTimeMs(launch+4,short.audioOrigin,0),1000);
   const authored=skipIntroStart(launch,5000,1000,true);
-  close(authored.startAt,launch+.2);close(authored.audioStartMs,4200);
-  close(chartMs(launch+2,authored.audioOrigin,5000),1000);
+  close(authored.startAt,launch+.2);close(authored.audioStartMs,2200);
+  close(chartMs(launch+4,authored.audioOrigin,5000),1000);
   const edge=skipIntroStart(launch,800,1000,true);
-  close(edge.audioStartMs,0);close(edge.startAt,launch+.2);
-  for(const [args,when] of [[[launch,140,0,true],launch+2-.14],[[launch,140,30000,false],launch+.2],
-    [[launch,140,30000,true,20000,options],launch+2-.14],[[launch,0,-5,true],launch+2],[[launch,0,NaN,true],launch+2]]){
+  close(edge.audioStartMs,0);close(edge.startAt,launch+2.2);
+  for(const [args,when] of [[[launch,140,0,true],launch+4-.14],[[launch,140,30000,false],launch+.2],
+    [[launch,140,30000,true,20000,options],launch+4-.14],[[launch,0,-5,true],launch+4],[[launch,0,NaN,true],launch+4]]){
     const start=skipIntroStart(...args);
     assert.equal(start.skipMs,0);
     close(start.audioStartMs,0);close(start.startAt,when);close(start.audioOrigin,when);

@@ -21,7 +21,8 @@ const cases=[
  {id:'negative-preparation',bpm:30,beat:1,tempo:['bpm/0/240'],ms:[-6000,-4000,-2000,0,250],mode:'native',style:'nelaser'},
  {id:'dark',bpm:120,beat:4,tempo:['col/-4/0/0/null/null'],dark:true,ms:[0,500,1000,1500,2000],mode:'scratch',style:'nodenote'},
  {id:'replay',bpm:120,beat:1,ms:[-1500,-1000,-500,0,500],mode:'scratch',style:'nelaser'},
- {id:'pause',bpm:120,beat:4,ms:[0,500,1000,1500,2000],mode:'scratch',style:'nodenote'}
+ {id:'pause',bpm:120,beat:4,ms:[0,500,1000,1500,2000],mode:'scratch',style:'nodenote'},
+ {id:'offset',bpm:120,beat:4,offset:125,ms:[125,625,1125,1625,2125],judgeOffset:-180,sfxOffset:40,mode:'native',style:'nelaser'}
 ];
 function fixture(c){
  const project={targets:[{isStage:true,lists:{a:['譜面データ/charts',[
@@ -56,6 +57,12 @@ for(const engine of ['Chromium','WPE'])test(engine+' real import, Settings contr
    const phase=phaseWaiter(page);await page.goto('http://127.0.0.1:'+srv.address().port+'/play/013/');await phase('title',35000);
    await page.locator('#project').setInputFiles(fixture(c));await phase('songs');
    await page.locator('#picker-settings').tap();await phase('settings');
+   if(c.judgeOffset)await page.locator('#option-offset').evaluate((el,v)=>{
+    el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));
+   },c.judgeOffset);
+   if(c.sfxOffset)await page.locator('#option-sfx-offset').evaluate((el,v)=>{
+    el.value=String(v);el.dispatchEvent(new Event('input',{bubbles:true}));
+   },c.sfxOffset);
    await page.locator('#option-mode-'+c.mode).tap();
    if(c.muted){const snd=page.locator('#option-sfx');await snd.focus();await snd.press('Home');assert.equal(await snd.inputValue(),'0');}
    await page.locator('#settings-ui-style').tap();await page.locator('[data-ui-style-choice="'+c.style+'"]').tap();
@@ -72,14 +79,24 @@ for(const engine of ['Chromium','WPE'])test(engine+' real import, Settings contr
     const m=fixtureAudio.music().at(-1),all=fixtureAudio.sources,idx=all.indexOf(m);
     return {when:m.when,offset:m.offset,pre:all.slice(0,idx).filter(s=>!s.loop&&s.when>=10&&s.buffer?.duration<1).map(s=>s.when)};
    });
-   const origin=native.when-native.offset, all=c.ms.slice(0,4).map(ms=>origin+ms/1000);
-   const expected=all.filter(x=>x>=10-.00001);
-   const audioExpected=c.off||c.muted?[]:expected;
-   assert.equal(native.pre.length,audioExpected.length,JSON.stringify({native,expected}));native.pre.forEach((x,i)=>close(x,audioExpected[i]));
-   if(c.skip){close(native.offset,c.id==='skip-partial'?3.2:2.2);close(native.when,10.2);if(c.id==='skip-partial')assert.equal(audioExpected.length,2);}
-   else {close(native.offset,0);if(c.id==='late'||c.id==='off'||c.id==='zero')close(native.when,12);}
-   if(c.practice){close(native.when,11);assert.equal(expected.length,1);}
-   if(c.id==='negative-preparation'){close(native.when,16);assert.equal(expected.length,4);}
+   const epoch=10,judge=c.judgeOffset??0,sfxLead=-90+(c.sfxOffset??0);
+   const targetMs=(c.offset??0)+(c.skip??0)*1000;
+   const startAt=epoch+Math.max(.2,4-targetMs/1000);
+   const audioStartMs=c.skip?Math.max(0,targetMs-3800):0;
+   const origin=native.when-native.offset,expectedOrigin=startAt-audioStartMs/1000;
+   close(native.when,startAt);close(native.offset,audioStartMs/1000);close(origin,expectedOrigin);
+   const displayMs=c.ms.map(ms=>ms+judge);
+   // Fixed four-second preroll: beats stay on the original start timeline and
+   // any beat before the start epoch is dropped. Count sounds use the note
+   // hit-sound lead (-90 + SFX OFFSET) and never start before the epoch.
+   const audioExpected=[];
+   if(!c.off&&!c.muted)for(let i=0;i<4;i++){
+    if(origin+displayMs[i]/1000<epoch-1e-7)continue;
+    audioExpected.push(Math.max(origin+(c.ms[i]+sfxLead)/1000,epoch));
+   }
+   assert.equal(native.pre.length,audioExpected.length,JSON.stringify({native,audioExpected}));native.pre.forEach((x,i)=>close(x,audioExpected[i]));
+   if(c.skip){assert.equal(audioExpected.length,4);}
+   if(c.practice||c.id==='negative-preparation')assert.equal(audioExpected.length,3);
    const frame=ms=>page.evaluate(ms=>{fixturePlayClock.setAt(ms);window.drawnCount=[];fixturePlayClock.paint();
     const canvas=document.querySelector('#canvas'),r=canvas.getContext('2d').getImageData(Math.round(canvas.width/2)-26,Math.round(canvas.height*.26)-26,52,52);
     let ink=0,white=0;for(let i=0;i<r.data.length;i+=4){if(r.data[i]===34&&r.data[i+1]===36&&r.data[i+2]===62)ink++;if(r.data[i]===255&&r.data[i+1]===255&&r.data[i+2]===255)white++;}
@@ -99,10 +116,11 @@ for(const engine of ['Chromium','WPE'])test(engine+' real import, Settings contr
     assert.deepEqual(restarted,{hits:4,old:true});await page.locator('#stop').tap();await phase('difficulty');
     assert.equal(await page.evaluate(()=>fixtureAudio.cues().every(s=>s.stopped)),true);
    }else{
-    for(const [i,ms] of c.ms.entries()){
-     if(origin+ms/1000<10-.00001)continue;
+    for(const [i] of c.ms.entries()){
+     const ms=displayMs[i];
+     if(origin+ms/1000<epoch-.00001)continue;
      const got=await frame(ms+.01),want=c.off||i===4?'':String(4-i);
-     assert.equal(got.digit,want,'display at '+ms);assert.equal(got.drawn>0,!!want,'glyph at upper center '+ms);
+     assert.equal(got.digit,want,'display at '+c.ms[i]+' (offset '+judge+')');assert.equal(got.drawn>0,!!want,'glyph at upper center '+c.ms[i]);
      assert.equal(got.combo,'','a scheduled sound is not input');if(want)assert.ok((c.dark?got.white:got.ink)>110,'visible glyph ink: '+JSON.stringify(got));
      if(!c.off&&i===1&&!c.muted&&!c.skip&&process.env.NE_COUNT_SHOTS)await page.locator('#canvas').screenshot({path:join(process.env.NE_COUNT_SHOTS,engine+'-'+c.id+'.png')});
     }

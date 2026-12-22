@@ -3,6 +3,13 @@ import {LANE_END,NOTE_HALF_DEPTH,noteEdges,projectNotePen,visitAuthoredNote} fro
 import {MAX_EXACT_TOUCH_IDS} from './replay.mjs';
 export {MAX_EXACT_TOUCH_IDS};
 
+// Slack around the exact projected note in stage units (18 at a 480-wide
+// stage is about 18 CSS px; the app converts the current canvas scale so a
+// phone finger still gets a comparable CSS-pixel slot). It expands the whole
+// projected face/pen rather than the lane, so a clearly different height in
+// the same lane stays a miss.
+export const NOTE_TOUCH_SLOT=18;
+
 export function touchCanvasPoint({clientX,clientY},{left,top,width,height},w,h){
  if(!(width>0&&height>0&&w>0&&h>0))return null;
  const x=(clientX-left)/width,y=(clientY-top)/height;
@@ -22,35 +29,52 @@ function containsFace([x,y],corners){
  }
  return crosses;
 }
-function penDistance(point,projection,unit,from,to){
+function penDistance(point,projection,unit,from,to,slot=0){
  const {centerX,centerY}=projection,logical=[(point[0]-centerX)/unit,(centerY-point[1])/unit];
  let minimum=Infinity;
  for(const [a,b,width] of projectNotePen(projection,unit,from,to)){
-  const d=distance2(logical,a,b),radius=Math.min(1200,Math.max(1,width))/2;
+  const d=distance2(logical,a,b),radius=Math.min(1200,Math.max(1,width))/2+slot;
   if(d<=radius**2)minimum=Math.min(minimum,d);
  }
  return minimum;
 }
 
-export function hitProjectedNote(point,projection,unit,note,depth){
+export function hitProjectedNote(point,projection,unit,note,depth,slot=0){
  const [left,right]=noteEdges(note.lane,note.width),y=note.height*.75;
- if(Math.abs(note.width-.12)>=1e-6&&containsFace(point,projection.polygon([
+ const margin=Number.isFinite(slot)&&slot>0?slot:0;
+ const corners=projection.polygon([
   [left,y,depth-NOTE_HALF_DEPTH],[left,y,depth+NOTE_HALF_DEPTH],[right,y,depth+NOTE_HALF_DEPTH],[right,y,depth-NOTE_HALF_DEPTH],
- ])))return true;
+ ]);
+ if(Math.abs(note.width-.12)>=1e-6&&containsFace(point,corners))return true;
+ if(margin&&corners.length>=3){
+  // Expand the projected face edge outwards in canvas pixels. This gives
+  // the thin depth axis a finger-sized slot without widening the lane test.
+  const reach=margin*unit,reach2=reach*reach;
+  for(let i=0;i<corners.length;i++){
+   if(distance2(point,corners[i],corners[(i+1)%corners.length])<=reach2)return true;
+  }
+ }
  let hit=false;
- visitAuthoredNote(note,depth,false,(from,to)=>{if(penDistance(point,projection,unit,from,to)<Infinity)hit=true});
+ visitAuthoredNote(note,depth,false,(from,to)=>{if(penDistance(point,projection,unit,from,to,margin)<Infinity)hit=true});
  return hit;
 }
 
-export function pickProjectedNote(point,{projection,unit,visible},t,window,eligible,reserved){
- let id=null,delta=Infinity;
- // Back-to-front paint order: the later-painted note wins an exact timing tie.
- for(let i=visible.length-1;i>=0;i--){
-  const [note,z]=visible[i],dt=Math.abs(note.time-t);
-  if(dt>window||dt>=delta||reserved.has(note.index)||!eligible(note.index))continue;
-  if(hitProjectedNote(point,projection,unit,note,z)){id=note.index;delta=dt;}
- }
- return id;
+export function pickProjectedNote(point,{projection,unit,visible},t,window,eligible,reserved,slot=NOTE_TOUCH_SLOT){
+ const pick=margin=>{
+  let id=null,delta=Infinity;
+  // Back-to-front paint order: the later-painted note wins an exact timing tie.
+  for(let i=visible.length-1;i>=0;i--){
+   const [note,z]=visible[i],dt=Math.abs(note.time-t);
+   if(!(dt<=window)||dt>=delta||reserved.has(note.index)||!eligible(note.index))continue;
+   if(hitProjectedNote(point,projection,unit,note,z,margin)){id=note.index;delta=dt;}
+  }
+  return id;
+ };
+ // Exact projected shape first; only when nothing exact matches, accept the
+ // nearest-time note whose slot contains the finger within the timing window.
+ const exact=pick(0);
+ if(exact!==null)return exact;
+ return Number.isFinite(slot)&&slot>0?pick(slot):null;
 }
 function spanDistance(point,projection,unit,[,from,a,to,b]){
  const near=Math.min(a,b),far=Math.max(a,b);
