@@ -244,7 +244,7 @@ export function mountEditorPanels(root,api){
   if(s.kind==='note')return 'ノーツ属性・リンク';
   if(s.kind==='craft')return 'クラフト';
   if(s.kind==='mods')return 'MapのMod';
-  if(s.kind==='export')return '書き出し';
+  if(s.kind==='preview')return '試聴';
   if(s.kind==='events')return 'イベント編集';
   if(s.kind==='event'){
    const type=s.eventType;
@@ -411,6 +411,13 @@ export function mountEditorPanels(root,api){
    b.note('現在の編集中の内容を保存します。');
    b.button({key:'saveOverwrite',label:'上書き保存',kind:'primary',onClick:()=>{closePanel();api.save(false);}});
    b.button({key:'saveCopy',label:'コピーを保存',onClick:()=>{closePanel();api.save(true);}});
+   // The autosave backup restores the chart as it was two seconds
+   // after the last edit; it only shows while it differs from the
+   // current chart.
+   const auto=api.getAutosaveState?.()??{};
+   if(auto.hasBackup&&auto.differs){
+    b.button({key:'saveRestore',label:'バックアップから復元',onClick:()=>{closePanel();api.restoreAutosave?.();}});
+   }
    b.button({key:'saveCancel',label:'キャンセル',onClick:closePanel});
    b.note(`上書き保存: この編集コピーを更新します（元の譜面は変わりません）。`);
    b.note(`コピーを保存: 「${model.meta().title||'Map'} - cpy」として別の独立したMapに保存します（同名があれば連番）。`);
@@ -578,6 +585,25 @@ export function mountEditorPanels(root,api){
     }
    }
    if(s.message)b.note(s.message,{color:theme.danger});
+   b.button({key:'close',label:'閉じる',onClick:closePanel});
+   return;
+  }
+  if(s.kind==='preview'){
+   // Jump-to-beat and the metronome switch. The metronome applies to
+   // the running preview at once (the editor restarts it from the
+   // current position) or to the next one.
+   const base=api.getBase?.()??0;
+   const metronome=api.isMetronomeOn?.()??false;
+   b.heading('試聴');
+   b.button({key:'previewMetronome',label:metronome?'メトロノーム: オン':'メトロノーム: オフ',
+    aria:'メトロノーム',active:metronome,
+    onClick:()=>api.toggleMetronome?.()});
+   b.field({key:'previewJump',label:'拍へ移動',value:s.jumpValue??String(base),
+    type:'text',inputmode:'decimal',
+    onChange:value=>{s.jumpValue=value;},
+    onEnter:value=>{s.jumpValue=undefined;api.jumpToBeat?.(value);}});
+   b.button({key:'previewJumpGo',label:'移動',
+    onClick:()=>{const value=s.jumpValue??String(api.getBase?.()??0);s.jumpValue=undefined;api.jumpToBeat?.(value);}});
    b.button({key:'close',label:'閉じる',onClick:closePanel});
    return;
   }

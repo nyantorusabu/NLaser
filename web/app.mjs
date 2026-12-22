@@ -32,6 +32,8 @@ import {chartColors} from './color-events.mjs';
 import {drawResultStage,resultMotion} from './result-stage.mjs';
 import {loadOriginalArt} from './original-art.mjs';
 import {playbackTimeMs,playEntryOpacity,LEAD_IN_BEATS,bpmAtBeat,resumeCountInPlan,firstNoteCountPlan,initialCountSchedule,firstCountDigit,skipIntroStart,tempoBeatSpanMs,presentedContextTime} from './playback-clock.mjs';
+import {waveformPeaks} from './editor-waveform.mjs';
+import {metronomePlan} from './editor-metronome.mjs';
 import {PRACTICE_FADE_MS,PRACTICE_LABELS,cyclePracticeMode,normalizeSkipIntroSeconds,practiceFadeAlpha,practiceFailure,practiceRestartTargetMs,readPracticeMode,readSkipIntroMs,writePracticeMode,writeSkipIntroMs} from './practice-mode.mjs';
 import {cameraProjection, laneX, noteEdges, authoredNoteDepth, DEFAULT_SCROLL, normalizeScrollSpeed, LANE_START, LANE_END, drawPlayHud, formatScore, judgmentLife, playHudColor, drawPlaybackProgress, drawTimingErrorBar, formatTimingErrorMs, addPlaybackJudgment, progressHover, readTimingBarPreference, writeTimingBarPreference, addTimingTick, visitAuthoredNote, visitAuthoredLink, compileDrawableLinks, visitDrawableLinks, paintNotePen, touchLayoutBoundaries, normalizeTouchLayout, touchContactMask, sampleTouchRearm} from './playfield.mjs';
 import {MAX_EXACT_TOUCH_IDS,NOTE_TOUCH_SLOT,indexTouchChains,jointTargets,coveredProjectedLinks,pickProjectedNote,touchCanvasPoint,touchLineRescue} from './note-touch.mjs';
@@ -2993,6 +2995,8 @@ async function launchChartEditor(song,entry,origin,options={}){
    else if(origin==='songs')showSongs(nextSong,nextEntry,null);
    else showDifficulties(nextSong,nextEntry,false,null);
   };
+  // The editor's waveform peaks, decoded once per recording file.
+  let waveformCache={file:null,result:null};
   const resolveEditorAudio=async recording=>{
    const current=destination??basePack,currentId=current.id,local=sessionPacks.get(currentId);
    const assignedId=savedTrackId??draftTrack?.id;
@@ -3013,7 +3017,7 @@ async function launchChartEditor(song,entry,origin,options={}){
     if(targetSong)openPickerInfo(targetSong,targetSong.charts[0],'song');
    },
    recordingName:prior?.name??defaultRecordingName(),
-   async preview({beat,fromRecordingStart,chart:previewChart,recording},handlers){
+   async preview({beat,fromRecordingStart,chart:previewChart,recording,metronome},handlers){
     const audioFile=await resolveEditorAudio(recording);
     if(!audioFile)throw Error('試聴できる音源がありません。音源を追加してください。');
     await ensureAudio();
@@ -3028,8 +3032,36 @@ async function launchChartEditor(song,entry,origin,options={}){
     node.onended=()=>{if(stopped)return;stopped=true;try{node.disconnect();}catch{}handlers?.onEnd?.();};
     const clock=node.context;
     node.start(when,offsetSec);
+    // Metronome clicks on the beat clock (accent every fourth beat),
+    // scheduled through the same output as the music. They stop with
+    // the preview; a toggle mid-preview restarts the preview instead.
+    const clicks=[];
+    if(metronome){
+     for(const {offsetSec:off,accent} of metronomePlan(previewChart.bpm,previewChart.tempo,Math.max(0,Number(beat)||0),buffer.duration-offsetSec)){
+      const osc=audio.createOscillator(),gain=audio.createGain();
+      osc.frequency.value=accent?1800:1200;
+      gain.gain.setValueAtTime(0,when+off);
+      gain.gain.linearRampToValueAtTime(0.5,when+off+0.005);
+      gain.gain.exponentialRampToValueAtTime(0.001,when+off+0.05);
+      osc.connect(gain);gain.connect(musicOutput());
+      osc.start(when+off);osc.stop(when+off+0.06);
+      clicks.push(osc);
+     }
+    }
     // Recording position in seconds, including silence before a negative offset.
-    return {getTime:()=>Math.min(buffer.duration,offsetSec+clock.currentTime-when),stop(){if(stopped)return;stopped=true;try{node.onended=null;node.stop();}catch{}try{node.disconnect();}catch{}}};
+    return {getTime:()=>Math.min(buffer.duration,offsetSec+clock.currentTime-when),stop(){if(stopped)return;stopped=true;try{node.onended=null;node.stop();}catch{}try{node.disconnect();}catch{}for(const osc of clicks)try{osc.stop();}catch{}}};
+   },
+   // Waveform peaks for the editor, decoded once per recording file.
+   // Decoding works while the context is suspended, so this stays silent.
+   async waveform(recording){
+    const audioFile=await resolveEditorAudio(recording);
+    if(!audioFile)return null;
+    if(waveformCache.file===audioFile&&waveformCache.result)return waveformCache.result;
+    const buffer=await audio.decodeAudioData(await audioFile.arrayBuffer());
+    if(!(buffer.duration>0))return null;
+    const result={peaks:waveformPeaks(buffer.getChannelData(0)),duration:buffer.duration};
+    waveformCache={file:audioFile,result};
+    return result;
    },
    newDraft(kind,current){
     let nextSource;

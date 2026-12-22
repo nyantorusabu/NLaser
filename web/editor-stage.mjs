@@ -9,6 +9,8 @@ import {drawNodeThumbnail} from './nodenote-style.mjs';
 import {craftPanelPresetForTool} from './nodenote-craft.mjs';
 import {guideLinkIndex,guideLinkTokens} from './guide-links.mjs';
 import {createBeatClock} from './playback-clock.mjs';
+import {beatToMs,waveformBucketAt} from './editor-waveform.mjs';
+import {saveIndicatorLabel,autosaveBackupKey,writeAutosaveBackup,readAutosaveBackup,parseAutosaveBackup} from './editor-autosave.mjs';
 
 const grid=EDIT_GRID;
 // Original left panel (main/apF): distance slider m@ is sqrt(10)..sqrt(1000),
@@ -35,7 +37,8 @@ export function editorDockBounds(w,h){
 const originalDock={back:[10,10,40,40],save:[50,10,40,40],move:[90,10,40,40],recording:[132,10,34,40],mods:[168,10,30,40],
  undo:[10,145,40,40],redo:[50,145,40,40],guide:[92,145,40,40],guideHeight:[14,111,158,30],selectNotes:[10,190,44,40],copyNotes:[54,190,48,40],pasteNotes:[102,190,48,40],link:[150,190,42,40],
  zoom:[40,230,120,28],snap:[40,258,120,28],editStyle:[165,234,68,40],
- note:[10,315,40,40],meta:[54,315,40,40],inspect:[96,315,40,40],events:[138,315,40,40],playHere:[180,315,40,40],more:[54,315,40,40],
+ note:[10,315,40,40],meta:[54,315,40,40],inspect:[96,315,40,40],events:[138,315,40,40],playHere:[180,315,40,40],
+ preview:[196,190,40,40],
  playStart:[445,246,34,34],earlier:[445,284,34,34],later:[445,322,34,34],
  grid:[240,0,200,360],outside:[0,0,480,360],discard:[160,145,70,70],confirm:[250,145,70,70]};
 // NODENOTE keeps the same authored dock but has its own distance multiplier
@@ -73,12 +76,12 @@ function fullWorkspace(stage,zoom,graph,mode='note'){
  // The guide-height slider only exists while placing guides; it shares the
  // slider row with zoom/snap (and the X grid in the graph style).
  const guideMode=mode==='guide';
- const primaryCount=15,sliderCount=(graph?3:2)+(guideMode?1:0);
+ const primaryCount=16,sliderCount=(graph?3:2)+(guideMode?1:0);
  const usableColumns=Math.max(1,Math.floor((width-pad*2)/touch));
  const dialogW=Math.min(260,width-pad*2),dialogX=(width-dialogW)/2,dialogY=(height-160)/2;
  const commonDock=(slot,slider,left,top,pitch)=>({
   back:slot(0),save:slot(1),move:slot(2),note:slot(3),link:slot(4),recording:slot(5),mods:slot(6),guide:slot(14),
-  editStyle:slot(8),meta:slot(9),inspect:slot(10),events:slot(11),playHere:slot(12),playStart:slot(13),more:slot(9),
+  preview:slot(15),editStyle:slot(8),meta:slot(9),inspect:slot(10),events:slot(11),playHere:slot(12),playStart:slot(13),
   ...(graph?{xGrid:slider(2)}:{}),...(guideMode?{guideHeight:slider(sliderCount-1)}:{}),zoom:slider(0),snap:slider(1),
   earlier:[width-touch-pad,height-touch*2-pad,touch,touch],later:[width-touch-pad,height-touch-pad,touch,touch],
   grid:[left,top,pitch*4,Math.max(1,height-top)],outside:[0,0,width,height],
@@ -271,7 +274,7 @@ function nodenoteLayout(stage,zoom){
   {const [ex,ew]=placeTool(214,36);dock.exportBox=rx(ex,toolY,ew,44);}
  }
  // Icon-only keys that belong to other styles.
- dock.more=dock.meta;
+ dock.preview=rx(editX+editW-160,xRow,40,rowH);
  dock.earlier=rx(W-220,0,0,0);dock.later=rx(W-176,0,0,0);
  // Confirm dialog
  dock.discard=rx(W/2-84,(H-150)/2+50,70,70);dock.confirm=rx(W/2+14,(H-150)/2+50,70,70);
@@ -320,7 +323,7 @@ export const EDITOR_TOOL_LABELS=Object.freeze({
  undo:'元に戻す',redo:'やり直す',selectNotes:'選択',copyNotes:'コピー',pasteNotes:'貼付',
  link:'ノードをリンク',meta:'Map情報',inspect:'ノーツ属性・リンク',guide:'ガイドを置く・消す',
  events:'イベント編集',playHere:'この位置から試聴',playStart:'先頭から試聴',mods:'MapのModを管理',
- export:'書き出し',
+ export:'書き出し',preview:'試聴とメトロノーム',
  editStyle:'Edit Style',zoom:'拍の表示間隔',snap:'拍の分割',guideHeight:'ガイドの高さ',
  xGrid:'横方向のグリッド分割',seek:'シーク',bandTempo:'BPM帯',bandSpeed:'Speed帯',bandCamera:'Camera帯',
  bandColors:'Color帯',bandGuides:'Guide帯',xMinus:'横グリッドを粗く',xPlus:'横グリッドを細かく',
@@ -380,6 +383,7 @@ export function editorHitTargets(layout,state={}){
  if(state.recordingAvailable)tool('recording');
  tool('mods');tool('editStyle');
  if(!state.exportHidden)add('export','tool',layout.exportBox,busy);
+ tool('preview');
  if(graph){
   tool('xMinus');tool('xPlus');tool('yMinus');tool('yPlus');tool('gridFit',selected<1);tool('gridReset');
   tool('craftResizeMinus',selected<1);tool('craftResizePlus',selected<1);tool('craftRotate',selected<1);
@@ -417,7 +421,7 @@ export function hitEditorTarget(targets,x,y){
 // tools in the order they used to appear in the document, then the sliders.
 // Disabled targets are skipped; the list is rebuilt from the live targets
 // on every key press, so it never goes stale.
-export const EDITOR_FOCUS_ORDER=Object.freeze(['grid','back','save','recording','move','note','earlier','later','undo','redo','selectNotes','copyNotes','pasteNotes','link','meta','inspect','guide','events','playHere','playStart','mods','export','editStyle','zoom','snap','guideHeight','xGrid','seek','bandTempo','bandSpeed','bandCamera','bandColors','bandGuides','xMinus','xPlus','yMinus','yPlus','gridFit','gridReset','craftResizeMinus','craftResizePlus','craftRotate','craftBend','craftSubdivide','craftIntersect','craftRandom','craftFlip','invSave','invLoad','invReset','craftParams','thumbnail']);
+export const EDITOR_FOCUS_ORDER=Object.freeze(['grid','back','save','recording','move','note','earlier','later','undo','redo','selectNotes','copyNotes','pasteNotes','link','meta','inspect','guide','events','playHere','playStart','mods','export','preview','editStyle','zoom','snap','guideHeight','xGrid','seek','bandTempo','bandSpeed','bandCamera','bandColors','bandGuides','xMinus','xPlus','yMinus','yPlus','gridFit','gridReset','craftResizeMinus','craftResizePlus','craftRotate','craftBend','craftSubdivide','craftIntersect','craftRandom','craftFlip','invSave','invLoad','invReset','craftParams','thumbnail']);
 export function editorFocusList(targets){
  const byId=new Map(targets.map(t=>[t.id,t]));
  return EDITOR_FOCUS_ORDER.filter(id=>{const t=byId.get(id);return t&&!t.disabled;}).map(id=>byId.get(id));
@@ -465,7 +469,7 @@ export function editorViewport(w,h,screenMode,editStyle='ne013',distance=grid.di
   const extra=classicExtra-eventGutter-edgeGrowth;
   field.x-=edgeGrowth+extra;field.pitch+=extra/4;
  }
- for(const id of ['note','meta','inspect','events','guide','link','playHere','more']){
+ for(const id of ['note','meta','inspect','events','guide','link','playHere']){
   if(dock[id]?.[1]===315){const [x,y,bw,bh]=dock[id];dock[id]=[x,y+dy,bw,bh];}
  }
  for(const [i,id] of ['playStart','earlier','later'].entries()){
@@ -584,6 +588,12 @@ export function mountChartEditor(root){
  const hitFocused=id=>focusId===id&&keyboardFocus&&document.activeElement===canvas;
  let guideMove=null,guideHover=null,guideHeight=0,guideHeightGesture=null,lastGuidePointerY=null;
  let selectedRecording=null,activeRecordingName='',recordingJob=null;
+ // Waveform peaks for the current recording ({peaks,duration} or null),
+ // the metronome switch (per device, persisted), and the save/autosave
+ // timestamps the indicator shows.
+ let waveform=null,lastSavedAt=null,autosavedAt=null,autosaveTimer=0;
+ let metronomeOn=false;
+ try{metronomeOn=globalThis.localStorage?.getItem('rustlaser-editor-metronome')==='1';}catch{}
  let localClipboard=null,selectionDrag=null,selectionRect=null,touchMove=null,linkStart=null,classicLinkStart=null,pan=null,panFrame=0;
  const fieldPointerTrack=new Map();let pinchGesture=null,longPressTimer=0,suppressTap=false;
  function setGuideHeight(raw,origin=0){
@@ -699,6 +709,7 @@ export function mountChartEditor(root){
  // The Mod screen is a dock panel now, not a modal: whether it is open
  // is just the open sheet's kind.
  const modsOpen=()=>sheetOpen()&&panels?.kind()==='mods';
+ const previewOpen=()=>sheetOpen()&&panels?.kind()==='preview';
  function syncConfirming(){confirming=sheetOpen()&&panels?.kind()==='confirm';}
  function inspectTarget(){
   if(!working)return null;
@@ -749,6 +760,25 @@ export function mountChartEditor(root){
   exportStartHub(){void exportStartHub();},
   exportSubmit(form){void exportSubmit(form);},
   exportOpenReceipt(){if(exportReceiptUrl)globalThis.open?.(exportReceiptUrl,'_blank','noopener');},
+  // Preview panel: jump-to-beat and the metronome switch.
+  getBase:()=>base,
+  jumpToBeat(value){jumpToBeat(value);},
+  isMetronomeOn:()=>metronomeOn,
+  toggleMetronome(){toggleMetronome();},
+  // Save panel: the autosave backup, for restore.
+  getAutosaveState(){
+   if(!working)return {hasBackup:false};
+   const chart=working.value(),key=autosaveBackupKey(chart);
+   const raw=readAutosaveBackup(globalThis.localStorage,key);
+   if(!raw)return {hasBackup:false};
+   return {hasBackup:true,differs:raw!==JSON.stringify(chart)};
+  },
+  restoreAutosave(){
+   if(!working||!settings)return;
+   const chart=parseAutosaveBackup(readAutosaveBackup(globalThis.localStorage,autosaveBackupKey(working.value())));
+   if(!chart){setStatus('バックアップを復元できませんでした。');return;}
+   editor.open(chart,settings);
+  },
  });
  // The Mod panel's add buttons open this file picker; the read runs
  // through the same validation as the old dialog (readModSource), and a
@@ -805,7 +835,7 @@ export function mountChartEditor(root){
   const fromRecordingStart=fromStart||(prefs.edit==='re013'&&beat===0);
   setStatus(fromStart?'先頭から試聴を準備中…':'この位置から試聴を準備中…');paint();
   try{
-   const control=await settings.preview({beat,fromRecordingStart,chart,recording:selectedRecording},{
+   const control=await settings.preview({beat,fromRecordingStart,chart,recording:selectedRecording,metronome:metronomeOn},{
     onEnd(){if(preview===ticket)stopPreview();},
    });
    if(preview!==ticket){try{control?.stop?.();}catch{}
@@ -824,6 +854,66 @@ export function mountChartEditor(root){
   if(previewing){stopPreview();return;}
   void startPreview(fromStart);
  }
+ function toggleMetronome(){
+  metronomeOn=!metronomeOn;
+  try{globalThis.localStorage?.setItem('rustlaser-editor-metronome',metronomeOn?'1':'0');}catch{}
+  // A running preview restarts from its current position with the new
+  // setting; otherwise the toggle applies to the next preview.
+  if(previewing){stopPreview();void startPreview(false);}
+  if(panels?.kind()==='preview')panels.refresh();
+  paint();
+ }
+ function jumpToBeat(value){
+  if(!working)return;
+  const parsed=Number(value);
+  if(!Number.isFinite(parsed))return;
+  base=Math.min(limit(),Math.max(0,snapBeat(parsed,divide)));
+  current=null;paint();
+ }
+ async function refreshWaveform(){
+  if(typeof settings?.waveform!=='function'){waveform=null;paint();return;}
+  try{waveform=await settings.waveform(selectedRecording);}catch{waveform=null;}
+  paint();
+ }
+ // The recording's waveform as a faint vertical strip down the grid:
+ // time runs along the beat axis, amplitude across the lanes.
+ function drawWaveform(){
+  if(!waveform||!geometry||!working)return;
+  const {peaks,duration}=waveform;
+  if(!peaks?.length||!(duration>0))return;
+  const meta=working.meta(),bpm=Number(meta.bpm)||120,offset=Number(meta.offset)||0;
+  const tempo=working.events().tempo??[];
+  const {grid:fieldGrid}=geometry;
+  const left=fieldGrid.x,top=fieldGrid.top,height=fieldGrid.height,pitch=fieldGrid.pitch,spacing=fieldGrid.distance;
+  const cx=left+pitch*2,maxHalf=pitch*2*0.9;
+  ctx.save();
+  ctx.beginPath();ctx.rect(left,top,pitch*4,height);ctx.clip();
+  ctx.strokeStyle=palette.soft;ctx.globalAlpha=0.15;ctx.lineWidth=1;
+  ctx.beginPath();
+  for(let y=top;y<=top+height;y+=2){
+   const beat=base+(fieldGrid.y-y)/spacing;
+   const bucket=waveformBucketAt(peaks,duration,(beatToMs(bpm,tempo,beat)+offset)/1000);
+   const amp=bucket<0?0:peaks[bucket];
+   const half=amp>0?Math.max(1,amp*maxHalf):0;
+   if(half>0){ctx.moveTo(cx-half,y);ctx.lineTo(cx+half,y);}
+  }
+  ctx.stroke();ctx.restore();
+ }
+ // A debounced localStorage backup of the working chart, so an
+ // interrupted edit can be restored from the save panel.
+ function scheduleAutosaveBackup(){
+  if(!working)return;
+  globalThis.clearTimeout?.(autosaveTimer);
+  autosaveTimer=globalThis.setTimeout?.(()=>{
+   if(!working)return;
+   const chart=working.value();
+   if(writeAutosaveBackup(globalThis.localStorage,autosaveBackupKey(chart),JSON.stringify(chart))){
+    autosavedAt=Date.now();
+    if(panels?.kind()==='save')panels.refresh();
+    paint();
+   }
+  },2000);
+ }
  const limit=()=>Math.min(9998,working.notes.reduce((peak,n)=>Math.max(peak,n.beat),0)+16);
  function shift(beats){
   if(!working||confirming||saving)return;
@@ -833,7 +923,7 @@ export function mountChartEditor(root){
   if(!working||saving||confirming)return undefined;
   try{
    const result=action();
-   if(result){changed=true;classicLinkStart=null;setStatus('');}
+   if(result){changed=true;classicLinkStart=null;setStatus('');scheduleAutosaveBackup();}
    return result;
   }catch(e){setStatus(e.message||'編集できませんでした。');return undefined;}
   finally{paint();}
@@ -944,10 +1034,8 @@ export function mountChartEditor(root){
   const title=view?.title??working.meta().title??'';
   const diff=view?.difficulty??working.meta().difficulty??'';
   const level=working.meta().level??'';
-  const saveLabel=saving?'…':dirty()?'not saved':'saved!';
   uiText(ctx,title,8*S,15*S,13*S,158*S,'#ffffff','left',800);
   uiText(ctx,`${diff}  Lv.${level}`,8*S,31*S,10*S,112*S,'#cfcfcf','left',600);
-  uiText(ctx,saveLabel,122*S,31*S,10*S,50*S,dirty()||changed?'#ffdd88':'#88ddff','left',700);
   for(const id of ['back','undo','redo','playHere','playStart']){
    const [x,y,w,h]=dock[id];if(!w)continue;
    const cx=x+w/2,cy=y+h/2,disabled=(id==='undo'&&!working.canUndo)||(id==='redo'&&!working.canRedo);
@@ -968,6 +1056,8 @@ export function mountChartEditor(root){
      ctx.beginPath();ctx.moveTo(cx-3*S,cy-6*S);ctx.lineTo(cx+6*S,cy);ctx.lineTo(cx-3*S,cy+6*S);ctx.closePath();ctx.fill();
     }
     ctx.restore();
+    // Metronome on: a small accent dot on the play-here button.
+    if(id==='playHere'&&metronomeOn){ctx.fillStyle='#ff4d55';ctx.beginPath();ctx.arc(x+w-6*S,y+6*S,3*S,0,Math.PI*2);ctx.fill();}
    }
   }
   // ---- Grid setting rows (X grid / Y grid)
@@ -992,6 +1082,7 @@ export function mountChartEditor(root){
   drawSlider(dock.xGrid,(xDivision-1)/15,`X grid  ${xDivision}`);
   drawSmallBtn(dock.xPlus,'×');
   uiText(ctx,'offset +0.000',158*S,xr+6*S,8.5*S,70*S,'#5a6064','left',600);
+  drawSmallBtn(dock.preview,'試聴',previewOpen()||hitFocused('preview'),hitDisabled('preview'));
   drawSmallBtn(dock.gridFit,'合わせる',false,hitDisabled('gridFit'));
   drawSmallBtn(dock.gridReset,'リセット');
   rowLabel('Y',4*S,(yRow+18)*S,12*S);
@@ -1029,6 +1120,10 @@ export function mountChartEditor(root){
    ctx.fillStyle='#ff4d55';ctx.fillRect(sx,cy-1.5*S,sw*frac,3*S);
    ctx.beginPath();ctx.arc(sx+sw*frac,cy,4.5*S,0,Math.PI*2);ctx.fill();
   }
+  // Save indicator: the ink header is too narrow for the autosave time,
+  // so it lives on the status line under the grid instead.
+  uiText(ctx,saveIndicatorLabel({dirty:dirty(),saving,lastSavedAt,autosavedAt}),
+   left,(editTop+gridH+8)*S,9*S,editW*S,dirty()||changed?'#ffdd88':'#88ddff','left',700);
   // ---- 7 slots
   const slotDefs=[['note','●','単発'],['move','✥','移動'],['selectNotes','▢','選択'],['copyNotes','CP','コピー'],['pasteNotes','PS','貼付'],['link','∞','リンク'],['guide','◆','ガイド']];
   for(const [id,symbol,label] of slotDefs){
@@ -1127,6 +1222,8 @@ export function mountChartEditor(root){
   canvas.dataset.snap=String(divide);
   canvas.dataset.zoom=String(Math.sqrt(distance));
   canvas.dataset.visibleTools=hitTargets.filter(t=>t.kind!=='grid').map(t=>t.id).join(',');
+  canvas.dataset.waveform=waveform?'true':'false';
+  canvas.dataset.metronome=metronomeOn?'true':'false';
   syncCanvasLabel();
   const styleNow=prefs.edit,classic=styleNow==='re013';
   const guideHeightVisible=mode==='guide'||Boolean(guideMove);
@@ -1400,6 +1497,11 @@ export function mountChartEditor(root){
    const [x,y,w,h]=dock.mods;
    color(ctx,'Mod',x+w/2,y+h/2,10,w,hitFocused('mods')?panelInk:panelSoft,'center');
   }
+  {
+   const [x,y,w,h]=dock.preview;
+   color(ctx,'試聴',x+w/2,y+h/2,10,w,previewOpen()||hitFocused('preview')?panelInk:panelSoft,'center');
+   if(hitFocused('preview')){ctx.strokeStyle=panelInk;ctx.lineWidth=2;ctx.strokeRect(x+1,y+1,w-2,h-2);}
+  }
   if(!exportHidden){
    const [x,y,w,h]=geometry.exportBox,cx=x+w/2,cy=y+h/2;
    const active=exportOpen()||hitFocused('export')||hitHovered('export');
@@ -1445,6 +1547,8 @@ export function mountChartEditor(root){
     }
     ctx.restore();
    }else color(ctx,label,x+w/2,y+h/2,w<38?7:9,w-2,ink,'center');
+   // Metronome on: a small accent dot on the play-here button.
+   if(id==='playHere'&&metronomeOn){ctx.fillStyle=palette.accent;ctx.beginPath();ctx.arc(x+w-6,y+6,3,0,Math.PI*2);ctx.fill();}
    if(hitFocused(id)){ctx.strokeStyle=panelInk;ctx.lineWidth=2;ctx.strokeRect(x+1,y+1,w-2,h-2);}
   }
   if(!classic&&!palette.graph)ico('link','link-add',mode==='link');
@@ -1491,18 +1595,18 @@ export function mountChartEditor(root){
    color(ctx,'BEAT '+shown+'   LANE '+lane,title[0],96,9,title[2],canvasInk);
    if(!guideMove)color(ctx,'HEIGHT '+guideInfo.guide.height,title[0],117,9,title[2],canvasInk);
   }else if(geometry.showInfo!==false){
-   color(ctx,view.title,title[0],title[1],12,title[2]-(changed||saving?78:0),canvasInk);
+   color(ctx,view.title,title[0],title[1],12,title[2]-(changed||saving?132:0),canvasInk);
    color(ctx,view.difficulty,difficulty[0],difficulty[1],10,difficulty[2],canvasSoft);
   }
   for(const [id,char] of [['earlier','▲'],['later','▼']]){
    const [x,y,w,h]=dock[id];color(ctx,char,x+w/2,y+h/2,11,20,panelInk,'center');
   }
-  const saveLabel=saving?'…':dirty()?'not saved':'saved!';
+  const saveLabel=saveIndicatorLabel({dirty:dirty(),saving,lastSavedAt,autosavedAt});
   if(changed||saving){
-   color(ctx,saveLabel,title[0]+title[2],title[1],9,80,canvasInk,'right');
+   color(ctx,saveLabel,title[0]+title[2],title[1],9,132,canvasInk,'right');
   }
   if(live.textContent&&geometry.showInfo!==false)color(ctx,live.textContent,status[0]+status[2],status[1],9,status[2],canvasInk,'right');  }
-
+  drawWaveform();
   ctx.restore();
  }
  if(sheetOpen())panels.refresh();
@@ -1550,7 +1654,7 @@ export function mountChartEditor(root){
   try{
    await settings.save(working.value(),{recording:selectedRecording,asCopy:Boolean(asCopy)});
    if(selectedRecording){activeRecordingName=selectedRecording.name;selectedRecording=null;}
-   working.saved();
+   working.saved();lastSavedAt=Date.now();
    if(sheetOpen())closeSheet();
    confirming=false;
    setStatus('');
@@ -1562,7 +1666,7 @@ export function mountChartEditor(root){
   cancelGuideMove();
   const ok=kind==='undo'?working.undo():working.redo();
   dragging=null;keyboardMove=null;touchMove=null;selectionDrag=null;selectionRect=null;linkStart=null;classicLinkStart=null;
-  if(ok){changed=true;setStatus('');}
+  if(ok){changed=true;setStatus('');scheduleAutosaveBackup();}
   paint();
  }
  function deleteSelection(){
@@ -1595,7 +1699,7 @@ export function mountChartEditor(root){
   for(const anchor of anchors){
    try{
     const notes=working.pasteNotes(clip,anchor);
-    if(notes){changed=true;setStatus('');paint();return notes;}
+    if(notes){changed=true;setStatus('');scheduleAutosaveBackup();paint();return notes;}
    }catch(error){lastError=error;}
   }
   setStatus(lastError?.message||'貼り付けられませんでした。');paint();return null;
@@ -1839,6 +1943,7 @@ export function mountChartEditor(root){
    case 'pasteNotes':void pasteFromClipboard(true);break;
    case 'mods':cancelGuideMove();openSheet('mods');break;
    case 'export':cancelGuideMove();openSheet('export');break;
+   case 'preview':cancelGuideMove();openSheet('preview');break;
    case 'earlier':shift(-1);break;
    case 'later':shift(1);break;
    case 'editStyle':cycleEditStyle();break;
@@ -1879,6 +1984,7 @@ export function mountChartEditor(root){
    if(recordingJob!==job)return;
    selectedRecording=file;changed=true;
    recordingName.textContent=file.name;setStatus('');
+   void refreshWaveform();scheduleAutosaveBackup();
   }catch(error){if(recordingJob===job)setStatus(error.message||'音源を読み込めませんでした。');}
   finally{if(recordingJob===job){recordingJob=null;paint();}}
  });
@@ -2342,6 +2448,8 @@ export function mountChartEditor(root){
    if(document.activeElement===field||e.target===field||working.selected.size){e.preventDefault();deleteSelection();return;}
   }
   if(e.key==='w'||e.key==='s'){e.preventDefault();shift(e.key==='w'?1:-1);return;}
+  if(!modified&&!e.altKey&&(e.key==='g'||e.key==='G')){e.preventDefault();cancelGuideMove();openSheet('preview');return;}
+  if(!modified&&!e.altKey&&(e.key==='m'||e.key==='M')){e.preventDefault();toggleMetronome();return;}
   if(e.target!==field)return;
   keyboardFocus=true;
   // A focused tool or slider takes the arrows (move focus, or adjust a
@@ -2406,7 +2514,7 @@ export function mountChartEditor(root){
  window.addEventListener('blur',()=>{guideHeightGesture=null;lastGuidePointerY=null;if(guideMove){cancelGuideMove();paint();}});
  for(const event of ['focusin','focusout'])root.addEventListener(event,paint);
  new ResizeObserver(paint).observe(root);
- return {
+ const editor={
   open(chart,callbacks){
    stopPreview();closeSheet();
    delete canvas.dataset.previewBeat;
@@ -2421,6 +2529,8 @@ export function mountChartEditor(root){
    setStatus('');
    selectedRecording=null;recordingJob=null;activeRecordingName=settings.recordingName??'';
    modGeneration++;modBusy=false;pendingModLanguage=null;modInput.value='';
+   globalThis.clearTimeout?.(autosaveTimer);lastSavedAt=null;autosavedAt=null;
+   waveform=null;void refreshWaveform();
    recordingName.textContent=activeRecordingName;recordingHidden=!settings.validateRecording;
    heading.textContent=chart.title+' / '+chart.difficulty;root.hidden=false;
    loadEditorArt().then(paint);
@@ -2429,4 +2539,5 @@ export function mountChartEditor(root){
   },
   hide(){stopPreview();closeSheet();exportGeneration++;exportClearUpload();exportBusy=false;working=null;settings=null;selectedRecording=null;recordingJob=null;root.hidden=true;},
  };
+ return editor;
 }

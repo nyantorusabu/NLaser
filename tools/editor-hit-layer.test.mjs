@@ -17,7 +17,7 @@ const centre=rect=>[rect[0]+rect[2]/2,rect[1]+rect[3]/2];
 test('hit layer: toolbar tools and the grid are hit by their drawn rects',()=>{
  const g=layout(),targets=editorHitTargets(g,state());
  const byId=new Map(targets.map(t=>[t.id,t]));
- for(const id of ['back','save','move','note','undo','redo','selectNotes','copyNotes','pasteNotes','link','meta','inspect','guide','events','playHere','playStart','mods','export','recording','editStyle'])
+ for(const id of ['back','save','move','note','undo','redo','selectNotes','copyNotes','pasteNotes','link','meta','inspect','guide','events','playHere','playStart','mods','export','preview','recording','editStyle'])
   assert.ok(byId.has(id),id);
  assert.equal(byId.get('grid').kind,'grid');
  assert.equal(targets.at(-1).id,'grid');
@@ -51,6 +51,26 @@ test('hit layer: guide height slider exists only while placing guides',()=>{
  assert.equal(editorHitTargets(g,state({guideActive:true})).some(t=>t.id==='guideHeight'),true);
  const node=layout(480,360,'scratch','nodenote');
  assert.equal(editorHitTargets(node,state({style:'nodenote',guideActive:true})).some(t=>t.id==='guideHeight'),true);
+});
+
+test('hit layer: the preview tool lives on its dock rect in every style',()=>{
+ // Authored (ne013/re013): right of the link tool; Full: toolbar slot 15;
+ // NODENOTE: the X-grid row, between the offset label and gridFit.
+ for(const style of ['ne013','re013']){
+  const g=editorViewport(480,360,'scratch',style),targets=editorHitTargets(g,state({style}));
+  const found=targets.find(t=>t.id==='preview');
+  assert.ok(found,style);
+  assert.deepEqual(found.rect,[196,190,40,40],style);
+ }
+ const full=editorViewport(1200,800,'native','ne013'),fullTargets=editorHitTargets(full,state());
+ assert.ok(fullTargets.some(t=>t.id==='preview'));
+ const node=editorViewport(390,760,'native','nodenote'),nodeTargets=editorHitTargets(node,state({style:'nodenote'}));
+ const nodeFound=nodeTargets.find(t=>t.id==='preview');
+ assert.ok(nodeFound);
+ // The X-grid row: 40 wide, between the offset label and gridFit.
+ assert.equal(nodeFound.rect[3],26*node.unit);
+ assert.ok(nodeFound.rect[0]>=node.dock.xPlus[0]+node.dock.xPlus[2]);
+ assert.ok(nodeFound.rect[0]+nodeFound.rect[2]<=node.dock.gridFit[0]);
 });
 
 test('hit layer: the export tool lives on layout.exportBox and is omitted while hidden',()=>{
