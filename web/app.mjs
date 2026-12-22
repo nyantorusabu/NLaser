@@ -64,7 +64,13 @@ function safeCanvasInsets(w=canvas.width,h=canvas.height){
 let beginPickerEntry;
 if(el('picker-canvas')?.getContext&&globalThis.MutationObserver){
  const {mountPickerStage}=await import('./picker-stage.mjs');
- beginPickerEntry=mountPickerStage(el('song-picker'),el('picker-canvas'),()=>wasm);
+ beginPickerEntry=mountPickerStage(el('song-picker'),el('picker-canvas'),()=>wasm,{filter:{
+  getModel:()=>filterModel,
+  onToggle:(group,value)=>toggleFilterDraft(group,value),
+  onClear:()=>clearFilterDraft(),
+  onCancel:()=>closeAllFilter(false),
+  onApply:()=>closeAllFilter(true),
+ }});
 }
 let beginTitleExit, initTitleStage;
 if(el('title-canvas')?.getContext&&globalThis.MutationObserver){
@@ -94,8 +100,10 @@ const stop=el('stop'), pauseStatus=el('pause-status'), settings=el('settings'), 
 const practice=demo();
 const pickerSort={all:{type:'pack',order:'min'},songs:{type:'ID',order:'min'},difficulty:{type:'ID',order:'min'}};
 const pickerSortType=el('picker-sort-type'),pickerSortOrder=el('picker-sort-order');
-const pickerFilter=el('picker-filter'),filterDialog=el('picker-filter-dialog'),filterOptions=el('picker-filter-options');
-const allFilter=new Set();
+const pickerFilter=el('picker-filter');
+// Unified FILTER state: Pack / difficulty / level / kind. Empty set = no filter.
+const allFilter=new Set(),allDifficultyFilter=new Set(),allLevelFilter=new Set(),allTypeFilter=new Set();
+let filterDraft=null,filterModel=null;
 let allOpen=false,allKey=null;
 // Each picker view keeps its own scroll offset: the cross-Pack Map list per
 // Pack filter, each Pack's song list, each song's difficulty list and the
@@ -288,7 +296,8 @@ replayButton.addEventListener('click',event=>{event.stopPropagation();void reque
 downloadButton.addEventListener('click',event=>{event.stopPropagation();if(completedReplay)openReplayExportDialog(completedReplay);});
 el('result-replay-history')?.addEventListener('click',event=>{event.stopPropagation();openReplayHistoryDialog();});
 document.addEventListener('keydown',e=>{
-  if(e.defaultPrevented||e.code!=='Escape'||phase==='editor'||filterDialog.open||resultScores?.open)return;
+  if(e.defaultPrevented||e.code!=='Escape'||phase==='editor'||resultScores?.open)return;
+  if(filterDraft){closeAllFilter(false);return;}
   if(phase==='settings'){if(pendingRebind>=0)cancelRebind();else closeSettings();return;}
   if(phase==='nyaddon'){beatmapImport?.back();return;}
   if(pendingPickerLaunch&&phase===pendingPickerLaunch.origin){
@@ -651,7 +660,7 @@ function draw(t,palette,presentedAt,target=null){
     if(!target&&backColor!==uiColor){backColor=uiColor;stop.style.color=uiColor;}
     drawPlayHud(ctx,projection,w,h,chart,hud,effects,t,uiColor,chart===practice ? undefined : {labels,mask:shownMask},mode,(justDisplayEnabled||judgeDisplay.mode==='per'||target)?{justPercent:justTracker.percent()}:undefined,{safe,hud:hudOptions??{}});
     if(chart!==practice)drawPlaybackProgress(ctx,w,h,t-chart.offset,chartEndMs,uiColor,progressPointer,playbackJudgments,mode,safe);
-    if(timingBarEnabled&&(!hudOptions||hudOptions.timingBar!==false))drawTimingErrorBar(ctx,w,h,uiColor,lastTimingError,{ticks:timingTicks,nowMs:t,mode,safe});
+    if(timingBarEnabled&&(!hudOptions||hudOptions.timingBar!==false))drawTimingErrorBar(ctx,w,h,uiColor,lastTimingError,{ticks:timingTicks,nowMs:t,mode,safe,njust:Boolean(judgeDisplay.njust)});
     modLayer?.draw(t,ctx,w,h,screenProjection);
     const unit=Math.min(w/480,h/360);
     const topInset=mode==='native'?(Number.isFinite(safe.top)?safe.top:0):0;
@@ -1013,7 +1022,7 @@ function judgeAndPresent(t,heldMask,pressedMask,paint,exact){
     const source=wasm.judgment_source?.(i)??1;
     const note=wasm.judgment_note(i);
     justTracker.add(kind,errorMs);
-    if(isNJust(kind,errorMs))judgeNJust++;
+    if(judgeDisplay.mode==='eljust'&&judgeDisplay.njust&&isNJust(kind,errorMs))judgeNJust++;
     if(source===1&&(kind===1||kind===2||kind===3)&&Number.isFinite(errorMs))lastTimingError={kind,ms:errorMs};
     addTimingTick(timingTicks,{kind,errorMs,at:t,source});
     entries.push({note,kind,errorMs,source});
@@ -1031,7 +1040,7 @@ function judgeAndPresent(t,heldMask,pressedMask,paint,exact){
         const match=entries.find(entry=>entry.note===fromIndex&&entry.kind===kind&&entry.source===1);
         errorMs=match?match.errorMs:0;
       }
-      const style=judgmentFeedback(kind,errorMs,{mode:judgeDisplay.mode,color:judgeDisplay.color,percent,baseColor});
+      const style=judgmentFeedback(kind,errorMs,{mode:judgeDisplay.mode,color:judgeDisplay.color,njust:judgeDisplay.njust,percent,baseColor});
       if(!style)continue;
       effects.push({kind,lane:from.lane+(to.lane-from.lane)*f,height:from.height+(to.height-from.height)*f,at:t,
         color:style.color,label:style.label??undefined,group:style.group});
@@ -1085,13 +1094,14 @@ function showResult(){
   if(!auto&&recordingPlay)recordCompletedPlay(recordingPlay,score,rank,undefined,justPercent==null?undefined:roundJustPercent(justPercent,2),recordingFallback);
   recordingPlay=null;recordingFallback=null;
   const judgeMode=judgeDisplay.mode, judgeColor=Boolean(judgeDisplay.color);
-  const njust=judgeMode==='eljust'?judgeNJust:0;
+  const njustOn=judgeMode==='eljust'&&Boolean(judgeDisplay.njust);
+  const njust=njustOn?judgeNJust:0;
   const showJustPercentOption=justDisplayEnabled||judgeMode==='per';
   resultSummary={
     recommendedOffset:Number.isFinite(delta)?{value:inputOffset+delta,delta}:null,
     title:chart.title,difficulty:chart.difficulty,author:typeof chart.author==='string'?chart.author:'',
     rank,score:formatScore(score),
-    counts:published.counts,njust,judgeMode,judgeColor,showJustPercent:showJustPercentOption,
+    counts:published.counts,njust,judgeMode:njustOn?'eljust':'just',judgeColor,showJustPercent:showJustPercentOption,
     justPercent,justPercentText,auto,
   };
   syncResultSource();
@@ -1099,11 +1109,11 @@ function showResult(){
   el('result-just-percent').textContent=showJustPercentOption?justPercentText:'';
   resultBackdrop=drawnTime;resultEpoch=performance.now();
   for(const field of ['title','difficulty','rank','score'])el('result-'+field).textContent=resultSummary[field];
-  el('result-just').textContent=String(judgeMode==='eljust'?Math.max(0,published.counts[0]-njust):published.counts[0]);
+  el('result-just').textContent=String(njustOn?Math.max(0,published.counts[0]-njust):published.counts[0]);
   el('result-far').textContent=String(published.counts[1]);
   el('result-miss').textContent=String(published.counts[2]);
-  el('result-njust-row').hidden=judgeMode!=='eljust';
-  el('result-njust').textContent=judgeMode==='eljust'?String(njust):'';
+  el('result-njust-row').hidden=!njustOn;
+  el('result-njust').textContent=njustOn?String(njust):'';
   const recommendation=resultSummary.recommendedOffset;
   el('result-offset').textContent=recommendation
     ?`${recommendation.value} (${recommendation.delta>=0?'+':''}${recommendation.delta})`
@@ -2159,9 +2169,9 @@ function showPicker(heading,buttons,step,from=phase,focusTarget=pickTitle,scroll
   pickList.scrollTop=scrollKey===null?0:(pickerScroll.get(scrollKey)??0);
   const isAll=step==='songs'&&allOpen;
   el('song-picker').dataset.all=String(isAll);
-  pickerFilter.hidden=!isAll;pickerFilter.dataset.count=String(allFilter.size);
-  pickerFilter.setAttribute('aria-label',allFilter.size?`Pack別に絞り込む（${allFilter.size}件選択中）`:'Pack別に絞り込む');
-  const packsButton=el('picker-packs');if(packsButton)packsButton.hidden=!isAll;
+  const filterTotal=activeFilterCount();
+  pickerFilter.hidden=!isAll;pickerFilter.dataset.count=String(filterTotal);
+  pickerFilter.setAttribute('aria-label',filterTotal?`絞り込み（${filterTotal}件の条件を適用中）`:'絞り込み');
   const sort=pickerSort[isAll?'all':step];
   if(pickerSortType&&pickerSortOrder){
    pickerSortType.hidden=pickerSortOrder.hidden=!sort;
@@ -2174,7 +2184,7 @@ function showPicker(heading,buttons,step,from=phase,focusTarget=pickTitle,scroll
   }
   const back=el('pick-back');
   back.hidden=step==='packs';
-  back.setAttribute?.('aria-label',step==='songs'?(allOpen?'タイトルに戻る':'Package一覧に戻る'):'戻る');
+  back.setAttribute?.('aria-label',step==='songs'?(allOpen?'タイトルに戻る':'戻る'):step==='difficulty'&&allOpen?'Map一覧に戻る':'戻る');
   setPhase(step);
   const picker=el('song-picker');picker.hidden=false;
   beginPickerEntry?.(step,from);
@@ -2237,7 +2247,8 @@ function previewOnChoice(button,preview){
  return button;
 }
 function allFilterKey(){
- return 'maps|'+[...allFilter].map(key=>key===UNPACKAGED?'@unpackaged':String(key)).sort().join('\u0001');
+ const part=(prefix,set)=>prefix+'='+[...set].map(value=>String(value)).sort().join('\u0001');
+ return ['maps',part('pack',[...allFilter].map(filterPackValue)),part('diff',allDifficultyFilter),part('level',allLevelFilter),part('type',allTypeFilter)].join('|');
 }
 // The initial selection screen: one row per Map across every Pack, in the
 // selected order. A row launches its own Map directly; Pack browsing stays
@@ -2245,64 +2256,121 @@ function allFilterKey(){
 function showAll(from=phase,trigger=null){
  allOpen=true;browsing=null;
  setImportedGlyphs();
- const rows=pickerAllMapRows(packs,{...pickerSort.all,sources:allFilter});
+ const rows=pickerAllMapRows(packs,{...pickerSort.all,sources:allFilter,difficulties:allDifficultyFilter,levels:allLevelFilter,types:allTypeFilter});
  const items=rows.map((row,index)=>{
   const open=()=>{
-   if(!allOpen||phase!=='songs'||filterDialog.open||pendingPickerLaunch||beginPickerEntry?.betweenBusy?.())return;
+   if(!allOpen||phase!=='songs'||filterDraft||pendingPickerLaunch||beginPickerEntry?.betweenBusy?.())return;
    allKey=row.key;rememberPickerScroll();
    if(!activatePack(row.packId))return;
-   return launchDifficulty(row.song,row.entry,index,'songs');
+   // One Map stays one row: picking it opens the existing difficulty screen
+   // for all of this Map's charts instead of splitting them into rows.
+   showDifficulties(row.song,null,false,'songs',pickTitle);
   };
-  const button=pickerButton(row.song.title,open,row.entry.level,row.entry.difficulty);
-  button.setAttribute('aria-label',[row.song.title,row.entry.difficulty,row.entry.level,row.sourceLabel].filter(Boolean).join(' '));
+  const charts=row.charts,single=charts.length===1?charts[0]:null;
+  const nums=charts.map(c=>Number(c.level)).filter(Number.isFinite);
+  const lo=nums.length?Math.min(...nums):null,hi=nums.length?Math.max(...nums):null;
+  const levelText=single?String(single.level??''):(lo!==null?(lo===hi?String(lo):`${lo}-${hi}`):'–');
+  const detail=single?(single.difficulty??''):`${charts.length} DIFS`;
+  const button=pickerButton(row.song.title,open,levelText,detail);
+  const chartLabels=charts.map(c=>[c.difficulty,c.level].filter(Boolean).join(' '));
+  button.setAttribute('aria-label',[row.song.title,...chartLabels,row.sourceLabel].filter(Boolean).join(' '));
   button.dataset.mapKey=row.key;button.dataset.packageTitle=row.sourceLabel;
+  button.dataset.subline=row.sourceLabel+(charts.length>1?' · '+charts.map(c=>c.difficulty).join('/'):'');
   button.dataset.editId=String(index+1);
-  if(editMode)addPickerInfo(button,()=>openPickerInfo(row.song,row.entry,'map',row.packId));
+  if(editMode&&single)addPickerInfo(button,()=>openPickerInfo(row.song,single,'map',row.packId));
   return previewOnChoice(button,()=>{if(phase==='songs'&&allOpen)menuPreview.request(trackFor(row.song,row.packId,row.songIndex));});
  });
  if(editMode){
   const add=pickerButton('+ 新しい曲',()=>{
-   if(phase!=='songs'||!allOpen||filterDialog.open||pendingPickerLaunch||beginPickerEntry?.betweenBusy?.())return;
+   if(phase!=='songs'||!allOpen||filterDraft||pendingPickerLaunch||beginPickerEntry?.betweenBusy?.())return;
    const chart=blankEditorChart({title:'新しい曲'});
    return launchChartEditor({title:'新しい曲',charts:[chart]},chart,'songs',{blank:true,title:'新しい曲'});
   });
   add.dataset.editId='add';items.push(add);
+  // Package management (import / delete / store) stays reachable from EDIT
+  // mode; normal play only shows Map rows.
+  const manage=pickerButton('Manage Package',()=>{
+   if(phase!=='songs'||!allOpen||filterDraft||pendingPickerLaunch||beginPickerEntry?.betweenBusy?.())return;
+   rememberAll();beatmapImport?.open();
+  });
+  manage.dataset.editId='manage';manage.setAttribute('aria-label','Manage Package');items.push(manage);
  }
  const restored=items.find(button=>button.dataset.mapKey===allKey);
  showPicker('ALL',items,'songs',from,trigger??restored??pickTitle,allFilterKey());
  if(!items.length)change('条件に一致するMapがありません。');
 }
+// ---- Unified FILTER overlay model (Pack / difficulty / level / kind) ----
+const FILTER_PACK_SENTINEL='@unpackaged';
+const filterPackValue=key=>key===UNPACKAGED?FILTER_PACK_SENTINEL:String(key);
+const parseFilterPack=value=>value===FILTER_PACK_SENTINEL?UNPACKAGED:value;
+const filterTypeOf=pack=>packageKey(pack)===UNPACKAGED?'standalone':pack.id==='original'?'original':'pack';
+const FILTER_TYPE_LABELS=[['original','内蔵'],['pack','追加Pack'],['standalone','単体Map']];
+function filterModelDraft(){
+ return filterDraft??{packs:allFilter,difficulties:allDifficultyFilter,levels:allLevelFilter,types:allTypeFilter};
+}
+function buildFilterModel(){
+ const draft=filterModelDraft();
+ const packItems=[];
+ for(const pack of packs.values()){
+  if(packageKey(pack)===UNPACKAGED)continue;
+  packItems.push([filterPackValue(pack.id),pack.title]);
+ }
+ if([...packs.values()].some(pack=>packageKey(pack)===UNPACKAGED))packItems.push([FILTER_PACK_SENTINEL,'Unpackaged']);
+ const difficulties=new Set(),levels=new Set(),kinds=new Set();
+ for(const pack of packs.values()){
+  kinds.add(filterTypeOf(pack));
+  for(const song of pack.songs??[])for(const entry of song.charts??[]){
+   if(entry?.difficulty!=null&&String(entry.difficulty)!=='')difficulties.add(String(entry.difficulty));
+   if(entry?.level!=null&&String(entry.level)!=='')levels.add(String(entry.level));
+  }
+ }
+ const sortLevels=(a,b)=>{const na=Number(a),nb=Number(b);return Number.isFinite(na)&&Number.isFinite(nb)?na-nb:String(a).localeCompare(String(b));};
+ const checkedPacks=new Set([...draft.packs].map(filterPackValue));
+ return {open:Boolean(filterDraft),title:'FILTER',sections:[
+  {id:'pack',label:'PACK',kind:'check',items:packItems.map(([value,label])=>({id:'pack:'+value,value,label,checked:checkedPacks.has(value)}))},
+  {id:'difficulty',label:'難易度',kind:'chip',items:[...difficulties].sort((a,b)=>a.localeCompare(b)).map(value=>({id:'difficulty:'+value,value,label:value,checked:draft.difficulties.has(value)}))},
+  {id:'level',label:'レベル',kind:'chip',items:[...levels].sort(sortLevels).map(value=>({id:'level:'+value,value,label:value,checked:draft.levels.has(value)}))},
+  {id:'type',label:'種類',kind:'chip',items:FILTER_TYPE_LABELS.filter(([key])=>kinds.has(key)).map(([value,label])=>({id:'type:'+value,value,label,checked:draft.types.has(value)}))},
+ ]};
+}
+function bumpFilterVersion(){
+ const picker=el('song-picker');
+ picker.dataset.filterVersion=String((Number(picker.dataset.filterVersion)||0)+1);
+}
+function toggleFilterDraft(group,value){
+ if(!filterDraft)return;
+ if(group==='pack'){const key=parseFilterPack(value);filterDraft.packs.has(key)?filterDraft.packs.delete(key):filterDraft.packs.add(key);}
+ else if(group==='difficulty')filterDraft.difficulties.has(value)?filterDraft.difficulties.delete(value):filterDraft.difficulties.add(value);
+ else if(group==='level')filterDraft.levels.has(value)?filterDraft.levels.delete(value):filterDraft.levels.add(value);
+ else if(group==='type')filterDraft.types.has(value)?filterDraft.types.delete(value):filterDraft.types.add(value);
+ filterModel=buildFilterModel();bumpFilterVersion();
+}
+function clearFilterDraft(){
+ if(!filterDraft)return;
+ filterDraft.packs.clear();filterDraft.difficulties.clear();filterDraft.levels.clear();filterDraft.types.clear();
+ filterModel=buildFilterModel();bumpFilterVersion();
+}
 function openAllFilter(){
- if(!allOpen||phase!=='songs'||filterDialog.open||pendingPickerLaunch||beginPickerEntry?.betweenBusy?.())return;
- const available=[...packs.values()].filter(pack=>packageKey(pack)!==UNPACKAGED).map(pack=>[pack.id,pack.title]);
- if([...packs.values()].some(pack=>packageKey(pack)===UNPACKAGED))available.push([UNPACKAGED,'Unpackaged']);
- filterOptions.replaceChildren(...available.map(([key,title])=>{
-  const label=document.createElement('label'),input=document.createElement('input');
-  input.type='checkbox';input.checked=allFilter.has(key);input.sourceKey=key;
-  label.append(input,document.createTextNode(title));return label;
- }));
- rememberAll();filterDialog.showModal();
- filterOptions.querySelector('input')?.focus({preventScroll:true});
+ if(!allOpen||phase!=='songs'||filterDraft||pendingPickerLaunch||beginPickerEntry?.betweenBusy?.())return;
+ rememberAll();
+ filterDraft={packs:new Set(allFilter),difficulties:new Set(allDifficultyFilter),levels:new Set(allLevelFilter),types:new Set(allTypeFilter)};
+ filterModel=buildFilterModel();bumpFilterVersion();
+}
+function closeAllFilter(applied){
+ if(!filterDraft)return;
+ const draft=filterDraft;filterDraft=null;
+ if(applied){
+  allFilter.clear();for(const key of draft.packs)allFilter.add(key);
+  allDifficultyFilter.clear();for(const key of draft.difficulties)allDifficultyFilter.add(key);
+  allLevelFilter.clear();for(const key of draft.levels)allLevelFilter.add(key);
+  allTypeFilter.clear();for(const key of draft.types)allTypeFilter.add(key);
+  if(allKey&&!pickerAllMapRows(packs,{...pickerSort.all,sources:allFilter,difficulties:allDifficultyFilter,levels:allLevelFilter,types:allTypeFilter}).some(row=>row.key===allKey))allKey=null;
+  filterModel=null;showAll(null,pickerFilter);
+ }else{
+  filterModel=null;bumpFilterVersion();pickerFilter.focus({preventScroll:true});
+ }
 }
 pickerFilter.addEventListener('click',openAllFilter);
-filterDialog.addEventListener('submit',event=>{
- event.preventDefault();
- const applied=event.submitter?.value==='apply';
- if(applied){
-  allFilter.clear();
-  for(const option of filterOptions.querySelectorAll('input:checked'))allFilter.add(option.sourceKey);
-  if(allKey&&!pickerAllMapRows(packs,{...pickerSort.all,sources:allFilter}).some(row=>row.key===allKey))allKey=null;
- }
- filterDialog.close(applied?'apply':'cancel');
- if(applied)showAll(null,pickerFilter);
-});
-filterDialog.addEventListener('close',()=>{
- if(filterDialog.returnValue!=='apply')pickerFilter.focus({preventScroll:true});
- filterDialog.returnValue='';
-});
-el('picker-filter-clear').addEventListener('click',()=>{
- for(const option of filterOptions.querySelectorAll('input:checked'))option.checked=false;
-});
 function recordKeysOf(song,entry,packId=activePack){
   const originalRevision=packId==='original'?originalCatalogue.revision:null;
   const edited=Boolean(packs.get(packId)?.edited);
@@ -2399,7 +2467,14 @@ function pickerBack(){
     return;
   }
   if(phase==='difficulty'){
-    const song=browsing,open=()=>showSongs(song);
+    const song=browsing;
+    if(allOpen){
+      rememberPickerScroll();
+      const open=()=>showAll();
+      if(pendingPickerLaunch||!beginPickerEntry?.between?.('songs',null,open))open();
+      return;
+    }
+    const open=()=>showSongs(song);
     if(pendingPickerLaunch||!beginPickerEntry?.between?.('songs',null,open))open();
   }
 }
@@ -2410,12 +2485,6 @@ function selectDifficulty(song,c){
   routeChart(c);
 }
 el('pick-back').addEventListener('click',pickerBack);
-el('picker-packs')?.addEventListener('click',()=>{
- if(phase!=='songs'||!allOpen||pendingPickerLaunch||beginPickerEntry?.betweenBusy?.())return;
- rememberAll();
- const open=()=>showPacks(activePack);
- if(!beginPickerEntry?.between?.('packs',null,open))open();
-});
 function activatePack(id){
   const pack=packs.get(id);
   if(!pack)return;
@@ -2518,8 +2587,8 @@ async function load(parsed,label,id=label,file,job,{remoteProject=null,wantedMap
   menuPreview.stop();
   selectDifficulty(null,practice);
   if(wantedSong){
-   allOpen=false;activatePack(id);showDifficulties(wantedSong,null,false,'songs');
-  }else choosePack(id);
+   allOpen=true;activatePack(id);showDifficulties(wantedSong,null,false,'songs');
+  }else{allOpen=true;activatePack(id);showAll();}
   const message=persisted?`${label}: Map ${parsed.charts.length}件。${parsed.mods.length?' Mod検出: '+parsed.mods.length+'件（未実行）。':''}`:
     ephemeral?'この公開版は今回のプレイで利用できます。':'このPackageは今回だけ利用できます。端末への保存に失敗しました。';
   const eventWarnings=parsed.scratchSource?.eventWarnings?.total??0;
@@ -2995,6 +3064,11 @@ function renderDisplayOptions(){
   judgeColorToggle.textContent='判定カラー：'+(judgeDisplay.color?'オン':'オフ');
   judgeColorToggle.setAttribute?.('aria-pressed',String(judgeDisplay.color));
  }
+ const njustToggle=el('option-njust-display');
+ if(njustToggle){
+  njustToggle.textContent='NJust 表示：'+(judgeDisplay.njust?'オン':'オフ');
+  njustToggle.setAttribute?.('aria-pressed',String(Boolean(judgeDisplay.njust)));
+ }
 }
 el('option-initial-count')?.addEventListener('click',()=>{
  initialCountEnabled=!initialCountEnabled;
@@ -3019,6 +3093,11 @@ el('option-judge-display')?.addEventListener('click',()=>{
 });
 el('option-judge-color')?.addEventListener('click',()=>{
  judgeDisplay={...judgeDisplay,color:!judgeDisplay.color};
+ try{judgeDisplay=writeJudgeDisplayPrefs(globalThis.localStorage,judgeDisplay);}catch{}
+ renderDisplayOptions();
+});
+el('option-njust-display')?.addEventListener('click',()=>{
+ judgeDisplay={...judgeDisplay,njust:!judgeDisplay.njust};
  try{judgeDisplay=writeJudgeDisplayPrefs(globalThis.localStorage,judgeDisplay);}catch{}
  renderDisplayOptions();
 });
@@ -3184,8 +3263,9 @@ if(importRoot?.querySelector?.('canvas')?.getContext&&globalThis.MutationObserve
   deleteBeatmaps:forgetBeatmaps,
   show(){++selectionGeneration;change('');setPhase('nyaddon');},
   hide(imported=false){
-   setPhase('packs');
-   if(!imported)showPacks(null,{focusAdd:true});
+   if(imported){setPhase('songs');return;}
+   // Leaving Manage Package returns to the Map list (no separate Pack list).
+   setPhase('songs');showAll();
   },
   chooseFile(){el('project').click();},
   fetchStore:options=>relayMapPage(getJson,options),
@@ -3256,8 +3336,7 @@ try{
  readPacks().then(rows=>{
   let added=false;
   for(const pack of rows)if(!packs.has(pack.id)){packs.set(pack.id,pack);added=true;}
-  if(added&&phase==='packs')showPacks(activePack);
-  else if(added&&phase==='songs'&&allOpen&&!filterDialog.open&&!pendingPickerLaunch){rememberAll();showAll(null);}
+  if(added&&phase==='songs'&&allOpen&&!filterDraft&&!pendingPickerLaunch){rememberAll();showAll(null);}
  }).catch(()=>{});
 }catch(e){
  if(onBootStep)throw e;

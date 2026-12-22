@@ -43,19 +43,7 @@
   <button type="button" id="picker-sort-type" aria-label="並び順の基準" hidden>ID</button>
   <button type="button" id="picker-edit" aria-label="EDIT" aria-pressed="false" hidden></button>
   <button type="button" id="picker-sort-order" aria-label="並び順の方向" hidden>↑</button>
-  <button type="button" id="picker-packs" hidden>Pack一覧</button>
-  <button type="button" id="picker-filter" aria-label="Pack別に絞り込む" aria-haspopup="dialog" hidden></button>
-  <dialog id="picker-filter-dialog" aria-labelledby="picker-filter-title">
-   <form method="dialog">
-    <strong id="picker-filter-title">Pack別に絞り込む</strong>
-    <div id="picker-filter-options" role="group" aria-labelledby="picker-filter-title"></div>
-    <footer>
-     <button type="button" id="picker-filter-clear">クリア</button>
-     <button type="submit" value="cancel">戻る</button>
-     <button type="submit" value="apply">適用</button>
-    </footer>
-   </form>
-  </dialog>
+  <button type="button" id="picker-filter" aria-label="絞り込み" aria-haspopup="dialog" hidden></button>
   <button type="button" id="picker-song-info" aria-label="曲情報を編集" hidden>曲情報</button>
   <dialog id="picker-info-dialog" aria-labelledby="picker-info-title">
    <form method="dialog" id="picker-info-form">
@@ -246,8 +234,9 @@
      <button id="option-touch-note" type="button" aria-pressed="false" aria-description="画面に見えているノートを直接タップします。長押しはノートに続く線を指で追います">ノート</button>
     </section>
     <section id="settings-display-panel" class="settings-panel options" aria-labelledby="settings-display" hidden>
-     <button id="option-judge-display" type="button" aria-label="判定表示モード" aria-description="Just：標準／E/LJust：Just幅の外側3分の2をEJust・LJustで表示し、リザルトにNJustを追加／Ms：ミリ秒誤差を表示／Per：Just%を表示">判定表示：Just</button>
-     <button id="option-judge-color" type="button" aria-label="判定カラー表示" aria-pressed="false" aria-description="NJust 紫、Just 緑、Far 黄色、Miss 赤で判定を色分けします">判定カラー：オフ</button>
+     <button id="option-judge-display" type="button" aria-label="判定表示モード" aria-description="Just：標準／E/LJust：Just幅の外側3分の2をEJust・LJustで表示／Ms：ミリ秒誤差を表示／Per：Just%を表示">判定表示：Just</button>
+     <button id="option-judge-color" type="button" aria-label="判定カラー表示" aria-pressed="false" aria-description="NJust 紫、EJust/LJust 緑、Far 黄色、Miss 赤で判定を色分けします">判定カラー：オフ</button>
+     <button id="option-njust-display" type="button" aria-label="NJust 表示" aria-pressed="false" aria-description="Just幅の内側3分の1をNJust（判定テキストはJust、色は紫）として区別し、リザルトにNJUST行、タイミングバーに紫のNJust帯を追加します">NJust 表示：オフ</button>
      <button id="option-just-percent" type="button" aria-label="Just% 表示" aria-pressed="false" aria-description="プレイ中のJust%とリザルトのJust%を表示します">Just% 表示：オフ</button>
      <button id="option-timing-bar" type="button" aria-label="タイミングバー 表示" aria-pressed="false" aria-description="プレイ中にタイミング誤差バーを表示します">タイミングバー：オフ</button>
      <button id="option-initial-count" type="button" aria-label="開始前4カウント" aria-pressed="false" aria-description="最初のノーツの4拍前から、タップ音と中央上部の数字でお知らせします">開始前4カウント：オフ</button>

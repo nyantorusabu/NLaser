@@ -29,6 +29,12 @@ e039981fb69fe0e9e88badc80ba464a3 and 158d7dfa7fdcab58d1c9c5a07023c5d4.
 The same CC BY-SA 2.0 attribution above applies; the game only tints them.
 EDITicon, SAVEicon, MOVEicon, HOMEicon, ADDNOTESicon: same original Re:LASER costume identifiers in pinned project 388537072; unchanged bytes verified against the original costume IDs.
 
+AUTO toggle icon (auto.png, asset 5ed6a8f44343ffc039ec7c3bbb004ad5.png,
+14x14 bitmapResolution 2, rotation center 7,7): the original `AUTOicon`
+costume drawn by Re:LASER's MENU.draw.leftBar AUTO button and OPTION screen;
+bytes unchanged, tinted by Canvas at runtime. The same CC BY-SA 2.0 attribution
+above applies.
+
 MISS feedback costume (miss.png, asset 7b10185740b0d1bf16a64d5ed7ddb554.png,
 16x16 bitmapResolution 2, rotation center 8,8): the original `miss` costume
 referenced by PLAYER.hanteiText / ":miss:" in pinned project 388537072;

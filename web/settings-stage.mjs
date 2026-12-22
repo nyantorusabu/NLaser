@@ -42,7 +42,7 @@ const bars={
  'option-sfx':{label:'SFX',x:305,y:235,length:150},
  'option-sfx-offset':{label:'',x:420,y:255,length:100},
 };
-export function settingsLayout(w,h,mode='scratch',{safeBottomPx=0}={}){
+export function settingsLayout(w,h,mode='scratch',{safeBottomPx=0,safeTopPx=0}={}){
  const L=uiStageViewport(w,h,mode),{width,height,sy}=L;
  const dx=width-480;
  // Full on a taller-than-4:3 viewport keeps the authored 480-unit width and
@@ -51,6 +51,7 @@ export function settingsLayout(w,h,mode='scratch',{safeBottomPx=0}={}){
  // authored anchors (including SFX OFFSET relative to SFX) stay put.
  const tall=mode==='native'&&height>360.5;
  const safeUnits=tall?Math.max(0,Number(safeBottomPx)||0)/sy:0;
+ const safeTop=tall?Math.max(0,Number(safeTopPx)||0)/sy:0;
  // Keep the authored stacked GAME/VOICE groups and key targets. Only the
  // horizontal tracks grow; the SFX-offset spur stays a right-edge control.
  const placedBars=Object.fromEntries(Object.entries(bars).map(([id,bar])=>{
@@ -85,7 +86,13 @@ export function settingsLayout(w,h,mode='scratch',{safeBottomPx=0}={}){
   const tabWidth=base+dx/TABS.length;
   controls[id]=[tabX,tabsY,tabWidth,35];tabX+=tabWidth+4;
  }
- return {...L,mode,tall,controls,bars:placedBars,options:[78,35,width-90,250]};
+ // Full portrait keeps the authored 4:3 content box (y 35..285) only when
+ // there is no extra height. Otherwise the scrollable/clipped option area
+ // grows from the heading down to just above the bottom tab row, so the
+ // list uses the whole stage without a blank gulf below the old 250-unit box.
+ const contentTop=35+safeTop;
+ const contentBottom=tall?Math.max(285,Math.max(303,tabsY)-18):285;
+ return {...L,mode,tall,safeTop,controls,bars:placedBars,options:[78,contentTop,width-90,contentBottom-contentTop]};
 }
 export function roundedStroke(ctx,x1,x2,y,size,color){
  // A zero-length round-capped stroke is not painted by Canvas, so a pill
@@ -175,9 +182,10 @@ export function drawSettings(ctx,L,state,chrome){
    text(ctx,label,x+w/2,y+h/2,10,w-15,'center',flat?inkColor:selected?white:ink);
   }
  } else {
-  roundedStroke(ctx,101,lineEnd,27,4,side);
+  const topShift=L.tall?(L.safeTop??0):0;
+  roundedStroke(ctx,101,lineEnd,27+topShift,4,side);
   const heading=({'settings-touch':'TOUCH','settings-display':'DISPLAY','settings-system':'SYSTEM','settings-account':'ACCOUNT','settings-resources':'RESOURCES','settings-ui-style':'UI STYLE'})[state.tab]??'AUDIO';
-  text(ctx,heading,78,12,8.5,78,'center',inkColor);
+  text(ctx,heading,78,12+topShift,8.5,78,'center',inkColor);
   const [x,y,w,h]=L.options;
   ctx.save();ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip();
   for(const row of state.rows){
@@ -326,8 +334,10 @@ export function mountSettingsStage(root,canvas,getWasm,{getProfileSources}={}){
   if(root.hidden)return;
   const wasm=getWasm?.();if(!wasm?.settings_focus_frame)return;
   const w=root.clientWidth,h=root.clientHeight;if(!w||!h)return;
-  const safeBottom=parseFloat(getComputedStyle(root).getPropertyValue('--settings-safe-bottom'))||0;
-  const L=liveLayout=settingsLayout(w,h,document.body.dataset.screenMode,{safeBottomPx:safeBottom});
+  const style=getComputedStyle(root);
+  const safeBottom=parseFloat(style.getPropertyValue('--settings-safe-bottom'))||0;
+  const safeTop=parseFloat(style.getPropertyValue('--settings-safe-top'))||0;
+  const L=liveLayout=settingsLayout(w,h,document.body.dataset.screenMode,{safeBottomPx:safeBottom,safeTopPx:safeTop});
   const scale=Math.min(window.devicePixelRatio||1,2);
   const dw=Math.round(w*scale),dh=Math.round(h*scale);
   if(canvas.width!==dw||canvas.height!==dh){canvas.width=dw;canvas.height=dh;}
