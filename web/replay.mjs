@@ -3,7 +3,15 @@
 export const REPLAY_VERSION=1;
 export const REPLAY_JUDGE_VERSION='ne013-judge-v1';
 export const NOTE_REPLAY_VERSION=2;
-export const NOTE_REPLAY_JUDGE_VERSION='ne013-judge-note-v2';
+// v3: exact taps on linked notes (joints, tails, reverse targets) are
+// accepted inside the FAR window instead of only inside the half-frame
+// window, and the touch candidate set covers linked notes with an open
+// incoming link. The judgement rule changed, so the version moves.
+export const NOTE_REPLAY_JUDGE_VERSION='ne013-judge-note-v3';
+// Recordings made under v2 stay playable, but a v2 recording re-judged
+// under the v3 rule can score differently from its recorded result (a tap
+// the old judge dropped now scores). v2 is never submittable.
+export const LEGACY_NOTE_REPLAY_JUDGE_VERSION='ne013-judge-note-v2';
 export const MAX_EXACT_TOUCH_IDS=32;
 const MAX_EXACT_IDS_PER_REPLAY=1_000_000;
 export const MAX_REPLAY_FRAMES=250000;
@@ -24,7 +32,8 @@ function resultValid(r){
   [0,1,2].every(i=>safe(r.counts[i],0,16777216))&&(r.justPercent===null||real(r.justPercent,0,100));
 }
 export function validateReplay(value){
- const note=value?.version===NOTE_REPLAY_VERSION&&value.judgeVersion===NOTE_REPLAY_JUDGE_VERSION;
+ const note=value?.version===NOTE_REPLAY_VERSION&&(value.judgeVersion===NOTE_REPLAY_JUDGE_VERSION||
+   value.judgeVersion===LEGACY_NOTE_REPLAY_JUDGE_VERSION);
  const legacy=value?.version===REPLAY_VERSION&&value.judgeVersion===REPLAY_JUDGE_VERSION;
  if(!value||value.kind!=='nelaser-replay'||!note&&!legacy||!digest(value.chartDigest)||!optionsValid(value.options)||
     !resultValid(value.result)||!Array.isArray(value.frames)||!safe(value.frames.length,1,MAX_REPLAY_FRAMES)||
