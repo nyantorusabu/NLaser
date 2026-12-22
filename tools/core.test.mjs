@@ -11,25 +11,36 @@ test('extracts timed notes, id links, reverse speed, and mod name as data',()=>{
  assert.deepEqual(p.mods,['MOD-Test']);assert.equal(JSON.stringify(p).includes('never'),false);
  assert.equal(demo().edges.length,6);
 });
-test('studio only downloads one user-selected public project through Trampoline metadata',async()=>{
- const calls=[];
+test('studio only downloads one user-selected public project through the Ne:Server relay metadata',async()=>{
+ const calls=[],snapshot='01234567-89ab-cdef-0123-456789abcdef';
  const get=async(raw,limit,timeout,opts)=>{
-  const u=new URL(raw);calls.push(u);
-  assert.equal(opts.credentials,'omit');assert.equal(opts.referrerPolicy,'no-referrer');
-  if(u.pathname.includes('/studios/'))return [{id:151,title:'Test'}];
-  if(u.hostname==='trampoline.turbowarp.org')return {project_token:'TEST'};
-  assert.equal(u.hostname,'projects.scratch.mit.edu');assert.equal(u.searchParams.get('token'),'TEST');return fixtures;
+  const u=new URL(raw);calls.push({u,limit,timeout,opts});
+  assert.equal(u.origin,'https://ne-api.nyaitter.jp');
+  assert.equal(opts.method,'GET');assert.equal(opts.credentials,'omit');assert.equal(opts.mode,'cors');
+  assert.equal(opts.redirect,'error');assert.equal(opts.referrerPolicy,'no-referrer');assert.equal(opts.cache,'no-store');
+  if(u.pathname==='/api/relay/scratch/studio'){
+   assert.equal(u.searchParams.get('q'),'');assert.equal(u.searchParams.get('offset'),'0');
+   return {projects:[{id:151,title:'Test',author:'A',thumbnail:'/api/relay/scratch/thumbnails/151'}],nextOffset:null,exhausted:true,snapshot};
+  }
+  assert.equal(u.pathname,'/api/relay/scratch/projects/151');
+  assert.equal(u.searchParams.has('token'),false);assert.equal(JSON.stringify(opts).includes('token'),false);
+  return fixtures;
  };
- const {projects}=await studioPage(get,0);
+ const page=await studioPage(get,0);
  assert.equal(calls.length,1);
- const parsed=await studioProject(get,projects[0].id);
+ assert.equal(page.snapshot,snapshot);assert.equal(page.projects.length,1);
+ const parsed=await studioProject(get,page.projects[0].id);
  assert.equal(parsed.charts[0].title,'Test');assert.equal(JSON.stringify(parsed).includes('TEST'),false);
- assert.deepEqual(calls.map(u=>u.hostname),['trampoline.turbowarp.org','trampoline.turbowarp.org','projects.scratch.mit.edu']);
+ assert.deepEqual(calls.map(c=>c.u.pathname),['/api/relay/scratch/studio','/api/relay/scratch/projects/151']);
+ assert.equal(calls[1].limit,20*1024*1024);assert.equal(calls[1].timeout,22000);
  await assert.rejects(studioProject(get,'https://bad.invalid/'),/ID/);
- assert.equal(calls.length,3);
+ assert.equal(calls.length,2);
  const a=createApp({'/':['text/html','test']});
  const response=await a.fetch(new Request('https://test.invalid/'));
- assert.match(response.headers.get('content-security-policy'),/connect-src 'self' https:\/\/trampoline\.turbowarp\.org https:\/\/projects\.scratch\.mit\.edu/);
+ const csp=response.headers.get('content-security-policy');
+ assert.match(csp,/connect-src 'self' https:\/\/ne-api\.nyaitter\.jp/);
+ assert.match(csp,/img-src 'self' blob: https:\/\/ne-api\.nyaitter\.jp/);
+ assert.equal(/trampoline|projects\.scratch\.mit\.edu/.test(csp),false);
 });
 
 test('song menu preserves distinct authored headers and source difficulty order',()=>{
@@ -45,19 +56,39 @@ test('song menu preserves distinct authored headers and source difficulty order'
  assert.equal(groupSongs(charts.slice(0,2).map(({songRow,...c})=>c)).length,1);
 });
 
-test('studio pagination limits oversized Trampoline pages and validates the next offset',async()=>{
- const calls=[];
+test('studio pagination limits relay pages and validates the next offset',async()=>{
+ const calls=[],snapshot='01234567-89ab-cdef-0123-456789abcdef';
+ const projects=Array.from({length:24},(_,i)=>({id:1000+i,title:'first '+i}));
  const fetcher=async raw=>{
   const url=new URL(raw);calls.push(url);
+  assert.equal(url.origin,'https://ne-api.nyaitter.jp');
+  assert.equal(url.pathname,'/api/relay/scratch/studio');
+  assert.equal(url.searchParams.get('q'),'猫');
   const offset=Number(url.searchParams.get('offset'));
-  return offset===0?Array.from({length:40},(_,i)=>({id:1000+i,title:'first '+i})):[{id:2123,title:'later'}];
+  assert.equal(url.searchParams.get('snapshot'),offset===0?null:snapshot);
+  return offset===0?{projects,nextOffset:24,exhausted:false,snapshot}
+   :{projects:[{id:2123,title:'later',author:'B',thumbnail:'/api/relay/scratch/thumbnails/2123'}],nextOffset:null,exhausted:true,snapshot};
  };
- const first=await studioPage(fetcher,0);
+ const first=await studioPage(fetcher,0,{q:'猫'});
  assert.equal(first.nextOffset,24);assert.equal(first.exhausted,false);assert.equal(first.projects.length,24);
- assert.equal(first.projects.some(x=>x.id===1024),false);
- assert.deepEqual(await studioPage(fetcher,24),{projects:[studioCardMetadata({id:2123,title:'later'})],nextOffset:null,exhausted:true});
- await assert.rejects(studioPage(fetcher,4),/ページ/);
+ assert.equal(first.snapshot,snapshot);assert.equal(first.projects.some(x=>x.id===1024),false);
+ const last={id:2123,title:'later',author:'B',thumbnail:'/api/relay/scratch/thumbnails/2123'};
+ assert.deepEqual(await studioPage(fetcher,24,{q:'猫',snapshot}),{projects:[studioCardMetadata(last)],nextOffset:null,exhausted:true,snapshot});
  assert.equal(calls.length,2);
+ // Invalid offsets are rejected before any fetch; malformed relay shapes never
+ // become a usable page.
+ const before=calls.length;
+ await assert.rejects(studioPage(fetcher,-1,{q:'猫'}),/ページ/);
+ await assert.rejects(studioPage(fetcher,1_000_001,{q:'猫'}),/ページ/);
+ assert.equal(calls.length,before);
+ const page=raw=>({projects:raw.projects??[last],nextOffset:raw.nextOffset===undefined?null:raw.nextOffset,
+  exhausted:raw.exhausted??true,...(raw.snapshot!==undefined?{snapshot:raw.snapshot}:{snapshot})});
+ const mismatched='aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+ await assert.rejects(studioPage(()=>page({snapshot:mismatched}),0,{snapshot}),/無効/);
+ await assert.rejects(studioPage(()=>page({snapshot:'not-a-snapshot'}),0),/無効/);
+ await assert.rejects(studioPage(()=>page({projects:Array.from({length:25},(_,i)=>({id:i+1,title:'x'})),nextOffset:null,exhausted:true}),0),/無効/);
+ await assert.rejects(studioPage(()=>page({nextOffset:24,exhausted:true}),0),/無効/);
+ await assert.rejects(studioPage(()=>page({nextOffset:0,exhausted:false}),4),/無効/);
 });
 
 test('the shipped index and individual original score require no upstream network',async()=>{
