@@ -160,6 +160,73 @@ export function createInterpreter({limits = {}, builtins = {}} = {}) {
     for (const statement of statements) if (statement.type === 'FunctionDeclaration') scope.declare(statement.name, makeFunction(statement, scope));
   }
 
+  // Plugin throw/catch values: a thrown plugin value becomes a sandbox error
+  // carrying its text; a caught host error reaches plugin code as a plain
+  // null-prototype object {name, message} — never a live host object.
+  function thrownMessage(value) {
+    if (typeof value === 'string') return value;
+    if (value && typeof value === 'object' && Object.getPrototypeOf(value) === null && typeof value.message === 'string') return value.message;
+    try { return toStringValue(value); } catch { return 'throw されました。'; }
+  }
+  function thrownValue(error) {
+    const object = Object.create(null);
+    object.name = error?.name ?? 'Error';
+    object.message = error?.message ?? String(error);
+    return object;
+  }
+
+  // Destructuring for `const {a, b = 1, ...rest} = v` / `const [x, , y] = v`.
+  // Targets are identifiers or nested patterns; defaults apply on undefined.
+  function destructure(pattern, value, scope, ctx, constant = false) {
+    charge(ctx);
+    if (pattern.type === 'Identifier') {
+      if (scope.values.has(pattern.name)) throw new ModSandboxError(`変数 ${pattern.name} が重複しています。`);
+      scope.declare(pattern.name, value, constant);
+      return;
+    }
+    if (pattern.type === 'ObjectPattern') {
+      if (value === null || typeof value !== 'object')
+        throw new ModSandboxError('分割代入の対象がオブジェクトではありません。');
+      const used = new Set();
+      for (const property of pattern.properties) {
+        if (property.rest) {
+          const rest = Object.create(null);
+          for (const key of Object.keys(value)) if (!used.has(key)) rest[key] = value[key];
+          destructure(property.argument, rest, scope, ctx, constant);
+          continue;
+        }
+        used.add(property.key);
+        let item = getMember(value, property.key, ctx);
+        if (item === undefined && property.default) item = evaluate(property.default, scope, ctx);
+        destructure(property.value, item, scope, ctx, constant);
+      }
+      return;
+    }
+    if (pattern.type === 'ArrayPattern') {
+      const items = Array.isArray(value) ? value : (typeof value === 'string' ? [...value] : null);
+      if (!items) throw new ModSandboxError('分割代入の対象が配列ではありません。');
+      let index = 0;
+      for (const element of pattern.elements) {
+        if (element === null) { index++; continue; } // hole
+        if (element.rest) { destructure(element.argument, items.slice(index), scope, ctx, constant); break; }
+        let item = index < items.length ? items[index] : undefined;
+        if (item === undefined && element.default) item = evaluate(element.default, scope, ctx);
+        destructure(element.value ?? element, item, scope, ctx, constant);
+        index++;
+      }
+      return;
+    }
+    throw new ModUnsupportedError('未対応の分割代入です。');
+  }
+
+  // Bind a for...of target: a fresh identifier, or a pattern, per iteration.
+  function bindTarget(target, value, scope, ctx, constant = false) {
+    if (target.type === 'Identifier') { scope.declare(target.name, value, constant); return; }
+    if (target.type === 'MemberExpression') { assignTarget(target, value, scope, ctx); return; }
+    if (target.type === 'ObjectPattern' || target.type === 'ArrayPattern') { destructure(target, value, scope, ctx, constant); return; }
+    throw new ModUnsupportedError('for...of の対象が不正です。');
+  }
+
   function execute(node, scope, ctx) {
     charge(ctx);
     switch (node.type) {
@@ -176,6 +243,7 @@ export function createInterpreter({limits = {}, builtins = {}} = {}) {
       case 'VariableDeclaration': {
         for (const decl of node.declarations) {
           const value = evaluate(decl.init, scope, ctx);
+          if (decl.pattern) { destructure(decl.pattern, value, scope, ctx, node.kind === 'const'); continue; }
           if (scope.values.has(decl.name)) throw new ModSandboxError(`変数 ${decl.name} が重複しています。`);
           scope.declare(decl.name, value, node.kind === 'const');
         }
@@ -223,6 +291,89 @@ export function createInterpreter({limits = {}, builtins = {}} = {}) {
       case 'BreakStatement': throw new BreakSignal();
       case 'ContinueStatement': throw new ContinueSignal();
       case 'ReturnStatement': throw new ReturnSignal(node.argument ? evaluate(node.argument, scope, ctx) : undefined);
+      case 'ThrowStatement': {
+        const value = evaluate(node.argument, scope, ctx);
+        throw new ModSandboxError(thrownMessage(value));
+      }
+      case 'TryStatement': {
+        // Budget exhaustion is never catchable: a plugin cannot suppress its
+        // own termination (see docs/plugin-system.md §5). Control signals
+        // (return/break/continue) pass through the catch untouched.
+        let outcome = null;
+        try {
+          try { execute(node.block, scope, ctx); }
+          catch (error) {
+            if (error instanceof ModBudgetError || error instanceof ReturnSignal ||
+                error instanceof BreakSignal || error instanceof ContinueSignal) outcome = error;
+            else if (node.handler) {
+              try {
+                const inner = new Scope(scope);
+                if (node.handler.param) inner.declare(node.handler.param, thrownValue(error), false);
+                execute(node.handler.body, inner, ctx);
+              } catch (innerError) { outcome = innerError; }
+            } else outcome = error;
+          }
+        } finally {
+          if (node.finalizer) {
+            try { execute(node.finalizer, scope, ctx); }
+            catch (finalError) { outcome = finalError; }
+          }
+        }
+        if (outcome) throw outcome;
+        return;
+      }
+      case 'DoWhileStatement': {
+        let iterations = 0;
+        do {
+          charge(ctx);
+          if (++iterations > cfg.maxLoopIterations) throw new ModBudgetError('ループ回数の上限を超えました。');
+          try { execute(node.body, scope, ctx); }
+          catch (signal) {
+            if (signal instanceof BreakSignal) break;
+            if (signal instanceof ContinueSignal) continue;
+            throw signal;
+          }
+        } while (toBoolean(evaluate(node.test, scope, ctx)));
+        return;
+      }
+      case 'ForOfStatement': {
+        const value = evaluate(node.right, scope, ctx);
+        const items = Array.isArray(value) ? value : (typeof value === 'string' ? [...value] : null);
+        if (!items) throw new ModSandboxError('for...of は配列にのみ対応します。');
+        let iterations = 0;
+        for (const item of items) {
+          charge(ctx);
+          if (++iterations > cfg.maxLoopIterations) throw new ModBudgetError('ループ回数の上限を超えました。');
+          const inner = new Scope(scope);
+          bindTarget(node.left, item, inner, ctx, node.left.kind === 'const');
+          try { execute(node.body, inner, ctx); }
+          catch (signal) {
+            if (signal instanceof BreakSignal) break;
+            if (signal instanceof ContinueSignal) continue;
+            throw signal;
+          }
+        }
+        return;
+      }
+      case 'SwitchStatement': {
+        const discriminant = evaluate(node.discriminant, scope, ctx);
+        let start = -1, defaultIndex = -1;
+        for (let i = 0; i < node.cases.length; i++) {
+          const clause = node.cases[i];
+          if (clause.test === null) { defaultIndex = i; continue; }
+          if (discriminant === evaluate(clause.test, scope, ctx)) { start = i; break; }
+        }
+        if (start === -1) start = defaultIndex;
+        if (start === -1) return;
+        try {
+          for (let i = start; i < node.cases.length; i++)
+            for (const statement of node.cases[i].consequent) execute(statement, scope, ctx);
+        } catch (signal) {
+          if (signal instanceof BreakSignal) return;
+          throw signal;
+        }
+        return;
+      }
       default:
         throw new ModUnsupportedError(`未対応の文です: ${node.type}`);
     }
@@ -325,6 +476,16 @@ export function createInterpreter({limits = {}, builtins = {}} = {}) {
       case 'ArrayExpression': {
         const array = [];
         for (const element of node.elements) {
+          if (element.type === 'SpreadElement') {
+            const spread = evaluate(element.argument, scope, ctx);
+            const items = Array.isArray(spread) ? spread : (typeof spread === 'string' ? [...spread] : null);
+            if (!items) throw new ModSandboxError('スプレッドは配列にのみ対応します。');
+            for (const item of items) {
+              if (array.length >= cfg.maxArrayLength) throw new ModBudgetError('配列の長さが上限を超えました。');
+              array.push(item);
+            }
+            continue;
+          }
           if (array.length >= cfg.maxArrayLength) throw new ModBudgetError('配列の長さが上限を超えました。');
           array.push(evaluate(element, scope, ctx));
         }
@@ -333,6 +494,17 @@ export function createInterpreter({limits = {}, builtins = {}} = {}) {
       case 'ObjectExpression': {
         const object = Object.create(null);
         for (const property of node.properties) {
+          if (property.spread) {
+            const spread = evaluate(property.value, scope, ctx);
+            if (!spread || typeof spread !== 'object') throw new ModSandboxError('スプレッドはオブジェクトにのみ対応します。');
+            for (const key of Object.keys(spread)) {
+              if (FORBIDDEN_KEYS.has(key)) throw new ModSandboxError(`安全上の理由で拒否しました: プロパティ "${key}" は使用できません。`);
+              if (!Object.prototype.hasOwnProperty.call(object, key) && Object.keys(object).length >= cfg.maxObjectKeys)
+                throw new ModBudgetError('オブジェクトのプロパティ数が上限を超えました。');
+              object[key] = spread[key];
+            }
+            continue;
+          }
           if (FORBIDDEN_KEYS.has(property.key)) throw new ModSandboxError(`安全上の理由で拒否しました: プロパティ "${property.key}" は使用できません。`);
           if (Object.keys(object).length >= cfg.maxObjectKeys) throw new ModBudgetError('オブジェクトのプロパティ数が上限を超えました。');
           object[property.key] = evaluate(property.value, scope, ctx);
@@ -340,11 +512,39 @@ export function createInterpreter({limits = {}, builtins = {}} = {}) {
         return object;
       }
       case 'ArrowFunctionExpression': return makeFunction(node, scope);
+      case 'FunctionExpression': return makeFunction(node, scope);
+      case 'SequenceExpression': {
+        let value;
+        for (const expression of node.expressions) value = evaluate(expression, scope, ctx);
+        return value;
+      }
+      case 'DeleteExpression': {
+        const target = node.argument;
+        if (target.type !== 'MemberExpression') throw new ModUnsupportedError('delete はプロパティにのみ対応します。');
+        const object = evaluate(target.object, scope, ctx);
+        const key = target.computed ? evaluate(target.property, scope, ctx) : target.property;
+        if (typeof key === 'string' && FORBIDDEN_KEYS.has(key)) throw new ModSandboxError(`安全上の理由で拒否しました: プロパティ "${key}" は使用できません。`);
+        if (object && typeof object === 'object' && object.__modKind === 'host') throw new ModSandboxError('ホストオブジェクトのプロパティは削除できません。');
+        if (Array.isArray(object)) {
+          const index = typeof key === 'number' ? key : (/^(?:0|[1-9][0-9]*)$/.test(key) ? Number(key) : NaN);
+          if (!Number.isInteger(index) || index < 0 || index >= object.length) return true;
+          object[index] = undefined;
+          return true;
+        }
+        if (object && typeof object === 'object' && Object.getPrototypeOf(object) === null) {
+          delete object[key];
+          return true;
+        }
+        return true;
+      }
       case 'UnaryExpression': {
+        if (node.operator === 'typeof') return typeofValue(evaluate(node.argument, scope, ctx));
+        if (node.operator === 'void') { evaluate(node.argument, scope, ctx); return undefined; }
         const value = evaluate(node.argument, scope, ctx);
         if (node.operator === '!') return !toBoolean(value);
         if (node.operator === '-') return -toNumber(value);
         if (node.operator === '+') return toNumber(value);
+        if (node.operator === '~') return ~toNumber(value);
         throw new ModUnsupportedError(`未対応の単項演算子です: ${node.operator}`);
       }
       case 'UpdateExpression': {
@@ -361,17 +561,27 @@ export function createInterpreter({limits = {}, builtins = {}} = {}) {
       case 'LogicalExpression': {
         const left = evaluate(node.left, scope, ctx);
         if (node.operator === '&&') return toBoolean(left) ? evaluate(node.right, scope, ctx) : left;
-        return toBoolean(left) ? left : evaluate(node.right, scope, ctx);
+        if (node.operator === '||') return toBoolean(left) ? left : evaluate(node.right, scope, ctx);
+        if (node.operator === '??') return left !== null && left !== undefined ? left : evaluate(node.right, scope, ctx);
+        throw new ModUnsupportedError(`未対応の論理演算子です: ${node.operator}`);
       }
       case 'ConditionalExpression':
         return toBoolean(evaluate(node.test, scope, ctx)) ? evaluate(node.consequent, scope, ctx) : evaluate(node.alternate, scope, ctx);
       case 'AssignmentExpression': {
+        if (node.operator === '&&=' || node.operator === '||=' || node.operator === '??=') {
+          const current = node.left.type === 'Identifier' ? scope.get(node.left.name)
+            : getMember(evaluate(node.left.object, scope, ctx), node.left.computed ? evaluate(node.left.property, scope, ctx) : node.left.property, ctx);
+          const needed = node.operator === '&&=' ? toBoolean(current)
+            : node.operator === '||=' ? !toBoolean(current) : current === null || current === undefined;
+          if (!needed) return current;
+          return assignTarget(node.left, evaluate(node.right, scope, ctx), scope, ctx);
+        }
         if (node.left.type === 'Identifier') {
           let value;
           if (node.operator === '=') value = evaluate(node.right, scope, ctx);
           else {
             const current = scope.get(node.left.name);
-            value = binary(node.operator[0], current, evaluate(node.right, scope, ctx));
+            value = binary(compoundOperator(node.operator), current, evaluate(node.right, scope, ctx));
           }
           return assignTarget(node.left, value, scope, ctx);
         }
@@ -381,20 +591,31 @@ export function createInterpreter({limits = {}, builtins = {}} = {}) {
         if (node.operator === '=') value = evaluate(node.right, scope, ctx);
         else {
           const current = getMember(object, key, ctx);
-          value = binary(node.operator[0], current, evaluate(node.right, scope, ctx));
+          value = binary(compoundOperator(node.operator), current, evaluate(node.right, scope, ctx));
         }
         setMember(object, key, value, ctx);
         return value;
       }
       case 'MemberExpression': {
         const object = evaluate(node.object, scope, ctx);
+        if (node.optionalChain && (object === null || object === undefined)) return undefined;
         const key = node.computed ? evaluate(node.property, scope, ctx) : node.property;
         return getMember(object, key, ctx);
       }
       case 'CallExpression': {
         const callee = evaluate(node.callee, scope, ctx);
+        if (node.optionalChain && (callee === null || callee === undefined)) return undefined;
         const args = [];
-        for (const argument of node.arguments) args.push(evaluate(argument, scope, ctx));
+        for (const argument of node.arguments) {
+          if (argument.type === 'SpreadElement') {
+            const spread = evaluate(argument.argument, scope, ctx);
+            const items = Array.isArray(spread) ? spread : (typeof spread === 'string' ? [...spread] : null);
+            if (!items) throw new ModSandboxError('スプレッドは配列にのみ対応します。');
+            args.push(...items);
+            continue;
+          }
+          args.push(evaluate(argument, scope, ctx));
+        }
         return invoke(callee, args, ctx);
       }
       case 'NewExpression': {
@@ -410,8 +631,37 @@ export function createInterpreter({limits = {}, builtins = {}} = {}) {
     }
   }
 
+  function compoundOperator(operator) {
+    const base = {'+=': '+', '-=': '-', '*=': '*', '/=': '/', '%=': '%', '**=': '**',
+      '<<=': '<<', '>>=': '>>', '>>>=': '>>>', '&=': '&', '|=': '|', '^=': '^'}[operator];
+    if (!base) throw new ModUnsupportedError(`未対応の代入演算子です: ${operator}`);
+    return base;
+  }
+
+  function typeofValue(value) {
+    if (value === undefined) return 'undefined';
+    if (value === null) return 'object';
+    if (typeof value === 'number' || typeof value === 'string' || typeof value === 'boolean') return typeof value;
+    if (value && typeof value === 'object' && (value.__modKind === 'native' || value.__modKind === 'function')) return 'function';
+    return 'object';
+  }
+
   function binary(operator, left, right) {
     switch (operator) {
+      case '|': return toNumber(left) | toNumber(right);
+      case '&': return toNumber(left) & toNumber(right);
+      case '^': return toNumber(left) ^ toNumber(right);
+      case '<<': return toNumber(left) << toNumber(right);
+      case '>>': return toNumber(left) >> toNumber(right);
+      case '>>>': return toNumber(left) >>> toNumber(right);
+      case 'in': {
+        if (typeof left !== 'string') throw new ModSandboxError('in 演算子の左辺は文字列で指定してください。');
+        if (right === null || typeof right !== 'object') throw new ModSandboxError('in 演算子の右辺がオブジェクトではありません。');
+        if (Array.isArray(right)) return left === 'length' || (/^(?:0|[1-9][0-9]*)$/.test(left) && Number(left) < right.length);
+        if (typeof right === 'string') return left === 'length' || (/^(?:0|[1-9][0-9]*)$/.test(left) && Number(left) < right.length);
+        if (Object.getPrototypeOf(right) === null) return Object.prototype.hasOwnProperty.call(right, left);
+        return false;
+      }
       case '+': {
         if (typeof left === 'string' || typeof right === 'string') {
           const text = toStringValue(left) + toStringValue(right);
