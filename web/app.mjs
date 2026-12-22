@@ -10,10 +10,11 @@ import {editorLabel} from './editor-model.mjs';
 import {playRecordKey,readPlayRecord,recordCompletedPlay} from './play-records.mjs';
 import {applyReplayInputs,NOTE_REPLAY_JUDGE_VERSION,createReplayPlayer,createReplayRecorder,loadReplayJudger,replayCanSubmitScore,replayChartDigest,replayJudgementSummary,replayReachedResult,replayResultsMatch,replayTouchTargetsFit} from './replay.mjs';
 import {listReplayHistory,readReplay,readReplayRetention,replayHistoryItem,storeReplay,trimReplays,writeReplayRetention} from './replay-library.mjs';
-import {nextPickerSortType,pickerSongRows,pickerDifficultyRows,pickerAllMapRows,packageKey,UNPACKAGED} from './picker-stage.mjs';
-import {nodeSearchMatch} from './nodenote-style.mjs';
+import {nextPickerSortType,pickerSongRows,pickerDifficultyRows,pickerAllMapRows,packageKey,UNPACKAGED,uiStageViewport} from './picker-stage.mjs';
+import {nodeSearchMatch,drawNodeWindowFrame} from './nodenote-style.mjs';
 import {createTitleMusic} from './title-music.mjs';
 import {createMenuPreview} from './menu-preview.mjs';
+import {collectFilterDifficulties} from './filter-model.mjs';
 import {audioPreferences,sfxTiming} from './audio-preferences.mjs';
 import {bindSfxControls,createSfxBus,createNoteCues,createResumeCues,preloadSfxBank,defaultSfxOffsetMs} from './sfx.mjs';
 import {approvedAudio,isScratchSoundAsset} from './original-audio.mjs';
@@ -330,6 +331,10 @@ const setPhase=(p)=>{phase=p;document.body.dataset.phase=p;if(p==='title'){menuP
  // because resetTitleLanding was defined but never called.
  beginPickerEntry?.resetTitleLanding?.();}else menuPreview.wake();};
 stop.addEventListener('click',leavePlay);
+// WS4: the NODENOTE play window's ↻ restarts the chart from the
+// beginning. The real ↻ resets the window position; there is no movable
+// window in-screen, so restart is the in-screen equivalent.
+el('play-window-reset')?.addEventListener('click',()=>{if(document.body.dataset.uiStyle==='nodenote')retryPlay();});
 stop.addEventListener('pointerenter',()=>{progressPointer=null;});
 el('result-back').addEventListener('click',leaveResult);
 replayButton.addEventListener('click',event=>{event.stopPropagation();void requestReplay(completedReplay);});
@@ -727,6 +732,13 @@ function draw(t,palette,presentedAt,target=null){
   if(scene==='playing'||scene==='paused'||scene==='replay'){
     const uiColor=playHudColor(palette?.background??fieldDefaults.field);
     if(!target&&backColor!==uiColor){backColor=uiColor;stop.style.color=uiColor;}
+    // WS4 (B2): the NODENOTE play window is a window inside the screen.
+    // Drawn first so the HUD and progress draw over its edges.
+    if(document.body.dataset.uiStyle==='nodenote'){
+     const stage=uiStageViewport(w,h,mode);
+     ctx.save();ctx.translate(stage.px,stage.py);ctx.scale(stage.sx,stage.sy);
+     drawNodeWindowFrame(ctx,0,0,stage.width,stage.height);ctx.restore();
+    }
     drawPlayHud(ctx,projection,w,h,chart,hud,effects,t,uiColor,chart===practice ? undefined : {labels,mask:shownMask},mode,(justDisplayEnabled||judgeDisplay.mode==='per'||target)?{justPercent:justTracker.percent()}:undefined,{safe,hud:hudOptions??{}});
     if(chart!==practice)drawPlaybackProgress(ctx,w,h,t-chart.offset,chartEndMs,uiColor,progressPointer,playbackJudgments,mode,safe);
     if(timingBarEnabled&&(!hudOptions||hudOptions.timingBar!==false))drawTimingErrorBar(ctx,w,h,uiColor,lastTimingError,{ticks:timingTicks,nowMs:t,mode,safe,njust:Boolean(judgeDisplay.njust)});
@@ -754,7 +766,7 @@ function draw(t,palette,presentedAt,target=null){
       if(pausedInfo.resuming){
         const remainingMs=resumeRemainingMs(pausedInfo,presentedAt);
         drawResumeCountIn(ctx,w,h,{mode,remainingMs,totalMs:pausedInfo.resumeMs,beats:pausedInfo.resumeBeats,cueMs:pausedInfo.cueMs});
-      }else drawPauseStage(ctx,w,h,{mode,chart,focus:pauseFocus});
+      }else drawPauseStage(ctx,w,h,{mode,chart,focus:pauseFocus,uiStyle:document.body.dataset.uiStyle});
     }
     if(!target&&playEntryEpoch!==null){
       // Original PLAYER.drawUI() draws one white veil over its first 375ms.
@@ -798,7 +810,7 @@ function draw(t,palette,presentedAt,target=null){
       gameMs:performance.now()-playerEpoch,reduced,mode,
       showJustPercent:resultSummary.showJustPercent??(justDisplayEnabled||judgeDisplay.mode==='per'),justPercent:resultSummary.justPercentText,
       replayActions:resultReplayActions(),
-      replayNotice,
+      replayNotice,uiStyle:document.body.dataset.uiStyle,
     });
     resultScores?.draw(ctx,w,h,mode);
     // The original result keeps the completed seekbar and judgement marks
@@ -2402,10 +2414,10 @@ function buildFilterModel(){
  for(const pack of packs.values()){
   kinds.add(filterTypeOf(pack));
   for(const song of pack.songs??[])for(const entry of song.charts??[]){
-   if(entry?.difficulty!=null&&String(entry.difficulty)!=='')difficulties.add(String(entry.difficulty));
    if(entry?.level!=null&&String(entry.level)!=='')levels.add(String(entry.level));
   }
  }
+ for(const value of collectFilterDifficulties([...packs.values()]))difficulties.add(value);
  const sortLevels=(a,b)=>{const na=Number(a),nb=Number(b);return Number.isFinite(na)&&Number.isFinite(nb)?na-nb:String(a).localeCompare(String(b));};
  const checkedPacks=new Set([...draft.packs].map(filterPackValue));
  return {open:Boolean(filterDraft),title:'FILTER',sections:[
@@ -2800,6 +2812,10 @@ pickerSkipIntro?.addEventListener('input',()=>{
  const seconds=normalizeSkipIntroSeconds(pickerSkipIntro.value===''?0:pickerSkipIntro.value);
  skipIntroMs=seconds*1000;
  writeSkipIntroMs(globalThis.localStorage,skipIntroMs);
+ // The picker Canvas redraws from the input value on the bubbled input
+ // event, but the accessible label only changed on 'change', so it kept
+ // showing the previous value until blur.
+ pickerSkipIntro.setAttribute('aria-label',`SKIP INTRO ${seconds}秒（曲の先頭からスキップする秒数）`);
 });
 pickerSkipIntro?.addEventListener('change',()=>{
  const seconds=normalizeSkipIntroSeconds(pickerSkipIntro.value);
