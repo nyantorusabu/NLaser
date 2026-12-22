@@ -101,7 +101,7 @@ for(const [engine,webkitMode] of [['Chromium',false],['WPE WebKit',true]])test(e
    localStorage.getItem('rustlaser-offset'),JSON.parse(localStorage.getItem('rustlaser-audio-volume'))];
  });
  const settings=async ()=>{
-  await click('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');await click('Re:LASER');await phase('songs');
+  await click('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');await click('Re:LASER');await phase('songs');
   await click('ライアーダンサー');await phase('difficulty');await click('設定');await phase('settings');
  };
  await page.goto('http://127.0.0.1:'+server.address().port,{waitUntil:'domcontentloaded'});await settings();

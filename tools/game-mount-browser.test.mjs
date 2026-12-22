@@ -62,7 +62,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' boots, plays and ope
  await page.goto(origin+(staticPages?GAME_FAMILY_MOUNT:prefix)+'?boot=1#keep');
  await wait('title',45000);
  assert.equal(page.url(),origin+GAME_FAMILY_MOUNT+'?boot=1#keep');
- await click('PRESS START');await wait('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await wait('packs');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');await click('Re:LASER');await wait('songs');
+ await click('PRESS START');await wait('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await wait('packs');await click('Re:LASER');await wait('songs');
  await click('Mount Fixture');await wait('difficulty');await click('EASY 2');await wait('playing');
  await page.locator('#stop').click();await wait('difficulty');
  await page.goto(origin+GAME_FAMILY_MOUNT+'index.html?preserve=1&nyaitter-link=denied#state');

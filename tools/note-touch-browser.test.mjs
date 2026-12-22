@@ -58,7 +58,7 @@ for(const [engine,mode] of [['Chromium','scratch'],['WPE WebKit','native']]){
   assert.equal(await page.evaluate(()=>localStorage.getItem('rustlaser-touch-layout')),'note');
   assert.match(await page.locator('#option-touch-note').textContent(),/ノート/);
   assert.equal(await page.locator('#option-touch-dynamic').count(),0);
-  await click('PRESS START');await wait('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await wait('packs');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');await click('Re:LASER');await wait('songs');
+  await click('PRESS START');await wait('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await wait('packs');await click('Re:LASER');await wait('songs');
   await click('Note Touch Study');await wait('difficulty');
   const skip=page.locator('#picker-skip-intro');
   await skip.fill('1');await skip.press('Tab');
@@ -143,7 +143,8 @@ test('Chromium scratch: a finger slot accepts a near miss and one delayed held p
  },'scratch',{playClock:true});
  const wait=phaseWaiter(page);
  await page.goto('http://127.0.0.1:'+server.address().port);await wait('title',45000);
- await page.getByRole('button',{name:'PRESS START'}).click();await wait('packs');
+ await page.getByRole('button',{name:'PRESS START'}).click();await wait('songs');
+ await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await wait('packs');
  await page.getByRole('button',{name:'Re:LASER'}).click();await wait('songs');
  await page.getByRole('button',{name:'Slot Study'}).click();await wait('difficulty');
  const skip=page.locator('#picker-skip-intro');await skip.fill('0');await skip.press('Tab');

@@ -49,7 +49,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' records merged input
  const click=name=>page.getByRole('button',{name}).click();
  const rect=page.locator('#canvas');
  const startApp=async()=>{
-  await wait('title',45000);await click('PRESS START');await wait('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await wait('packs');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');await click('Re:LASER');await wait('songs');
+  await wait('title',45000);await click('PRESS START');await wait('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await wait('packs');await click('Re:LASER');await wait('songs');
   await click('Replay Study');await wait('difficulty');
  };
  const startAttempt=async()=>{

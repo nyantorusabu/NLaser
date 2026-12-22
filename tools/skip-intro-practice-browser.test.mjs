@@ -47,6 +47,7 @@ async function launchPage(t,name,{seed,engine='Chromium'}={}){
   await routeScratchFixtureAudio(page);
   await initWithFixtureAudio(page,seed=>{
     localStorage.setItem('rustlaser-screen-mode','scratch');
+    localStorage.setItem('rustlaser-ui-style','nodenote');
     if(seed)for(const [key,value] of Object.entries(seed))localStorage.setItem(key,value);
     const audio=window.fixtureAudio;
     window.__sources=audio.sources;window.__pending=new Map();window.__nextId=0;
@@ -100,8 +101,8 @@ for(const engine of ['Chromium','WPE WebKit']){
   assert.equal(await page.locator('#picker-skip-intro').inputValue(),'0');
   assert.equal(await page.locator('#picker-practice').getAttribute('data-mode'),'off');
   assert.equal(await page.locator('#picker-practice').getAttribute('aria-pressed'),'false');
-  assert.deepEqual(await pixel(80,226),[255,255,255,255],'off field is drawn white on the picker Canvas');
-  assert.deepEqual(await pixel(80,262),[255,255,255,255],'PRACTICE off box is white on the Canvas');
+  assert.deepEqual(await pixel(20,226),[247,249,250,255],'off field is drawn white on the picker Canvas');
+  assert.deepEqual(await pixel(8,237),[247,249,250,255],'PRACTICE off box is white on the Canvas');
   // Type 5 seconds: stored as 5000 ms; Canvas shows the typed value.
   await page.locator('#picker-skip-intro').fill('5');
   await page.locator('#picker-skip-intro').evaluate(el=>el.blur());
@@ -124,8 +125,8 @@ for(const engine of ['Chromium','WPE WebKit']){
     assert.equal(await page.locator('#picker-practice').getAttribute('aria-pressed'),String(mode!=='off'));
     assert.equal(await page.evaluate(()=>localStorage.getItem('rustlaser-practice-mode')),mode);
     await page.waitForTimeout(60);
-    const expected=mode==='off'?[255,255,255,255]:[102,102,255,255];
-    assert.deepEqual(await pixel(80,262),expected,`PRACTICE ${label} is drawn on the Canvas`);
+    const expected=mode==='off'?[247,249,250,255]:[153,217,249,255];
+    assert.deepEqual(await pixel(8,237),expected,`PRACTICE ${label} is drawn on the Canvas`);
   }
   // Skip to chart 5.0s: the target arrives four seconds after launch, so the
   // recording starts directly at 1340 ms (5140 - 3800).
