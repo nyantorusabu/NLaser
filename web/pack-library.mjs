@@ -153,6 +153,13 @@ export async function saveEditorPack(pack,{archive,recording,glyphs,assignedAudi
   });
 }
 
+// Metadata-only update for an existing editable Pack; leaves its archives,
+// recordings, glyphs and assigned audio untouched.
+export async function putPack(pack){
+ if(!isImportedPackId(pack?.id))throw Error('内蔵のPackageは直接編集できません。');
+ await run(packStore,'readwrite',store=>store.put(pack));
+}
+
 // Pack-owned recordings, glyphs, and raw archives are each keyed by pack.id.
 // Shared upstream assets and the built-in downloads live outside these stores.
 export async function deleteBeatmapPacks(ids=null){

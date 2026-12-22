@@ -111,6 +111,7 @@ export function pickerLayout(w,h,mode,phase,isAll=false,uiStyle='nelaser'){
      // than reusing the filter pill or the sort wedge.
      'picker-packs':[right-42-104-8,12,104,28]};})():{}),
    'picker-edit':[0,Math.max(0,height-90),110,90],
+   ...(isDifficulty?{'picker-song-info':[4,116,80,32]}:{}),
    // 2.17 MENU.draw.leftBar/o|: centre (30,25), size 60×50. The flat skin owns its full rectangular plate.
    'picker-settings':uiStyle==='nodenote'?[0,0,62,58]:[0,0,60,50],
    // MENU.draw.leftBar pg/ph, pm/Ji and po/Jm: the classic skin places
@@ -180,6 +181,14 @@ export function packLandingFrame(wasm,elapsedMs){
  return active?{rows,top:0,left,right,ring:diameter>0?{radius,diameter}:null}:null;
 }
 export const glyph=drawStageText;
+export function plainText(ctx,text,x,y,size,max,align='left',color='#25324d',weight=700){
+ if(text==null||max<=0)return;
+ ctx.save();ctx.fillStyle=color;ctx.font=`${weight} ${size}px system-ui,-apple-system,"Noto Sans JP",sans-serif`;
+ ctx.textAlign=align;ctx.textBaseline='middle';
+ let copy=String(text);
+ if(ctx.measureText(copy).width>max){const chars=Array.from(copy);while(chars.length&&ctx.measureText(chars.join('')+'…').width>max)chars.pop();copy=chars.length?chars.join('')+'…':'';}
+ if(copy)ctx.fillText(copy,x,y);ctx.restore();
+}
 export function poly(ctx,color,points){
  ctx.fillStyle=color;ctx.beginPath();points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));
  ctx.closePath();ctx.fill();
@@ -189,6 +198,7 @@ export function capsule(ctx,center,y,right,color){
  ctx.beginPath();ctx.arc(center,y,RADIUS,0,Math.PI*2);ctx.fill();
 }
 export function focus(ctx,x,y,w,h){ctx.strokeStyle='#373a97';ctx.lineWidth=2;ctx.strokeRect(x+2,y+2,w-4,h-4);}
+function roundRectChip(ctx,x,y,w,h,r,fill,stroke){ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fillStyle=fill;ctx.fill();ctx.strokeStyle=stroke;ctx.lineWidth=1.2;ctx.stroke();}
 export function drawPicker(ctx,L,state){
  const flat=state.uiStyle==='nodenote';
  const {white,blue,active,side,ink:nodeInk='#fff'}=flat?NODE_CHROME:PICK_COLORS;
@@ -218,7 +228,8 @@ export function drawPicker(ctx,L,state){
    ctx.beginPath();ctx.moveTo(x+radius,y);ctx.arcTo(x+w,y,x+w,y+h,radius);
    ctx.arcTo(x+w,y+h,x,y+h,radius);ctx.arcTo(x,y+h,x,y,radius);ctx.arcTo(x,y,x+w,y,radius);ctx.closePath();
    ctx.fillStyle=on?active:white;if(flat)ctx.fillRect(x,y,w,h);else ctx.fill();
-   text(ctx,state.filterCount?'Pack別 '+state.filterCount:'Pack別',x+w/2,y+h/2,10,w-8,'center',flat?nodeInk:on?white:side);
+   if(flat)nodeLabel(ctx,state.filterCount?'Pack別 '+state.filterCount:'Pack別',x+w/2,y+h/2,11,w-8,'center',nodeInk);
+   else plainText(ctx,state.filterCount?'Pack別 '+state.filterCount:'Pack別',x+w/2,y+h/2,11,w-8,'center',on?'#ffffff':ink,700);
    if(state.focus==='picker-filter')focus(ctx,x,y,w,h);
   }
   if(L.controls['picker-packs']){
@@ -232,7 +243,8 @@ export function drawPicker(ctx,L,state){
     ctx.arcTo(x+w,y+h,x,y+h,radius);ctx.arcTo(x,y+h,x,y,radius);ctx.arcTo(x,y,x+w,y,radius);ctx.closePath();
     ctx.fillStyle=hot?active:white;ctx.fill();
    }
-   text(ctx,'Pack一覧',x+w/2,y+h/2,10,w-10,'center',flat?nodeInk:hot?white:ink);
+   // Dot glyphs crush complex kanji; draw a short clear Latin label at a readable size.
+   text(ctx,'PACKS',x+w/2,y+h/2,10,w-10,'center',flat?nodeInk:hot?white:ink);
    if(state.focus==='picker-packs')focus(ctx,x,y,w,h);
   }
   if(state.focus==='pick-back')focus(ctx,...L.controls['pick-back']);
@@ -301,6 +313,13 @@ export function drawPicker(ctx,L,state){
   text(ctx,state.editMode?'ON':'OFF',44,height-10,14,60,'center',nodeInk);
   if(state.focus==='picker-edit')focus(ctx,...L.controls['picker-edit']);
  }
+ if(state.editMode&&isDifficulty&&L.controls['picker-song-info']){
+  const [x,y,w,h]=L.controls['picker-song-info'],hot=state.hover==='picker-song-info';
+  ctx.fillStyle=hot?active:white;
+  if(flat)ctx.fillRect(x,y,w,h);else{ctx.beginPath();ctx.roundRect(x,y,w,h,4);ctx.fill();ctx.strokeStyle=side;ctx.lineWidth=1;ctx.stroke();}
+  plainText(ctx,'曲情報',x+w/2,y+h/2,10.5,w-6,'center',hot?white:(flat?nodeInk:blue));
+  if(state.focus==='picker-song-info')focus(ctx,x,y,w,h);
+ }
  ctx.save();ctx.beginPath();ctx.rect(0,top,right,height-top);ctx.clip();
  // A wider capsule travels farther to leave the same clip. Keep the
  // authored clock and easing, but normalize travel to the actual list width.
@@ -316,7 +335,7 @@ export function drawPicker(ctx,L,state){
   const nodeRow=flat&&(isSongs||isDifficulty);
   const shift=nodeRow?(selected?0:10):selected&&!flat?-10:0;
   const rowLabel=nodeRow?((ctx,v,x,y,size,max,align='left',color=selected?white:nodeInk)=>nodeLabel(ctx,v,x,y,size,max,align,color)):text;
-  let labelEnd=right-8;
+  let labelEnd=right-(row.info?44:8);
   if(nodeRow){
    const points=nodeCardShape(L.rows[2],selected);
    labelEnd=L.rows[0]+points[1][0]-8;
@@ -351,6 +370,11 @@ export function drawPicker(ctx,L,state){
   }else{
    rowLabel(ctx,row.name,tx,y+(line?-8:1),16,labelEnd-tx);
    if(line)rowLabel(ctx,line,tx,y+12,10,labelEnd-tx);
+  }
+  if(row.info){
+   const cx=right-32,cy=y,chip=row.nodeRow?null:null;
+   roundRectChip(ctx,cx-12,cy-15,24,30,flat?4:7,selected?white:white,flat?nodeInk:blue);
+   plainText(ctx,'i',cx,cy+0.5,13,18,'center',selected?blue:blue,800);
   }
   if(!exiting&&i===state.selected){
    if(nodeRow){
@@ -495,7 +519,7 @@ export function mountPickerStage(root,canvas,getWasm){
   ctx.fillStyle=PICK_COLORS.white;ctx.fillRect(0,0,w,h);
   ctx.translate(L.px,L.py);ctx.scale(L.sx,L.sy);
   const locked=Boolean(adjacent||exiting||returnMotion||titleLanding);
-  drawPicker(ctx,L,{rows:buttons.map(b=>({name:b.querySelector('.pick-name')?.textContent,level:b.querySelector('.pick-level strong')?.textContent,detail:b.querySelector('.pick-detail')?.textContent,record:b.dataset?.record,editId:b.dataset?.editId,packageTitle:b.dataset?.packageTitle,groupSummary:b.dataset?.groupSummary,groupSource:b.dataset?.groupSource,groupByline:b.dataset?.groupByline})),
+  drawPicker(ctx,L,{rows:buttons.map(b=>({name:b.querySelector('.pick-name')?.textContent,level:b.querySelector('.pick-level strong')?.textContent,detail:b.querySelector('.pick-detail')?.textContent,record:b.dataset?.record,editId:b.dataset?.editId,info:Boolean(b.querySelector('.pick-info')),packageTitle:b.dataset?.packageTitle,groupSummary:b.dataset?.groupSummary,groupSource:b.dataset?.groupSource,groupByline:b.dataset?.groupByline})),
    uiStyle:document.body.dataset.uiStyle,
    filterCount:+(elements['picker-filter']?.dataset.count??0),
    editMode:elements['picker-edit']&&!elements['picker-edit'].hidden?elements['picker-edit'].getAttribute('aria-pressed')==='true':null,

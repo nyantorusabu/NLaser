@@ -6,6 +6,7 @@ import {relayRevision,verifyRelayRevision,relayMapSong} from './map-release-proo
 import {beginMapScore,exactScoreRevision,rankReleaseSelection} from './map-score-submission.mjs';
 import {mountResultBoard} from './scoreboard-result.mjs';
 import {stylePreferences,UI_STYLES} from './style-preferences.mjs';
+import {editorLabel} from './editor-model.mjs';
 import {playRecordKey,readPlayRecord,recordCompletedPlay} from './play-records.mjs';
 import {applyReplayInputs,NOTE_REPLAY_JUDGE_VERSION,createReplayPlayer,createReplayRecorder,loadReplayJudger,replayCanSubmitScore,replayChartDigest,replayJudgementSummary,replayReachedResult,replayResultsMatch,replayTouchTargetsFit} from './replay.mjs';
 import {listReplayHistory,readReplay,readReplayRetention,replayHistoryItem,storeReplay,trimReplays,writeReplayRetention} from './replay-library.mjs';
@@ -21,7 +22,7 @@ import originalIndex,* as originalCatalogue from './original-index.mjs';
 import {cataloguePlan,prepareCatalogue,preparePackAudio,preparePackageAudio,packagedRecordingKey,studioGlyphPlan,prepareStudioGlyphs,titleRecording} from './prepared-assets.mjs';
 import {catalogueDownloadKey,readDownloaded,rememberDownloaded} from './download-cache.mjs';
 import {demo,groupSongs,parseProject,projectText,readRustLaserMap,readScratchAudio,readScratchGlyph,readNativeModMember} from './charts.mjs';
-import {readPacks,savePack,saveEditorPack,readPackArchive,readPackRecording,readPackGlyphs,readSongAudio,saveSongAudio,removeSongAudio,deleteBeatmapPacks,isImportedPackId,trackPackId,packTrackIdentity} from './pack-library.mjs';
+import {readPacks,savePack,saveEditorPack,putPack,readPackArchive,readPackRecording,readPackGlyphs,readSongAudio,saveSongAudio,removeSongAudio,deleteBeatmapPacks,isImportedPackId,trackPackId,packTrackIdentity} from './pack-library.mjs';
 import {chartCamera} from './camera-events.mjs';
 import {compileGuides,createGuideTrack} from './chart-guides.mjs';
 import {chartColors} from './color-events.mjs';
@@ -136,7 +137,7 @@ try{
 const packs=new Map(),sessionPacks=new Map();
 let preparedCatalogue={charts:new Map(),audio:new Map()};
 let selectionGeneration=0, pendingPickerLaunch=null, playEntryEpoch=null;
-let chartEditor=null,editorOpening=null,editMode=false;
+let chartEditor=null,editorOpening=null,editMode=false,pickerInfo=null;
 const pickerEdit=el('picker-edit'),pickerPractice=el('picker-practice'),pickerSkipIntro=el('picker-skip-intro');
 let activePack=null, screenMode='native', scrollSpeed=4;
 let settingsOrigin=null, pendingRebind=-1, selectedTrack=null, trackDecode=null;
@@ -1539,6 +1540,183 @@ function pickerButton(label,action,level,detail){
   button.addEventListener('click',action);
   return button;
 }
+function addPickerInfo(button,onInfo,label='情報を編集'){
+ const info=document.createElement('span');
+ info.className='pick-info';info.setAttribute('role','button');info.tabIndex=0;info.setAttribute('aria-label',label);
+ const activate=e=>{e.preventDefault();e.stopPropagation();onInfo();};
+ info.addEventListener('click',activate);
+ info.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){activate(e);}});
+ button.append(info);return button;
+}
+// ---- Picker EDIT-mode info dialogs (song / difficulty metadata) ------------
+const pickerInfoDialog=el('picker-info-dialog'),pickerInfoForm=el('picker-info-form'),pickerInfoTitle=el('picker-info-title');
+const pickerInfoFields=el('picker-info-fields'),pickerInfoMessage=el('picker-info-message'),pickerInfoDuplicate=el('picker-info-duplicate');
+const pickerSongInfoBtn=el('picker-song-info');
+function infoField(label,id,value,attrs={}){
+ const wrap=document.createElement('label');
+ wrap.textContent=label;
+ const input=document.createElement('input');input.id=id;input.value=value==null?'':String(value);
+ for(const [k,v] of Object.entries(attrs))input.setAttribute(k,v);
+ wrap.append(input);return wrap;
+}
+function openPickerInfo(song,chart,kind='song',packId=activePack){
+ if(!song)return;
+ pickerInfo={kind,song,chart:chart??song.charts[0],packId:packId??activePack};
+ pickerInfoMessage.textContent='';
+ pickerInfoFields.replaceChildren();
+ if(kind==='song'||kind==='map'){
+  if(kind==='map'){
+   pickerInfoTitle.textContent='曲と難易度の情報';
+   pickerInfoFields.append(
+    infoField('曲名','picker-info-title-input',song.title,{type:'text',maxlength:'240',autocomplete:'off'}),
+    infoField('BPM','picker-info-bpm-input',song.charts[0]?.bpm??song.bpm??120,{type:'number',step:'any',min:'0.001',max:'1000',inputmode:'decimal'}),
+    infoField('初期 offset (ms)','picker-info-offset-input',song.charts[0]?.offset??song.offset??0,{type:'number',step:'1',inputmode:'numeric'}),
+    infoField('難易度名','picker-info-difficulty-input',chart.difficulty,{type:'text',maxlength:'240',autocomplete:'off'}),
+    infoField('レベル','picker-info-level-input',chart.level??'',{type:'text',maxlength:'64',autocomplete:'off'}));
+   pickerInfoDuplicate.textContent='難易度を複製';
+  }else{
+   pickerInfoTitle.textContent='曲の情報';
+   pickerInfoFields.append(
+    infoField('曲名','picker-info-title-input',song.title,{type:'text',maxlength:'240',autocomplete:'off'}),
+    infoField('BPM','picker-info-bpm-input',song.charts[0]?.bpm??song.bpm??120,{type:'number',step:'any',min:'0.001',max:'1000',inputmode:'decimal'}),
+    infoField('初期 offset (ms)','picker-info-offset-input',song.charts[0]?.offset??song.offset??0,{type:'number',step:'1',inputmode:'numeric'}));
+   pickerInfoDuplicate.textContent='曲を複製';
+  }
+ }else{
+  pickerInfoTitle.textContent='難易度の情報';
+  pickerInfoFields.append(
+   infoField('難易度名','picker-info-difficulty-input',chart.difficulty,{type:'text',maxlength:'240',autocomplete:'off'}),
+   infoField('レベル','picker-info-level-input',chart.level??'',{type:'text',maxlength:'64',autocomplete:'off'}));
+  pickerInfoDuplicate.textContent='難易度を複製';
+ }
+ if(!pickerInfoDialog.open)pickerInfoDialog.showModal();
+ queueMicrotask(()=>pickerInfoFields.querySelector('input')?.focus({preventScroll:true}));
+}
+function readPickerInfoValues(){
+ const get=id=>pickerInfoFields.querySelector('#'+id)?.value??'';
+ if(pickerInfo.kind==='song'){
+  const title=editorLabel(get('picker-info-title-input'));
+  const bpm=Number(get('picker-info-bpm-input'));
+  if(!Number.isFinite(bpm)||!(bpm>0&&bpm<=1000))throw Error('BPMは 0 より大きく 1000 以下にしてください。');
+  const offset=Number(get('picker-info-offset-input'));
+  if(!Number.isFinite(offset)||Math.abs(offset)>120000)throw Error('初期 offset は数値で入力してください。');
+  return {title,bpm,offset};
+ }
+ if(pickerInfo.kind==='map'){
+  const title=editorLabel(get('picker-info-title-input'));
+  const bpm=Number(get('picker-info-bpm-input'));
+  if(!Number.isFinite(bpm)||!(bpm>0&&bpm<=1000))throw Error('BPMは 0 より大きく 1000 以下にしてください。');
+  const offset=Number(get('picker-info-offset-input'));
+  if(!Number.isFinite(offset)||Math.abs(offset)>120000)throw Error('初期 offset は数値で入力してください。');
+  const difficulty=editorLabel(get('picker-info-difficulty-input'));
+  const level=get('picker-info-level-input').trim();
+  if(level.length>64||/[/\r\n]/.test(level))throw Error('レベルにはスラッシュや改行を含められません。');
+  return {title,bpm,offset,difficulty,level};
+ }
+ const difficulty=editorLabel(get('picker-info-difficulty-input'));
+ const level=get('picker-info-level-input').trim();
+ if(level.length>64||/[/\r\n]/.test(level))throw Error('レベルにはスラッシュや改行を含められません。');
+ return {difficulty,level};
+}
+function applyInfoValues(song,chart,kind,values){
+ if(kind==='song'||kind==='map'){
+  song.title=values.title;song.sortTitle=values.title;
+  for(const c of song.charts){c.title=values.title;c.bpm=values.bpm;c.offset=values.offset;delete c.sortTitle;}
+ }
+ if(kind==='difficulty'||kind==='map'){
+  if(chart){chart.difficulty=values.difficulty;chart.level=values.level;delete chart.sortDifficulty;}
+ }
+}
+async function forkSongPack(song,title){
+ const newId='local:edit:'+(globalThis.crypto?.randomUUID?.()??String(Date.now()+Math.random()));
+ const charts=structuredClone(song.charts);
+ const row=charts[0]?.songRow??0;
+ const track=trackFor(song);
+ const asset=track?.remote??null;
+ const blob=asset?preparedCatalogue.audio?.get?.(asset):null;
+ const next={id:newId,title,edited:true,songs:groupSongs(charts),glyphs:[],sourceKind:'standalone-map',sourceFormat:'editor-copy'};
+ if(asset)next.remoteAudio={[row]:asset};
+ try{await saveEditorPack(next,{recording:asset&&blob?[asset,blob]:null});}catch{}
+ packs.set(newId,next);activePack=newId;songs=next.songs;
+ return next;
+}
+async function savePickerInfo(){
+ if(!pickerInfo)return;
+ let {kind,song,chart}=pickerInfo;
+ let values;
+ try{values=readPickerInfoValues();}catch(error){pickerInfoMessage.textContent=error.message;return;}
+ const pack=packs.get(pickerInfo.packId??activePack);
+ if(!pack){pickerInfoMessage.textContent='編集するPackageが見つかりません。';return;}
+ try{
+  if(isImportedPackId(pack.id)){
+   applyInfoValues(song,chart,kind,values);
+   await putPack(pack);
+   if(activePack===pack.id)songs=pack.songs;
+  }else{
+   // Built-in package is immutable: save the edited song as an editable copy.
+   const cloned=structuredClone(song);
+   const index=song.charts.indexOf(chart);
+   applyInfoValues(cloned,cloned.charts[Math.max(0,index)],kind,values);
+   const next=await forkSongPack(cloned,kind==='song'||kind==='map'?values.title:song.title);
+   song=next.songs[0];chart=song.charts[Math.max(0,index)];
+  }
+  pickerInfoDialog.close('save');
+  if(phase==='songs'&&allOpen)showAll(null);
+  else if(phase==='difficulty'&&browsing)showDifficulties(song,null,false,null);
+  else if(phase==='songs')showSongs(song,song.charts[0],null);
+  change('情報を保存しました。');
+ }catch(error){pickerInfoMessage.textContent=error.message||'保存できませんでした。';}
+}
+function uniqueLabel(base,used){
+ if(!used.has(base))return base;
+ for(let n=2;;n++){const candidate=`${base} ${n}`;if(!used.has(candidate))return candidate;}
+}
+async function duplicatePickerInfo(){
+ if(!pickerInfo)return;
+ const {kind,song,chart}=pickerInfo;
+ const packId=pickerInfo.packId??activePack;
+ try{
+  if(kind==='song'){
+   const title=uniqueLabel(`${song.title} コピー`,new Set([...packs.values()].map(p=>p.title)));
+   const next=await forkSongPack(song,title);
+   pickerInfoDialog.close('duplicate');
+   activePack=next.id;songs=next.songs;
+   showSongs(next.songs[0],next.songs[0].charts[0],null);
+   change('曲を複製しました。');
+  }else{
+   const used=new Set(song.charts.map(c=>c.difficulty));
+   const name=uniqueLabel(`${chart.difficulty} コピー`,used);
+   const pack=packs.get(packId);
+   if(pack&&isImportedPackId(pack.id)){
+    const clone={...structuredClone(chart),difficulty:name};delete clone.sortDifficulty;
+    song.charts.push(clone);
+    await putPack(pack);
+    pickerInfoDialog.close('duplicate');
+    if(phase==='difficulty'&&browsing)showDifficulties(song,null,false,null);
+    else if(phase==='songs'){if(allOpen)showAll(null);else showSongs(song,song.charts[0],null);}
+    change('難易度を複製しました。');
+   }else{
+    const cloned=structuredClone(song);
+    const clone={...structuredClone(chart),difficulty:name};delete clone.sortDifficulty;
+    cloned.charts.push(clone);
+    const next=await forkSongPack(cloned,song.title);
+    pickerInfoDialog.close('duplicate');
+    activePack=next.id;songs=next.songs;
+    showDifficulties(next.songs[0],null,false,null);
+    change('難易度を複製しました。');
+   }
+  }
+ }catch(error){pickerInfoMessage.textContent=error.message||'複製できませんでした。';}
+}
+pickerInfoForm?.addEventListener('submit',e=>e.preventDefault());
+el('picker-info-save')?.addEventListener('click',()=>void savePickerInfo());
+el('picker-info-cancel')?.addEventListener('click',()=>pickerInfoDialog.close('cancel'));
+pickerInfoDuplicate?.addEventListener('click',()=>void duplicatePickerInfo());
+pickerInfoDialog?.addEventListener('close',()=>{pickerInfo=null;pickerInfoMessage.textContent='';});
+pickerSongInfoBtn?.addEventListener('click',()=>{
+ if(!editMode||phase!=='difficulty'||!browsing)return;
+ openPickerInfo(browsing,browsing.charts[0],'song');
+});
 function showPicker(heading,buttons,step,from=phase,focusTarget=pickTitle,scrollKey=null){
   ++selectionGeneration;
   clearPickerLoading();
@@ -1546,6 +1724,7 @@ function showPicker(heading,buttons,step,from=phase,focusTarget=pickTitle,scroll
   // scroll listener covers normal scrolling, this covers an immediate switch.
   rememberPickerScroll();
   if(pickerEdit)pickerEdit.hidden=false;
+  if(pickerSongInfoBtn)pickerSongInfoBtn.hidden=!(editMode&&step==='difficulty');
   change('');
   pickTitle.textContent=heading;
   pickList.setAttribute('aria-label',({packs:'Package一覧',songs:allOpen?'すべてのMap':'曲一覧',difficulty:'Map一覧'})[step]);
@@ -1604,6 +1783,7 @@ function showSongs(restoreSong,restoreChart=null,from=phase,focusTarget=pickTitl
     if(!beginPickerEntry?.between?.('difficulty',chosen,open))open();
    },entry?.level,entry?.difficulty);
    button.dataset.editId=String(songs.indexOf(song)+1);
+   if(editMode)addPickerInfo(button,()=>openPickerInfo(song,song.charts[0],'song',activePack));
    // Layout under a stationary pointer is not a new song selection.
    button.addEventListener('pointermove',e=>{
     if((e.pointerType==='mouse'||e.pointerType==='pen')&&!e.buttons)preview();
@@ -1652,6 +1832,7 @@ function showAll(from=phase,trigger=null){
   button.setAttribute('aria-label',[row.song.title,row.entry.difficulty,row.entry.level,row.sourceLabel].filter(Boolean).join(' '));
   button.dataset.mapKey=row.key;button.dataset.packageTitle=row.sourceLabel;
   button.dataset.editId=String(index+1);
+  if(editMode)addPickerInfo(button,()=>openPickerInfo(row.song,row.entry,'map',row.packId));
   return previewOnChoice(button,()=>{if(phase==='songs'&&allOpen)menuPreview.request(trackFor(row.song,row.packId,row.songIndex));});
  });
  if(editMode){
@@ -1733,6 +1914,7 @@ function showDifficulties(song,replayChart=null,replay=phase==='idle',from=repla
       return launchDifficulty(song,c,i);
     },c.level);
     button.dataset.editId=String(song.charts.indexOf(c)+1);
+    if(editMode)addPickerInfo(button,()=>openPickerInfo(song,c,'difficulty',activePack));
     return readDifficultyRecord(button,song,c);
   });
   if(editMode&&browsing===song){
@@ -2146,6 +2328,11 @@ async function launchChartEditor(song,entry,origin,options={}){
    return audioFile;
   };
   const callbacks={close,validateRecording:validateEditorRecording,
+   openSongInfo(){
+    close();setEditMode(true);
+    const targetSong=destination&&saved?destination.songs[0]:song;
+    if(targetSong)openPickerInfo(targetSong,targetSong.charts[0],'song');
+   },
    recordingName:prior?.name??defaultRecordingName(),
    async preview({beat,fromRecordingStart,chart:previewChart,recording},handlers){
     const audioFile=await resolveEditorAudio(recording);
