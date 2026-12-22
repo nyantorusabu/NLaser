@@ -116,5 +116,38 @@ extensions, warp is honoured) and the Node tutorial gate
 (`tools/mod-tutorial-gate.test.mjs`) compares its rows and the `3D.camera`
 lens against an independent oracle at haku 0, 50, 183.09 and 400, cell for
 cell. The browser pixel gate (first/middle/end frames in Chromium with the
-real glyph atlas and costume images) is still open, and real Mod playback
-stays off until it passes. `MOD-STG` still rejects explicitly (`sensing_of`).
+real glyph atlas and costume images) also passes. `MOD-STG` still rejects explicitly (`sensing_of`).
+
+## Status update (2026-12-23, WS5 continuation)
+
+The tutorial gate passed in Node and Chromium, and the user flipped
+`MOD_PLAY_ENABLED` on: the tutorial Mod now runs in real play on the
+`start!` chart. Non-Mod play is unaffected by construction (the session is
+created only for charts referencing `how2play`, ticks on the same chart
+clock as the judgments, and any Mod error disables only the session), but
+live-browser confirmation of AUTO / manual play / pause-resume / result
+with the Mod on is still open.
+
+HOW2 is wired through the variable API only: `captureHow2State` feeds
+`CHART.haku` / `CHART.hakuΔ` (per-tick beat increment, 0 on the first tick),
+the score channels (`PLAYER.score` as the host `score_points` value in
+plain integer form, `chartCombo` / `combo` / `just` / `far` / `miss` from
+Rust `chart_combo` / `stat`), the colours from the sampled palette, and
+`PLAYER.keys.now` / `before` as the held lanes this tick and the previous
+tick. `notes.ID` is fed as the ids of the notes not yet judged (HOW2 reads
+only its length). All of it is read-only: a Mod write to any of these
+changes only its sandbox copy. HOW2's monitors appear only inside their
+haku windows in its `draw` (colours ~130, beat ~145–155, score and keys
+~165–175), and the Node session test verifies the shown values against an
+independent capture at the same frame. The bundled `MOD-HOW2` sprite
+(490 blocks, SHA-verified) compiles in the sandbox. Real-play enablement
+stays off (`MOD_HOW2_ENABLED=false`) until its own gate passes.
+
+STG is recorded per Mod in `MOD_STG_COMPATIBILITY` (variable API only,
+decided B5): the read-only channels it can use are implemented in
+`captureStgReadState` and tested, but STG itself still cannot compile
+(`sensing_of`, the volume query, has no variable-API equivalent), and its
+score writes, hit-log appends, shared `stack` / `_console` writes,
+`3D.camMatrix`, `CHART.Z`, tempo/speed tables and its two sounds are
+blocked for the reasons recorded there. Nothing was forced: STG has no
+loader session.

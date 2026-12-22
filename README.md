@@ -43,10 +43,14 @@ Re:Laserの全てをScratchVM無しで!ついでにスマホで!ついでに低�
   Mod 付き譜面を明示的に拒否します。TSMod は `buildScratchModCandidate` で Scratch 形ブロックへの
   変換まで検証します（画像・音声の素材バイトは TSMod ソースに無いため、SB3 コンテナ化には
   ホスト側の素材が別途必要）。`rustlaser-ts` は Scratch 等価物なし（`unsupported-language`）。
-- **未配線・未対応**: 実プレイの再生ループへの Mod ランタイム接続はまだありません（エディタの
-  「再生未対応」表示のまま）。固定原本の `MOD-playtutorial` / `MOD-HOW2` / `MOD-STG` は未対応
-  プロシージャ・ブロックのためコンパイル時に明示拒否されます（テスト用 fixture の動作確認であり、
-  実譜面の再生互換ではありません）。`mod-renderer` の type 2（image）/ type 3（text）描画は未実装です。
+- **配線状況（2026-12-23、WS5）**: 再生ループへの接続は `web/mod-play.mjs` で済み、
+  チュートリアル Mod（`MOD-playtutorial`、`start!` 譜面）は実プレイで有効
+  （`app.mjs` の `MOD_PLAY_ENABLED=true`）。HOW2（`MOD-HOW2`、`modをつくる` 譜面）は
+  スコア・色・キー状態の変数 API 経由で配線済みだが有効化は off
+  （`MOD_HOW2_ENABLED=false`）。STG（`MOD-STG`）は `sensing_of` でコンパイル時に
+  明示拒否されたままで、スコア書き込みは変数 API では対応しない（B5）。
+  エディタの Mod プレビューは引き続き「再生未対応」表示のまま。
+  `mod-renderer` は type 2（text）/ type 3（image）描画に対応済み。
   テスト用 fixture と実譜面・実機の区別は維持しています。
 
 ## 統合状態（2026-12-21）

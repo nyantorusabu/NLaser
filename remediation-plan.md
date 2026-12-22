@@ -376,6 +376,35 @@
     the Hikkaku wording (discarded).
 - Tests: `mod-block-runtime`, `mod-ts-runtime`, `mod-ts`, `mod-sources`,
   `mod-runtime-browser` plus a new tutorial-gate browser test.
+- WS5 continuation (2026-12-23, user /go 02:54 JST): the tutorial gate passed
+  in Node and Chromium, so `MOD_PLAY_ENABLED` is now `true` in `app.mjs` —
+  the tutorial Mod runs in real play on the `start!` chart. Non-Mod play is
+  unaffected by construction (session only for charts referencing `how2play`,
+  same chart clock as the judgments, any Mod error disables only the
+  session); live-browser confirmation of AUTO / manual / pause-resume /
+  result with the Mod on is still open. HOW2 is wired through the variable
+  API only (`captureHow2State`: score as the host `score_points` integer
+  string, colours from the sampled palette, key now/before from the held
+  lanes, `CHART.hakuΔ` per tick, `notes.ID` as the unjudged note ids; all
+  read-only — a Mod write changes only its sandbox copy). Its monitors show
+  only inside their haku windows in `draw` (colours ~130, beat ~145–155,
+  score/keys ~165–175), verified in Node against an independent capture at
+  the same frame. The bundled `MOD-HOW2` sprite (490 blocks, SHA-verified,
+  `web/mod-how2-target.mjs`, `tools/extract-mod-how2.mjs`) compiles in the
+  sandbox; real-play enablement stays off (`MOD_HOW2_ENABLED=false`) until
+  its own gate passes. STG is recorded per Mod in
+  `MOD_STG_COMPATIBILITY`: the read-only channels it can use are implemented
+  in `captureStgReadState` and tested, but STG itself still cannot compile
+  (`sensing_of`), and its score writes, hit-log appends, shared
+  `stack`/`_console` writes, `3D.camMatrix`, `CHART.Z`, tempo/speed tables
+  and its two sounds are blocked for the reasons recorded there. Nothing was
+  forced; STG has no loader session. Evidence: Mod subset 82 tests, 60 pass,
+  0 fail, 22 skipped; full suite 692 tests, 455 pass, 2 fail (the same
+  pre-existing song-audio-grouping ×2), 235 skipped (baseline 636/402/2/232
+  measured at the start of this step — the test-count growth is the parallel
+  WS8 lane's files changing under this step, not this step's +10 tests).
+  `cargo test` / `sh build.sh` not runnable on this VM (no cargo);
+  `node tools/package.mjs` passes; `git diff --check` clean.
 
 ### WS6 — Top Tasks.md tap / judgment items (2026-12-22)
 - (a) Long mid/joint-note tap acceptance: joint tap hits all linked notes
@@ -614,6 +643,36 @@
   model-list refresh timeouts and one MCP failure are non-fatal.
 
 ## Status log
+- 2026-12-23 (WS5 continuation, unpushed): tutorial Mod flipped on
+  (`MOD_PLAY_ENABLED=true`, user /go 02:54 JST) after the Node + Chromium
+  frame-equality gate passed; the session is created only for charts
+  referencing `how2play`, ticks on the judgment clock, and disables only
+  itself on error, so non-Mod play (AUTO, manual, pause/resume, result) is
+  unaffected by construction — live-browser confirmation with the Mod on is
+  still open. HOW2 wired through the variable API only: `captureHow2State`
+  feeds score (host `score_points`, plain integer string), colours (sampled
+  palette), key now/before (held lanes this/previous tick), `CHART.hakuΔ`
+  (per-tick beat increment, 0 first tick), `notes.ID` (unjudged note ids;
+  HOW2 reads only its length), all read-only. Its monitors appear only in
+  their haku windows (colours ~130, beat ~145–155, score/keys ~165–175) and
+  the Node session test verifies the shown values against an independent
+  capture. Bundled `MOD-HOW2` verbatim (490 blocks, SHA-verified,
+  `tools/extract-mod-how2.mjs` + `web/mod-how2-target.mjs`, registered in
+  `build.sh` / `tools/package.mjs`); the loader session
+  (`createHow2ModSession`) is wired into the play loop behind
+  `MOD_HOW2_ENABLED=false` until its own gate passes. STG per-Mod
+  compatibility recorded in `MOD_STG_COMPATIBILITY` and implemented for the
+  read-only part (`captureStgReadState`, tested); still blocked:
+  `sensing_of` (STG cannot compile), score writes (B5), hit-log appends,
+  shared `stack`/`_console` writes, `3D.camMatrix`, `CHART.Z`, tempo/speed
+  tables, sounds `013chan-damage2`/`slash` — each with its reason, nothing
+  forced. Evidence: Mod subset 82 tests, 60 pass, 0 fail, 22 skipped; full
+  suite 692 tests, 455 pass, 2 fail (song-audio-grouping ×2, pre-existing),
+  235 skipped (baseline 636/402/2/232; the count growth is the parallel WS8
+  lane's test files changing during this step). `cargo test` / `sh build.sh`
+  not runnable on this VM (no cargo); `node tools/package.mjs` passes;
+  `git diff --check` clean. Remaining WS5: HOW2 real-play gate + enablement
+  decision, live-browser confirmation of the flipped tutorial in real play.
 - 2026-12-23 (WS5, unpushed): loader, browser gate and monitors landed;
   the tutorial gate passes end to end in Node and Chromium. `web/mod-play.mjs`
   owns the session (permissions ['draw'] only): start() runs the green flag

@@ -204,9 +204,11 @@ setPenColorTo changePenSizeBy setPenSizeTo`。
 ## まだ配線していない / 未検証
 
 - 実プレイへの Mod 接続は配線済み（`web/mod-play.mjs`、再生ループの tick /
-  draw / 停止）。ただし有効化は off（`app.mjs` の `MOD_PLAY_ENABLED=false`）
-  で、Chromium の画素ゲートが通った段階。正式な有効化はコーディネーター判断。
-  編集 UI の「再生未対応」表示はそのまま。
+  draw / 停止）。チュートリアルは有効化済み（`app.mjs` の
+  `MOD_PLAY_ENABLED=true`、2026-12-23 にユーザーが /go で有効化。Node と
+  Chromium のフレーム一致ゲートが通った段階）。HOW2 は別フラグ
+  （`MOD_HOW2_ENABLED=false`）で off のまま。編集 UI の「再生未対応」表示は
+  エディタの Mod プレビューについてのもので、そのまま。
 - 固定原本 `MOD-playtutorial` / `MOD-HOW2` はサンドボックスでコンパイルできる
   （`// %s` は no-op、ローカルプロシージャ優先、warp 対応）。`MOD-STG` は未対応ブロック
   `sensing_of` で明示拒否される。Node のチュートリアルゲート
@@ -216,8 +218,28 @@ setPenColorTo changePenSizeBy setPenSizeTo`。
 - `mod-renderer` の type 2（text）/ type 3（image）描画を実装済み。原文書の型番号は
   逆だったので `docs/original-mod-contract.md` とともに修正した。
 - モニタ表示は実装済み（`drawModMonitors`、原本の `monitors` 配列の位置に
-  テキストのみで描画）。HOW2 が表示するモニタの値（スコア・色・キー状態）は
-  まだローダーから供給しておらず、HOW2 自体の配線は未着手。
+  テキストのみで描画）。HOW2 のモニタ値もローダーから供給済み
+  （`captureHow2State`、変数 API 経由の読み取り専用）：スコアはホストの
+  `score_points` を整数文字列で、色はサンプル済みパレット文字列で、キー状態は
+  今フレーム／前フレームの押下レーンを `true`/`false` で、拍差は
+  `CHART.hakuΔ`、未判定ノーツの ID は `notes.ID`（HOW2 は長さだけ読む）。
+  HOW2 のモニタは `draw` 内の haku 窓でのみ表示される（色は haku 130 前後、
+  拍は 145–155 前後、スコアとキーは 165–175 前後）。HOW2 セッション自体は
+  `tools/mod-how2.test.mjs` で Node 検証済みだが、実プレイでの有効化はまだ
+  （`MOD_HOW2_ENABLED=false`）。実機でのモニタ表示の見え方は未確認。
+- STG 互換（変数 API のみ、決定 B5）：読み取り専用で供給できるチャネルは
+  `MOD_STG_COMPATIBILITY.feedable`（`captureStgReadState` で実装・テスト済み：
+  `CHART.ms`/`CHART.haku`/`CHART.hakuΔ`、`TIME.delta`/`TIME.deltaMs`、
+  `PLAYER.option.*`、`PLAYER.fixedSfxOffset`、`PLAYER.skipMs`、色 3 件、
+  `%3D.bigger`/`%3D.screenDist`）。できないことは
+  `MOD_STG_COMPATIBILITY.blocked` に理由付きで記録：`sensing_of`（volume
+  取得、コンパイル拒否のため STG 自体が動かない）、スコア 4 件の書き込み
+  （B5 で禁止、STG のダメージ／回復の仕組みそのもの）、`PLAYER.log.notesHit`
+  への追加、`stack`／`_console` の共有書き込み（サンドボックス内に留まる）、
+  `3D.camMatrix`・`CHART.Z`・`PLAYER.event.BPM`／`speed` テーブル（未配線）、
+  音 `013chan-damage2`／`slash`（許可音リスト未配線）。STG にローダーはない。
 - WPE WebKit / iOS Safari / 低性能 Android 実機での確認は未実施。Chromium のみ実行。
-  デスクトップ環境の実時間聴感・実機タッチも未確認。
+  デスクトップ環境の実時間聴感・実機タッチも未確認。実プレイでチュートリアル
+  Mod を有効化した後の実機プレイ感（AUTO・手動・ポーズ／再開・結果画面）も
+  未確認で、ブラウザでの実プレイ確認が残っている。
 - テスト結果は `README.md` を参照。
