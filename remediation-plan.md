@@ -1203,3 +1203,36 @@ taps PRESS START and awaits `phase('songs')` — it would have caught
 this freeze (21 s timeout) had it run before publish. It is run here
 as verification with RELASER_BROWSER_DEPS pointed at the local
 playwright install.
+
+### Fix, verification, publish (2026-12-23 06:22 JST)
+
+Fix commit `c6cac23` on `muse/remediation-1222` (pushed, NOT merged
+to main — main stays `3ffadb9`):
+- `web/picker-stage.mjs`: MutationObserver and ResizeObserver
+  callbacks now call `queue()` instead of `redraw()` directly;
+  `searchEl.hidden` assignment guarded with a value check.
+- Headless Chromium (this VM, local web-dist + fixture WAV): PRESS
+  START reaches `phase=songs`, 19 rows, picker visible, main thread
+  responsive for the full 5 s probe; watchdog heartbeat shows the
+  last picker marker frozen for 8+ s after the landing — redraw
+  settles, no perpetual redraw. Local subset
+  `tools/picker-stage.test.mjs` + title-stage/title-landing 15/15.
+- Oracle (ssh-2.nyaitter.jp, `c6cac23`, pinned
+  `RELASER_REFERENCE=/tmp/project.json`, SHA `7eff6921…b2b68`):
+  `cargo test --locked` 35/35; `sh build.sh` exit 0;
+  `node tools/package.mjs` exit 0; `git diff --check` clean; full
+  node suite 692 tests, 455 pass, 2 fail (pre-existing
+  song-audio-grouping x2, identical to the c17fec8 baseline),
+  235 skipped. `title-landing` failed once under full-suite load and
+  passed 3/3 in isolation on the same commit — the known timing
+  flake documented at phase 2, not a regression from this fix.
+- Publish (correct target only): NHub pin updated to `c6cac23`
+  (`89193ca`, pushed to NHub main); `workflow_dispatch` deploy run
+  `51173154343` succeeded (build + deploy jobs, including the
+  workflow's own verify-published-commit step). Live:
+  `https://game.nyaitter.jp/ne-build.json` returns gameCommit
+  `c6cac23fb47c09f8308b727668435b654d37e0c9`;
+  `https://game.nyaitter.jp/play/013/` HTTP 200. Legacy
+  `013.nyaitter.jp` untouched (still HTTP 200), NLaser main
+  untouched. STILL UNCONFIRMED: a live-browser playthrough on a real
+  device (the main agent arranges it).
