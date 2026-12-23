@@ -165,7 +165,7 @@ async def main(base):
         async def phase(name):
             await page.wait_for_function("(x)=>document.body.dataset.phase===x",arg=name,timeout=35000)
         async def search_open():
-            await btn("Manage Packageを開く").click()
+            await btn("Manage Mapsを開く").click()
             await btn("譜面を探す").click()
             await expect(page.get_by_role("heading",name="譜面を探す",exact=True)).to_be_visible()
         async def back_from_import():
@@ -220,7 +220,7 @@ async def main(base):
         assert any(path.endswith("/321/assets/"+EXTERNAL) for path,_ in requests)
         assert any(path.endswith("/321/assets/"+GLYPH) for path,_ in requests)
         await back_from_import()
-        await btn("Manage Packageを開く").click();await btn("ScratchプロジェクトURL").click()
+        await btn("Manage Mapsを開く").click();await btn("ScratchプロジェクトURL").click()
         field=page.get_by_role("textbox",name="ScratchプロジェクトURL",exact=True)
         await field.fill("https://scratch.mit.edu/projects/999/?token=ignored")
         await btn("インポート").click();await phase("songs")

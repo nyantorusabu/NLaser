@@ -101,7 +101,7 @@ async function launch(t){
  };
  const openStore=async()=>{
   await page.getByRole('button',{name:'Pack一覧を開く',exact:true}).click();await wait('packs');
-  await btn('Manage Packageを開く').click();await wait('nyaddon');
+  await btn('Manage Mapsを開く').click();await wait('nyaddon');
   await clickNya(page,'store');
   await waitNya(page,'project-'+itemA.key);
  };

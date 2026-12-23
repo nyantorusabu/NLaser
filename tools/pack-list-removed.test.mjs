@@ -41,7 +41,7 @@ test('old Pack list screen is gone from the app source', () => {
 // manager). It must open the manager directly, not a list screen.
 test('Pack rail chip stays and opens the manager directly', () => {
   assert.ok(html.includes('id="picker-packs"'), 'picker-packs button is gone from index.html');
-  assert.ok(html.includes('aria-label="Manage Packageを開く"'), 'chip must name the manager it opens');
+  assert.ok(html.includes('aria-label="Manage Mapsを開く"'), 'chip must name the manager it opens');
   assert.match(html, /id="picker-packs"[^>]*>PACK</, 'chip keeps its PACK label');
   const handler = app.slice(app.indexOf("pickerPacks?.addEventListener('click'"));
   assert.ok(handler.includes('beatmapImport?.open()'), 'chip handler must open the manager directly');

@@ -35,7 +35,7 @@ body:not([data-phase=title]) .entry{display:none}
 #boot-retry:hover{background:var(--relaser-blue);color:#fff}
 #boot-retry:active{transform:scale(.96)}
 /* Scene motion belongs to its Canvas timeline. Do not fade the stage wrapper:
-   title/menu/result already draw authored frames, and Manage Package opens instantly.
+   title/menu/result already draw authored frames, and Manage Maps opens instantly.
    Modal backdrops are static while a panel is open, not scene transitions. */
 .entry{position:relative;min-height:100dvh;background:#fff;display:grid;place-items:center;color:var(--stage-purple);overflow:hidden}
 #title-canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:auto;aspect-ratio:auto}

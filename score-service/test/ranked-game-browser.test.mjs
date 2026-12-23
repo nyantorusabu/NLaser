@@ -131,7 +131,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' real result center â
  };
  const begin=async()=>{await page.getByRole('button',{name:/^EASY\b/}).tap();await phase('playing');await phase('ended');};
  await page.goto(origin);await ready();assert.equal(started,0);assert.equal(reads,0);assert.equal(published,0);
- await tap('Manage Package');await phase('nyaddon');
+ await tap('Manage Maps');await phase('nyaddon');
  await page.locator('#project').setInputFiles({name:'Ranked.rlmap',mimeType:'application/zip',buffer:versionBytes});
  await phase('songs');
  const all=page.getByRole('button',{name:RegExp('^'+title+' EASY')});

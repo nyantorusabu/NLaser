@@ -68,7 +68,7 @@ async function boot(t, viewport, reducedMotion = 'reduce') {
 // no detour through Settings or through the old list. The chip itself
 // stays: it is the manager entry the user asked for at 15:11 JST.
 for (const [name, viewport] of [['portrait 540x1170', {width: 540, height: 1170}], ['landscape 1920x959', {width: 1920, height: 959}]])
-  test(`Chromium ${name}: one PACK tap from Maps opens Manage Package, and the old Pack list is unreachable`,
+  test(`Chromium ${name}: one PACK tap from Maps opens Manage Maps, and the old Pack list is unreachable`,
     {skip: !deps, timeout: 120_000}, async t => {
     const {page, phase, heading, errors} = await boot(t, viewport);
     await page.getByRole('button', {name: 'PRESS START'}).tap();
@@ -82,11 +82,11 @@ for (const [name, viewport] of [['portrait 540x1170', {width: 540, height: 1170}
     assert.equal(await chip.count(), 1);
     assert.equal(await chip.isVisible(), true);
     assert.equal((await chip.textContent()).trim(), 'PACK');
-    assert.equal(await chip.getAttribute('aria-label'), 'Manage Packageを開く');
+    assert.equal(await chip.getAttribute('aria-label'), 'Manage Mapsを開く');
     // One tap from Maps opens the manager directly.
     await chip.tap();
     await phase('nyaddon');
-    await heading('Manage Package');
+    await heading('Manage Maps');
     assert.equal((await page.evaluate(() => window.__seenPhases)).includes('packs'), false, 'the old packs phase was entered');
     // Back out of the manager lands on the Map list, and Escape from the
     // Map list goes nowhere (B1: no return to title, no Pack list).
@@ -102,7 +102,7 @@ for (const [name, viewport] of [['portrait 540x1170', {width: 540, height: 1170}
     assert.equal(await chip.isVisible(), true, 'no Pack chip on the difficulty screen');
     await chip.tap();
     await phase('nyaddon');
-    await heading('Manage Package');
+    await heading('Manage Maps');
     assert.equal((await page.evaluate(() => window.__seenPhases)).includes('packs'), false, 'the old packs phase was entered from difficulty');
     assert.deepEqual(errors, []);
   });
@@ -128,7 +128,7 @@ test('Chromium short landscape 844x390: PACK centre opens the manager, AUTO stil
   assert.equal(await page.locator('#picker-auto').getAttribute('aria-pressed'), 'false');
   await page.touchscreen.tap(cx, cy);
   await phase('nyaddon');
-  await heading('Manage Package');
+  await heading('Manage Maps');
   assert.equal((await page.evaluate(() => window.__seenPhases)).includes('packs'), false, 'the old packs phase was entered');
   // A second tap at the same point must not open a difficulty screen:
   // on the old build the first Map row landed where ALL had been.

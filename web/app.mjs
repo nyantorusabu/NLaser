@@ -3614,7 +3614,7 @@ if(importRoot?.querySelector?.('canvas')?.getContext&&globalThis.MutationObserve
   show(){++selectionGeneration;setPhase('nyaddon');},
   hide(imported=false){
    if(imported){setPhase('songs');return;}
-   // Leaving Manage Package returns to the Map list (no separate Pack list).
+   // Leaving Manage Maps returns to the Map list (no separate Pack list).
    setPhase('songs');showAll();
   },
   chooseFile(){el('project').click();},

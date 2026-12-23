@@ -132,14 +132,14 @@ for(const [engine,executablePath] of [['Chromium',process.env.RELASER_CHROMIUM_P
   assert.equal(await page.locator('#pick-back').isVisible(),false,'Map list stays headerless');
   await open();
   const portrait=await geometry(390,780);
-  assert.deepEqual(portrait.outer,[390,780],'Full Manage Package actually fills portrait');
+  assert.deepEqual(portrait.outer,[390,780],'Full Manage Maps actually fills portrait');
   await capture('manage-full-portrait');
   compareGeometry(portrait,await geometry(780,1560));
   const wide=await geometry(1280,720);
-  assert.deepEqual(wide.outer,[1280,720],'Full Manage Package actually fills desktop');
+  assert.deepEqual(wide.outer,[1280,720],'Full Manage Maps actually fills desktop');
   compareGeometry(wide,await geometry(640,360));
   assert.ok(Math.abs(portrait.file[3]-wide.file[3])<.25,'row height stays authored across aspects');
-  assert.match(await page.locator('.nya-lane').evaluate(e=>getComputedStyle(e).translate),/^0px(?: 0px){0,2}$/,'Manage Package is static');
+  assert.match(await page.locator('.nya-lane').evaluate(e=>getComputedStyle(e).translate),/^0px(?: 0px){0,2}$/,'Manage Maps is static');
   await geometry(390,780);
   assert.equal(await page.locator('#project').getAttribute('accept'),'.rlmap,.rmpack,.zip,.sb3');
   await page.locator('#project').setInputFiles({name:'unsupported.txt',mimeType:'text/plain',buffer:Buffer.from('unsupported')});

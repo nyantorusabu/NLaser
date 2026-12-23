@@ -83,7 +83,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' keeps extras in Opti
  await checkNoTheme();
  await button('閉じる').tap();await phase('songs');
  await page.locator('#picker-packs').tap();await phase('nyaddon');
- await page.getByRole('heading',{name:'Manage Package'}).waitFor();
+ await page.getByRole('heading',{name:'Manage Maps'}).waitFor();
  assert.equal(await button('ScratchプロジェクトURL').isVisible(),true);
  assert.deepEqual(failures,[]);
 });

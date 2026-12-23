@@ -122,12 +122,12 @@ test('Chromium manages installed Packages and only removes their own records and
     };
     requestAnimationFrame(frame);
    }));
-   assert.ok(samples.length&&samples.every(x=>x===0),'Manage Package does not add a slide');
+   assert.ok(samples.length&&samples.every(x=>x===0),'Manage Maps does not add a slide');
    await page.emulateMedia({reducedMotion:'reduce'});
   };
   await nonReduced();
   assert.equal(await page.locator('#pick-title').textContent(),'ALL');
-  for(const name of ['Manage Package','追加する','削除する'])await heading(name).waitFor();
+  for(const name of ['Manage Maps','追加する','削除する'])await heading(name).waitFor();
   // The store row is '譜面を探す' now; '公式スタジオ' was its old name.
   for(const id of ['file','store','id'])await waitNya(page,id);
   assert.equal((await nyaItem(page,'reset')).detail,'すべてのPackageを削除し初期状態に戻します');
@@ -148,7 +148,7 @@ test('Chromium manages installed Packages and only removes their own records and
   await tapNya(page,'review-delete');await heading('削除の確認').waitFor();
   await tapNya(page,'cancel-delete');await heading('選択して削除').waitFor();
   assert.ok((await storage()).packs.includes('local:a'),'cancel keeps the pack and files');
-  await tapNya(page,'review-delete');await tapNya(page,'apply-delete');await heading('Manage Package').waitFor();
+  await tapNya(page,'review-delete');await tapNya(page,'apply-delete');await heading('Manage Maps').waitFor();
   const selective=await storage();
   assert.deepEqual(selective.packs,['local:ab',...Array.from({length:5},(_,i)=>'local:extra'+i),'original','studio:200']);
   assert.deepEqual(selective['pack-archives'],['local:ab','local:orphan','original','studio:200']);
@@ -161,7 +161,7 @@ test('Chromium manages installed Packages and only removes their own records and
   await page.evaluate(async()=>{const m=await import('/audio-preferences.mjs');m.audioPreferences.set('sfx',0);});
   const beforeMute=await fx();
   await tapNya(page,'reset');await heading('削除の確認').waitFor();
-  await tapNya(page,'apply-delete');await heading('Manage Package').waitFor();
+  await tapNya(page,'apply-delete');await heading('Manage Maps').waitFor();
   assert.equal(await fx(),beforeMute,'mute applies to the management actions');
   const reset=await storage();
   for(const name of ['packs','pack-archives','pack-recordings'])assert.deepEqual(reset[name],['original']);

@@ -20,7 +20,7 @@ function activityLabel(project,order){
  if(order==='popular'&&p)return rating+' ／ '+(p.metric==='scratch_loves'?'プロジェクトのいいね ':'作品の評価件数 ')+fmt.format(p.value);
  return rating;
 }
-const title={import:'Manage Package',store:'譜面を探す',id:'ScratchプロジェクトURL',delete:'選択して削除',confirm:'削除の確認'};
+const title={import:'Manage Maps',store:'譜面を探す',id:'ScratchプロジェクトURL',delete:'選択して削除',confirm:'削除の確認'};
 const trim=(s,n)=>Array.from(s).length>n?Array.from(s).slice(0,Math.max(1,n-1)).join('')+'…':s;
 export function nyaddonLayout(w,h,mode){
  const {width,height,sx,px,py}=uiStageViewport(w,h,mode);
