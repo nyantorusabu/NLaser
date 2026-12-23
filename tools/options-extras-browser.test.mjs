@@ -4,6 +4,7 @@ import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {waitTitleReady} from './canvas-title-fixture.mjs';
 
 const deps=process.env.RELASER_BROWSER_DEPS,wpe=process.env.RELASER_WEBKIT_PATH;
 for(const engine of ['Chromium','WPE WebKit'])test(engine+' keeps extras in Options and imports only from the pack catalogue',
@@ -28,7 +29,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' keeps extras in Opti
  const button=name=>page.getByRole('button',{name,exact:true});
  const phase=value=>page.waitForFunction(p=>document.body.dataset.phase===p,value,{timeout:10000,polling:25});
  const openFromSongs=async()=>{
-  await page.waitForFunction(()=>!document.getElementById('start').disabled,null,{polling:25});
+  await waitTitleReady(page);
   await button('PRESS START').tap();await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
   await button('Re:LASER').tap();await phase('songs');
   assert.equal(await button('NYADDON').count(),0);
