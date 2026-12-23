@@ -2001,9 +2001,11 @@ from the live build's files + `editor-checks.mjs` from `web/`):
   phase staying `title` with no error) → phase `songs`, picker visible,
   no page errors; editor import still OK. Pushed to origin. Main stays
   `3ffadb9`, legacy `013.nyaitter.jp` untouched.
-- NHub pin updated to `a03b4fb` (commit `<TBD>`), deploy run `<TBD>`.
-  Live: `ne-build.json` gameCommit `<TBD>`, `/play/013/` HTTP 200,
-  `editor-checks.mjs` HTTP 200.
+- NHub pin updated to `053c7a8` (commit `78e8ada`), deploy run `51284346051`
+  (workflow_dispatch) completed/success.
+  Live: `ne-build.json` gameCommit `053c7a87dd0ef482e778098b3fbd5c9c6fa43eac`,
+  `/play/013/` HTTP 200,
+  `editor-checks.mjs` HTTP 200 (was 404 before this fix).
 - Still owed: a live-browser title → Maps confirmation on the current
   live build (parent to arrange; subagents cannot use the live browser),
   and an end-to-end playthrough on a real device by the user.
