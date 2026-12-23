@@ -3130,3 +3130,64 @@ Verification (2026-12-23, worktree storededup-1223, base bbb832a):
   `game.nyaitter.jp/ne-build.json`, not under `/play/013/`.)
 - Oracle ssh-2 retry at publish time: still unreachable (banner-exchange
   timeout via the egress proxy).
+## Difficulty header ships first, alone (2026-12-23 19:20 JST user reprioritization)
+
+The user asked how long the difficulty header would keep being deferred
+("難易度画面のヘッダーはいつまで先延ばしにするん?"). It had been
+bundled with the picker pass commit 2 items since 16:51 JST. This
+commit ships the header alone, ahead of the rest of that bundle
+(i-mark overlay, return path + scroll, left-rail rebuild, Canvas info
+dialog, play/pause/result follow-ups — all still to follow).
+
+What shipped (header only, extracted from the picker agent's
+`aed01e4`/`4c6a0cb` — no i-mark, info-panel, return-path, rail, or
+play code):
+- `pickerLayout` gives difficulty `header:[0,45,width,100]`,
+  `top=151` (first row centre 177); the whole bar is the back control
+  (`#picker-back` DOM button, `pickerBack()`, same route as Escape).
+  The Maps list header stays removed.
+- `drawPicker` draws the bar riding the existing entrance motion
+  (`motion.top`: pickerEntrance `top:-600·ramp` on songs→difficulty,
+  WASM route frame on the adjacent route; `difficultyExit` on the way
+  out) — BACK icon art at stage x 100, title at stage x 160 size 15
+  white left-aligned, blue normally, active on hover/focus, focus ring
+  on the whole bar. The pill slide already ran; the header was the
+  missing piece, verified by probe (see below).
+- History/AUTO leave the rail on difficulty (the header bar covers
+  their band at stage y 45..145); their hit regions are hidden there
+  so no invisible control keeps receiving taps under the header.
+- Tests: `tools/picker-pass-2.test.mjs` (new, header tests only —
+  entrance motion barY −171/−9/45, title at (160,95), back control on
+  both skins) and the header parts of `picker-stage.test.mjs` and
+  `nodenote-style.test.mjs` (clip/pill positions, header geometry,
+  AUTO/history exclusion, spanner y 12→152).
+
+Evidence: targeted node tests 26 pass / 0 fail (picker-pass-2,
+picker-stage, nodenote-style). Full node suite (no browser deps):
+800 tests, 559 pass, 4 fail — all 4 verified pre-existing on a clean
+`ca89153` baseline worktree (full-picker-design load failure, missing
+settings-canvas-helper.mjs; song-audio-grouping ALL-input;
+recording-blob; title-landing ring). Headless-Chromium probe
+(title → Maps → difficulty, both viewports): header bar blue once
+settled, `#picker-back` bounding box matches the stage rect exactly
+(portrait y 50.625 h 112.5; landscape y 119.875 h 266.375), title
+ライアーダンサー, tap on the bar returns to Maps, `#picker-back`
+hidden on songs and after the return, no page errors; entry sampled
+immediately after the phase flip shows the header still above the
+stage and the pills still off to the right, settled 700ms later —
+both the header slide and the pill slide confirmed. `git diff
+--check` clean. `sh build.sh` cannot run on this VM (no cargo/rustc);
+the dist was rebuilt by replicating the build.sh copy step without
+cargo (wasm unchanged, no Rust changes) + ranked-score-build +
+pack-sfx + original-pack (pinned project.json SHA 7eff6921…b2b68) +
+package.mjs. Oracle cargo/build still owed (ssh-2.nyaitter.jp
+unreachable via the egress proxy, retried 2026-12-23 ~19:30 JST);
+the deploy workflow runs `sh build.sh` itself. Note on the full
+suite WITH browser deps (814 tests, 94 fail): the Chromium failures
+are environmental, not header-caused — the boot test fails
+identically on the clean `ca89153` baseline (page.waitForFunction
+timeout: the browser cannot reach the ne-api relay for catalogue
+audio through the egress proxy, so boot never completes in tests
+that don't route the relay; the fixture-routed probe above boots
+fine), and the picker-adjacent failures are the same timeouts, not
+assertion mismatches.

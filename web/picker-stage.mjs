@@ -117,10 +117,16 @@ export function pickerLayout(w,h,mode,phase,isAll=false,uiStyle='nelaser'){
  // the flat skin puts a search row at the top of the select screens
  // (songs/packs) and the list starts below it. The difficulty screen is
  // the ready panel, which has no search, so its list stays at the top.
+ // 2026-12-23 voice decision (items 3+4): the difficulty screen DOES get
+ // a header back — the original's topBar, the expanded chosen-song bar
+ // (full width, stage y 45..145; BACK icon stage x 100, title stage x 160,
+ // size 15). The whole bar is the back control (UI.easyButton "back"
+ // 480×100). The difficulty pills start below it (top=151, first centre
+ // 177); the Maps list header stays removed.
  const hasSearch=flat&&!isDifficulty;
- const top=hasSearch?47:11;
+ const top=isDifficulty?151:hasSearch?47:11;
  const right=width-20;
- const header=null;
+ const header=isDifficulty?[0,45,width,100]:null;
  const railTop=0;
  const railStart=RAIL_START;
  return {sx,sy,px,py,width,height,mode,wipeWidth:width,wipeHeight:height,edge,top,right,first:top+26,isDifficulty,isSongs,header,railTop,
@@ -132,6 +138,10 @@ export function pickerLayout(w,h,mode,phase,isAll=false,uiStyle='nelaser'){
    // left the top-right corner for the rail (2026-12-23 voice decision),
    // so the field runs the full list width now.
    ...(hasSearch?{'picker-search':[edge+LEFT,11,right-edge-LEFT,28]}:{}),
+   // Difficulty header (2026-12-23 voice decision, items 3+4): the whole
+   // bar is the back control. It sits before the rail buttons in the DOM
+   // so the rail controls keep their taps where they overlap it.
+   ...(isDifficulty?{'picker-back':[0,45,width,100]}:{}),
    // Left rail, 2026-12-23 voice decision (supersedes B3): the FILTER chip
    // and the sort chips move off the list into the rail — the top-right
    // sort buttons are too hard to tap on a phone — and the Pack manager
@@ -154,8 +164,10 @@ export function pickerLayout(w,h,mode,phase,isAll=false,uiStyle='nelaser'){
    // the 25×25 AUTOicon circle at the rail's diagonal corner. The replay
    // history shortcut takes the original scoreboard circle slot above it so
    // it stays inside the rail column without moving any authored anchor.
-   'picker-auto':[57.5,107.5,25,25],
-   'picker-replay-history':[3,60,30,30],
+   // History and AUTO leave the rail on difficulty: the header bar
+   // (stage y 45..145) covers their band, so they would be invisible
+   // controls there. They stay on songs and packs.
+   ...(!isDifficulty?{'picker-auto':[57.5,107.5,25,25],'picker-replay-history':[3,60,30,30]}:{}),
    // MENU.draw.leftBar pg/ph, pm/Ji and po/Jm: the classic skin places
    // captions above, not inside, its white input rectangles. Other skins
    // keep their own control sizes. These same boxes paint and receive input.
@@ -348,6 +360,21 @@ export function drawPicker(ctx,L,state){
   drawOriginalArt(ctx,'edit',55,height-50,600,{color:nodeInk,angle:hover?10:0});
   text(ctx,state.editMode?'ON':'OFF',44,height-10,14,60,'center',nodeInk);
   if(state.focus==='picker-edit')focus(ctx,...L.controls['picker-edit']);
+ }
+ // Difficulty header (2026-12-23 voice decision, items 3+4): the original's
+ // topBar — the chosen song expanded into a full-width bar, the whole bar
+ // a back control. It rides motion.top, so it slides down from above the
+ // stage on entry (pickerEntrance top:-600·ramp, WASM route frame on the
+ // adjacent route) and up on exit. Blue normally, active on hover/focus,
+ // like a selected row; the BACK icon is the original BACKicon art at
+ // stage x 100, the title at stage x 160, size 15, white, left-aligned.
+ if(L.header){
+  const [hx,hy,hw,hh]=L.header,barY=hy+(motion.top??0);
+  const hot=state.hover==='picker-back'||state.focus==='picker-back';
+  ctx.fillStyle=hot?active:blue;ctx.fillRect(hx,barY,hw,hh);
+  drawOriginalArt(ctx,'back',100,barY+50,650,{color:'#ffffff'});
+  if(state.headerTitle)text(ctx,state.headerTitle,160,barY+50,15,Math.max(0,right-168),'left',white);
+  if(state.focus==='picker-back')focus(ctx,hx,barY,hw,hh);
  }
  ctx.save();ctx.beginPath();ctx.rect(0,top,right,height-top);ctx.clip();
  // A wider capsule travels farther to leave the same clip. Keep the
@@ -753,6 +780,12 @@ export function mountPickerStage(root,canvas,getWasm,options={}){
   }
   place(rail,[L.right,L.railTop,20,L.height-L.railTop]);
   for(const [id,r] of Object.entries(L.controls))place(elements[id],r);
+  // History and AUTO leave the rail on difficulty (the header bar covers
+  // their band); hide their hit regions there so no invisible control
+  // keeps receiving taps under the header.
+  for(const id of ['picker-auto','picker-replay-history']){
+   const el=elements[id];if(el)el.hidden=!L.controls[id];
+  }
   // WS4: the NODENOTE search input lives only on the select screens.
   // Its value stays in sync with the app's query; the Canvas draws the
   // field chrome, the input owns the text.
@@ -847,6 +880,7 @@ export function mountPickerStage(root,canvas,getWasm,options={}){
    practiceLabel:elements['picker-practice']?.textContent?.replace(/^PRACTICE\s*/,''),
    autoPlay:elements['picker-auto']?.getAttribute('aria-pressed')==='true',
    sortType:elements['picker-sort-type']?.textContent,sortOrder:elements['picker-sort-order']?.textContent,
+   headerTitle:root.querySelector('#pick-title')?.textContent??'',
    scroll:list.scrollTop/L.sy,selected:locked?-1:buttons.indexOf(selection),hovered:locked?-1:buttons.indexOf(hover),focus:locked||filterNow?null:selection?.id,hover:locked||filterNow?null:hover?.id,motion,exiting:adjacentFrame?.phase===0?adjacent?.chosen:exiting?.chosen});
   if(filterNow&&filterSceneNow){drawFilterOverlay(ctx,L,{...filterModel,uiStyle:document.body.dataset.uiStyle},filterSceneNow,{hoverId:filterHoverId,focusId:filterFocusId,scroll:filterScroll});}
   if(exiting&&(exitElapsed>=1000||reduced.matches))exiting.resolve(true);

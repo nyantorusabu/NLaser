@@ -160,6 +160,7 @@ const pickerSearchActive=()=>pickerSearchQuery&&document.body.dataset.uiStyle===
 const pickerSortType=el('picker-sort-type'),pickerSortOrder=el('picker-sort-order');
 const pickerFilter=el('picker-filter');
 const pickerPacks=el('picker-packs');
+const pickerBackButton=el('picker-back');
 // Unified FILTER state: Pack / difficulty / level / kind. Empty set = no filter.
 const allFilter=new Set(),allDifficultyFilter=new Set(),allLevelFilter=new Set(),allTypeFilter=new Set();
 let filterDraft=null,filterModel=null;
@@ -2542,6 +2543,8 @@ function showPicker(heading,buttons,step,from=phase,focusTarget=pickTitle,scroll
   }
   // Pack rail chip (2026-12-23 voice decision): songs and difficulty only.
   if(pickerPacks)pickerPacks.hidden=!(step==='songs'||step==='difficulty');
+  // Difficulty header back control (2026-12-23 voice item 4): difficulty only.
+  if(pickerBackButton)pickerBackButton.hidden=step!=='difficulty';
   setPhase(step);
   const picker=el('song-picker');picker.hidden=false;
   beginPickerEntry?.(step,from);
@@ -2802,6 +2805,11 @@ function sortPicker(kind,button){
 }
 pickerSortType?.addEventListener('click',()=>sortPicker('type',pickerSortType));
 pickerSortOrder?.addEventListener('click',()=>sortPicker('order',pickerSortOrder));
+// Difficulty header back control (2026-12-23 voice item 4): the whole
+// bar goes back to the song list, the same route as pickerBack/Escape.
+pickerBackButton?.addEventListener('click',()=>{
+ if(phase==='difficulty'&&pendingPickerLaunch===null&&!beginPickerEntry?.betweenBusy?.())pickerBack();
+});
 // Pack manager from the left rail (2026-12-23 voice decision): the same
 // showPacks opening the Settings Pack entry uses, from songs or difficulty.
 pickerPacks?.addEventListener('click',()=>{
