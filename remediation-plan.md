@@ -216,7 +216,13 @@
   jerk on the device is frame pacing under load (screen recording +
   touch overlay + game); the clamped arrival (c) also gives the player a
   stable visible target. A real-device end-to-end playthrough by the user
-  is still the remaining confirmation.
+  is still the remaining confirmation. Published as 48bcf8d (NHub pin
+  82d1a92, deploy run 51302903634 success; live ne-build.json gameCommit
+  48bcf8dc559f1f507ce78b1c2dd74e369a06bbea, site HTTP 200; legacy
+  013.nyaitter.jp untouched, HTTP 200). Oracle cargo/build re-verification
+  still owed (ssh-2.nyaitter.jp unreachable via the egress proxy since
+  ~15:20 JST); local cargo 37/37 and the NHub deploy-run build (real WASM
+  toolchain) stand as cover.
 - Root-cause review required, cross-checked against the code dive:
   joint pickup is bound by the visible set (`refreshNoteTouchView()` only
   adds `z===null` joints at depth 0) and by Rust's half-frame condition
