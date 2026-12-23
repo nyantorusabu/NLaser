@@ -98,7 +98,7 @@ test('Chromium manages installed Packages and only removes their own records and
   const phase=value=>page.waitForFunction(x=>document.body.dataset.phase===x,value,{polling:30});
   try{await page.locator('#boot-loader').waitFor({state:'hidden',timeout:95000});}
   catch(error){t.diagnostic(JSON.stringify(await page.evaluate(()=>({label:document.querySelector('#boot-message')?.textContent,progress:document.querySelector('#boot-progress')?.value,error:document.querySelector('#boot-retry')?.hidden}))));throw error;}
-  await button('PRESS START').tap();await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
+  await button('PRESS START').tap();await phase('songs');await page.getByRole('button',{name:'Pack一覧を開く',exact:true}).click();await phase('packs');
   await page.getByRole('group',{name:'Package一覧',exact:true}).waitFor();
   assert.equal(await page.locator('#pick-back').isHidden(),true);
   await button('Re:LASER').tap();await phase('songs');
@@ -171,7 +171,7 @@ test('Chromium manages installed Packages and only removes their own records and
   await page.keyboard.press('Escape');await phase('packs');
   assert.equal(await button('Re:LASER').count(),1);
   assert.equal(await button('Fixture B').count(),0);
-  await page.reload();await button('PRESS START').tap();await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
+  await page.reload();await button('PRESS START').tap();await phase('songs');await page.getByRole('button',{name:'Pack一覧を開く',exact:true}).click();await phase('packs');
   assert.equal(await button('Re:LASER').count(),1);
   assert.equal(await button('Fixture Studio').count(),0);
   assert.deepEqual(errors,[]);

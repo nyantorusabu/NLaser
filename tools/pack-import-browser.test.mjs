@@ -130,7 +130,7 @@ for(const [engine,executablePath] of [['Chromium',process.env.RELASER_CHROMIUM_P
   const songBack=async()=>{await btn('Package一覧に戻る').click();await wait('packs');};
   await page.goto(address);
   await waitTitleReady(page);
-  await clickTitleStart(page);await wait('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await wait('packs');
+  await clickTitleStart(page);await wait('songs');await page.getByRole('button',{name:'Pack一覧を開く',exact:true}).click();await wait('packs');
   assert.equal(await pick.locator('button').first().getAttribute('aria-label'),'ALL');
   assert.equal(await page.locator('#pick-back').isVisible(),false,'pack catalogue stays headerless');
   await btn('Re:LASER').click();await wait('songs');await songBack();

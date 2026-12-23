@@ -117,7 +117,7 @@ for(const engine of ['chromium','webkit'])test(engine+' real AudioContext clocks
  assert.equal(network.filter(([id])=>id===originalId).length,p.recordings.size);
  assert.ok(local.includes('/game-sfx/bank.rsf'));assert.ok(local.includes('/original-art/result-character.png'));
  const noMoreNative=network.length,noMoreBank=local.filter(x=>x==='/game-sfx/bank.rsf').length;
- await title();await wait('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await wait('packs');await btn('Re:LASER').click();await wait('songs');
+ await title();await wait('songs');await page.getByRole('button',{name:'Pack一覧を開く',exact:true}).click();await wait('packs');await btn('Re:LASER').click();await wait('songs');
  const selected=approved?'シャイニングスター':'ライアーダンサー';
  const base=main.charts.find(c=>c.title===selected&&c.difficulty.toLowerCase()==='easy');assert.ok(base);
  await btn(selected).click();await wait('difficulty');
@@ -163,7 +163,7 @@ for(const engine of ['chromium','webkit'])test(engine+' real AudioContext clocks
  await boot();assert.equal(network.length,before);
  assert.equal(local.filter(x=>x==='/api/original-catalogue').length,catalogueFetches);
  await page.evaluate(()=>localStorage.removeItem('rustlaser-offset'));
- await title();await wait('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await wait('packs');
+ await title();await wait('songs');await page.getByRole('button',{name:'Pack一覧を開く',exact:true}).click();await wait('packs');
  for(const bpm of [90,180]){
   const name='Timing QA '+bpm;
   const project={targets:[{isStage:true,lists:{a:['譜面データ/charts',['#'+name+'/'+bpm+'/0','*NORMAL/3','16/1/0/1/null','32/2/0/1/null']]}},
@@ -191,7 +191,7 @@ for(const engine of ['chromium','webkit'])test(engine+' real AudioContext clocks
  assert.equal(network.length,before);
  // Open the production-shaped source import via the real game screen.
  await page.reload({waitUntil:'commit'});await wait('title',65000);
- await title();await wait('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await wait('packs');await btn('Manage Package').click();await wait('nyaddon');
+ await title();await wait('songs');await page.getByRole('button',{name:'Pack一覧を開く',exact:true}).click();await wait('packs');await btn('Manage Package').click();await wait('nyaddon');
  await clickNya(page,'id');await page.locator('.nya-id').fill('https://scratch.mit.edu/projects/'+oldId);
  await clickNya(page,'import-id');await wait('songs',35000);
  assert.equal(attempts.get(trial),2);assert.equal(attempts.get(omitted),1);

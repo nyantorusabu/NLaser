@@ -45,7 +45,7 @@ test('Chromium Auto Play, Full HUD, replay history shortcuts and fast export mod
  const dir=await mkdtemp(join(tmpdir(),'ne-ux-export-'));t.after(()=>rm(dir,{recursive:true,force:true}));
 
  await page.goto('http://127.0.0.1:'+server.address().port);await page.locator('#boot-loader').waitFor({state:'hidden',timeout:85000});
- await click('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');await click('Re:LASER');await phase('songs');
+ await click('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧を開く',exact:true}).click();await phase('packs');await click('Re:LASER');await phase('songs');
  await click(song);await phase('difficulty');
 
  // 1. Normal attempt: saved best + one replay history row.
