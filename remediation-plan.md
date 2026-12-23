@@ -2009,3 +2009,62 @@ from the live build's files + `editor-checks.mjs` from `web/`):
 - Still owed: a live-browser title → Maps confirmation on the current
   live build (parent to arrange; subagents cannot use the live browser),
   and an end-to-end playthrough on a real device by the user.
+
+### Leftover Canvas audit 2026-12-23 (branch leftover-canvas-2, base 93aa4b4)
+
+Finding: the four named areas were already Canvas-rendered; no conversion
+was needed and no game code changed. The account / resources / migration /
+replay-history controls live inside `.settings-panel.options`
+(`web/style.css:94`, `opacity:0`) and are drawn by the generic settings
+row renderer (`web/settings-stage.mjs:372`, `drawSettings` rows); the DOM
+elements are the deliberate invisible hit/focus layer, which the lane
+rules keep. Removing them for "Canvas-owned hit handling" would have
+broken the live-verified Tab/Enter cycling, so nothing was removed.
+
+Headless-Chromium DOM audit (Playwright, cached Chromium, local packed
+server, viewport 480x360 scratch; screenshots in /tmp, not committed):
+title, songs, difficulty, settings (all 8 tabs), nyaddon, playing,
+paused, ended — zero visible non-Canvas elements. The only audit hits
+were the OFFSET/SPEED label spans, which are visually clipped by their
+1x1 parent (`web/style.css:88`); the Canvas draws them (shot 08).
+- Account: status + link/unlink pills Canvas-drawn in all three states —
+  unavailable ("アカウント連携は未構成です"), linked (mock session,
+  "Nyaitterと連携済み：Fixture player (sample#0314)" + unlink pill),
+  unlinked ("Nyaitterアカウントは未連携です" + link pill). Cloud
+  buttons share the panel and the same renderer. sr-only live regions
+  (`#account-status`, `#cloud-settings-state`) stay in the DOM.
+- Resources: three links Canvas-drawn (shot 05).
+- Replay history (inline list): empty state Canvas-drawn (shot 09);
+  with 2 seeded replays the rows + download "↓" pills Canvas-drawn
+  (shot 17); with retention raised and 13 seeded, 12 rows + "さらに表示"
+  pill, tap loads the 13th and hides the pill (shot 18b). The overlay
+  history dialog was already Canvas (`web/replay-overlay.mjs`).
+- Profile migration: export / package-choose / select buttons
+  Canvas-drawn at panel top (shot 13-system-top). The file input stays
+  the allowed `<input type=file>` bridge.
+- Play/pause/result reached live with AUTO play of あそびかた／HOWTO
+  (phase playing → paused on Escape → ended, AJ 1000000); all three
+  screens Canvas-only. Note: AUTO play saves no replay (replays=0
+  after an AUTO finish); the seeded rows above used the store API.
+- Not reached live: packs phase (`#picker-packs` hidden in showAll
+  mode; picker lane) and the editor (editor lane).
+
+Left visible DOM, other lanes' areas (not touched): picker-info-dialog
+footer buttons (`web/index.html:47-49`, `opacity:1`,
+`web/style.css:171`), boot screen (`#boot-retry`, `#boot-progress`,
+`#boot-message`, `web/index.html:11-14`, visible only while booting /
+on boot failure). No opacity:0 button was found dead or redundant.
+
+Verification on untouched 93aa4b4: targeted node tests 22/22 pass
+(title-stage, title-landing, title-version, title-audio-canvas,
+nyaddon-canvas, replay-overlay-canvas, settings-layout); full suite 742
+tests, 504 pass, 3 fail (pre-existing: 2x song-audio-grouping, 1x
+full-picker-design-browser missing `tools/settings-canvas-helper.mjs`
+import), 235 skipped; `git diff --check` clean. `sh build.sh` +
+`node tools/package.mjs` re-run with no changes (dist already current).
+Oracle cargo/build still owed: ssh-2.nyaitter.jp unreachable via the
+egress proxy (banner-exchange timeout, retried 2026-12-23 ~18:00 JST).
+
+Publish: none. No game code changed, so the NHub pin and the deploy
+were deliberately not touched; live stays at gameCommit 053c7a8,
+`/play/013/` HTTP 200 (checked 2026-12-23 ~18:00 JST).
