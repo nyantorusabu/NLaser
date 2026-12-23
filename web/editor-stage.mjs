@@ -660,6 +660,28 @@ export function editorHoldTailHit(note,pointBeat,spacing){
  return Math.abs(pointBeat-tail)<=Math.max(0.125,18/spacing);
 }
 
+// Slide-bar hit test: a tap on a link bar selects the slide. noteNearPoint
+// only tests note heads and working.at only exact cells, so a bar tap
+// mid-span hit nothing in any tool. The bar is the segment between the
+// linked notes (working.connections, drawn in paint()); the nearer
+// endpoint is the tap's note, within the same reach as a head.
+export function editorSlideBarHit(connections,point,pitch,spacing){
+ if(!Array.isArray(connections)||!point||!(pitch>0)||!(spacing>0))return null;
+ const reach=Math.max(10,Math.min(18,pitch*.45));
+ let best=null,bestDistance=Infinity;
+ for(const [a,b] of connections){
+  if(!a||!b)continue;
+  const ax=(a.lane-point.lane)*pitch,ay=(a.beat-point.beat)*spacing;
+  const bx=(b.lane-point.lane)*pitch,by=(b.beat-point.beat)*spacing;
+  const vx=(b.lane-a.lane)*pitch,vy=(b.beat-a.beat)*spacing;
+  const len2=vx*vx+vy*vy;
+  const t=len2>0?Math.min(1,Math.max(0,-(ax*vx+ay*vy)/len2)):0;
+  const d=Math.hypot(ax+t*vx,ay+t*vy);
+  if(d<reach&&d<bestDistance){bestDistance=d;best=Math.hypot(ax,ay)<=Math.hypot(bx,by)?a:b;}
+ }
+ return best;
+}
+
 // A raw pointer point ({lane, beat} as floats) snapped to a cell.
 // Free keeps the raw touched beat (no magnet); otherwise the beat
 // snaps to the divisor, exactly as editorViewportCell does.
@@ -1168,7 +1190,7 @@ export function mountChartEditor(root){
   if(confirming&&kind!=='confirm')return;
   cancelGuideMove();classicLinkStart=null;guideHeightGesture=null;
   if(kind==='inspect'){
-   const note=inspectTarget();
+   const note=details.note??inspectTarget();
    if(!note){setStatus('ノーツを選んでください。');paint();return;}
    panels.open('note',{note});
    return;
@@ -1176,6 +1198,24 @@ export function mountChartEditor(root){
   panels.open(kind,details);
   paint();
  };
+ // Tap-to-select opens the inspector at peek (Stance A + refined delta 4):
+ // selecting a note by tapping it shows its attributes; a selection
+ // change while the note sheet is open swaps contents and keeps the
+ // detent (openPanel); clearing the selection closes a note/selection
+ // sheet. `toggle` is the Select tool's tap-toggle: toggling the last
+ // note off closes the sheet, toggling one off while others remain
+ // shows the remaining selection.
+ function inspectTappedNote(note,{toggle=false}={}){
+  if(!note||!working)return false;
+  if(toggle)working.select(note,{toggle:true});
+  else working.selectOnly(note);
+  if(!working.selected.size){
+   if(panels?.kind()==='note'||panels?.kind()==='selection')closeSheet();
+   return false;
+  }
+  openSheet('inspect',working.selected.has(note)?{note}:{});
+  return true;
+ }
  const closeSheet=()=>{if(panels?.isOpen())panels.close();};
  const sheetOpen=()=>Boolean(panels?.isOpen());
  // The Mod screen is a dock panel now, not a modal: whether it is open
@@ -2724,6 +2764,11 @@ export function mountChartEditor(root){
   }
   return best;
  }
+ // A slide-bar tap resolves through the same reach as a head tap.
+ function slideBarNearPoint(point){
+  if(!working||!geometry||!point)return null;
+  return editorSlideBarHit(working.connections,point,geometry.grid.pitch,geometry.grid.distance);
+ }
  function selectMode(value){
   cancelGuideMove();
   if(mode!==value&&[mode,value].some(v=>v==='guide'||v==='classic-link'))current=null;
@@ -3146,20 +3191,24 @@ export function mountChartEditor(root){
    return;
   }
   if(mode==='link'){linkWith(noteNearPoint({beat:cell.beat,lane:cell.lane}));return;}
-  if(mode==='select'){const note=working.at(cell.beat,cell.lane);if(note)working.select(note,{toggle:true});paint();return;}
+  if(mode==='select'){const note=working.at(cell.beat,cell.lane);if(note)inspectTappedNote(note,{toggle:true});paint();return;}
   if(mode==='erase'){const note=working.at(cell.beat,cell.lane);if(note&&!blockedByNoteLock())edit(()=>working.toggleNote(note));return;}
+  // Keyboard placement follows the same rule as a tap: an existing note
+  // is selected (and its inspector opened), never deleted.
+  let cursorNote=null;
   edit(()=>{
    if(mode!=='move'){
     // Keyboard placement follows the same rule as a tap: an existing
     // note is selected, never deleted (refined delta 2).
     const existing=working.at(cell.beat,cell.lane);
-    if(existing){working.selectOnly(existing);return false;}
+    if(existing){working.selectOnly(existing);cursorNote=existing;return false;}
     if(notesLocked){flashNotesLocked();return false;}
     return working.toggle(cell.beat,cell.lane);
    }
    if(keyboardMove){const selected=keyboardMove;keyboardMove=null;if(blockedByNoteLock())return false;return working.move(selected,cell.beat,cell.lane);}
    keyboardMove=working.at(cell.beat,cell.lane);return false;
   });
+  if(cursorNote)openSheet('inspect',{note:cursorNote});
  }
  function nodeToggleLongShort(center){
   if(!working||!palette.graph||prefs.edit!=='nodenote')return;
@@ -3660,10 +3709,12 @@ export function mountChartEditor(root){
     if(working.selected.size)openSheet('selection',{count:working.selected.size});
    }else{
     // Tap-toggle: tapping a note flips its membership and keeps the
-    // rest; tapping empty space clears the selection.
-    const note=noteNearPoint(point??drag.start);
-    if(note)working.select(note,{toggle:true});
-    else working.clearSelection();
+    // rest; tapping empty space clears the selection. Either way the
+    // inspector follows the selection (peek on select, closed on
+    // clear). A slide-bar tap resolves to the slide's nearer endpoint.
+    const note=noteNearPoint(point??drag.start)??slideBarNearPoint(point??drag.start);
+    if(note)inspectTappedNote(note,{toggle:true});
+    else{working.clearSelection();if(panels?.kind()==='note'||panels?.kind()==='selection')closeSheet();}
    }
    current=xy(e);paint();return;
   }
@@ -3732,11 +3783,22 @@ export function mountChartEditor(root){
     Math.hypot((upPoint.lane-event.startPoint.lane)*geometry.grid.pitch,(upPoint.beat-event.startPoint.beat)*geometry.grid.distance)>8:false;
    if(mode==='note'){
     if(notesLocked){
-     // Tap on an existing note still selects it; placement, move,
-     // resize and slide-stamp are refused with the indicator.
-     const tapped=event.hit??working.at(cell.beat,cell.lane);
-     if(tapDistance<8&&tapped){working.selectOnly(tapped);return false;}
+     // Tap on an existing note still selects it (and opens its
+     // inspector); placement, move, resize and slide-stamp are refused
+     // with the indicator. A slide-bar tap resolves to the slide's
+     // nearer endpoint.
+     const tapped=event.hit??slideBarNearPoint(pointAt(e))??working.at(cell.beat,cell.lane);
+     if(tapDistance<8&&tapped){working.selectOnly(tapped);openSheet('inspect',{note:tapped});return false;}
      flashNotesLocked();return false;
+    }
+    // A tap on a note (head or slide bar) selects it and opens the
+    // inspector — never places, never deletes (refined delta 2).
+    // Checked before the drag branches so a tap with finger jitter
+    // still selects instead of placing. NODENOTE style keeps its own
+    // tap-to-delete, so this only applies outside the graph style.
+    if(tapDistance<8&&!palette.graph){
+     const tapped=event.hit??slideBarNearPoint(pointAt(e))??working.at(cell.beat,cell.lane);
+     if(tapped){working.selectOnly(tapped);openSheet('inspect',{note:tapped});return false;}
     }
     if(held?.kind==='slide'){
      const a=held.start,b=held.end;
@@ -3772,7 +3834,7 @@ export function mountChartEditor(root){
     // can only place, because a note at the snapped start cell would
     // have been hit (the hit reach covers the snap distance).
     const existing=event.hit??working.at(cell.beat,cell.lane);
-    if(existing){working.selectOnly(existing);return false;}
+    if(existing){working.selectOnly(existing);openSheet('inspect',{note:existing});return false;}
     const placed=!working.at(cell.beat,cell.lane);
     const result=working.toggle(cell.beat,cell.lane);
     if(result&&placed)placementClick();
@@ -3788,11 +3850,21 @@ export function mountChartEditor(root){
      if(blockedByNoteLock())return false;
      return working.moveMany(group.notes,mcell.beat-group.anchor.beat,mcell.lane-group.anchor.lane);
     }
-    const note=event.hit??working.at(cell.beat,cell.lane);
+    // First tap arms the move AND selects the note, opening its
+    // inspector at peek — a slide-bar tap resolves to the slide's
+    // nearer endpoint. The second tap still moves it.
+    const note=event.hit??slideBarNearPoint(pointAt(e))??working.at(cell.beat,cell.lane);
     touchMove=note?{notes:event.group??[note],anchor:{beat:note.beat,lane:note.lane}}:null;
+    if(note){working.selectOnly(note);openSheet('inspect',{note});}
     return false;
    }
-   if(!moved)return false;
+   if(!moved){
+    // Mouse tap: select the note and open its inspector; an empty tap
+    // leaves the selection alone (Move never clears on a stray tap).
+    const note=event.hit??slideBarNearPoint(pointAt(e))??working.at(cell.beat,cell.lane);
+    if(note){working.selectOnly(note);openSheet('inspect',{note});}
+    return false;
+   }
    if(event.group&&event.hit){if(blockedByNoteLock())return false;return working.moveMany(event.group,mcell.beat-event.start.beat,mcell.lane-event.start.lane);}
    if(event.hit){if(blockedByNoteLock())return false;return working.move(event.hit,mcell.beat,mcell.lane);}
    if(e.pointerType==='touch'&&touchMove){

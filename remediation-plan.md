@@ -3023,3 +3023,95 @@ Verification (2026-12-23, worktree storededup-1223, base bbb832a):
   the site root `game.nyaitter.jp/ne-build.json`, not under `/play/013/`.)
 - Oracle ssh-2 retry at publish time: still unreachable (banner-exchange
   timeout via the egress proxy).
+
+## Editor tap-to-select opens the inspector at peek (2026-12-23 18:57–19:41 JST)
+- Live-browser check of the published build `99c9b11` (2026-12-23 18:46–18:56 JST,
+  device browser, portrait 540×1170) found the gap: everything else in the 12
+  refined deltas verified working, but tapping a note never auto-opened the
+  inspector sheet (peek). The inspector only opened via "•••" →
+  "ノーツ属性・リンク". Worse, tapping a slide bar in Move tool did not even
+  register a selection (the inspector showed "ノーツを選んでください。"). The
+  design (Stance A + refined delta 4) requires selecting a note to open the
+  inspector at peek, and a selection change while the sheet is open to keep
+  its detent.
+- Root cause (`web/editor-stage.mjs`): the tap-to-select paths selected notes
+  but never called `openSheet('inspect')` — the Select-tool tap-toggle
+  (`working.select(event.hit,{toggle:true})`), the Note-tool tap on an
+  existing note (`working.selectOnly(existing)`), the Note-tool notesLocked
+  branch, the Move-tool mouse tap (`if(!moved)return false;`, no selection
+  at all) and the Move-tool touch tap (first tap only armed `touchMove`, no
+  selection). Only `mode==='event-edit'` called `openSheet('inspect')` after
+  selecting. `openPanel` already keeps the detent when the same sheet kind
+  is re-opened — it just never got called by tap-select. Slide bars were not
+  hit-testable at all: `noteNearPoint` tests note heads only (reach 10–18
+  px) and `working.at` tests exact cells, so a tap on a slide bar mid-span
+  hit nothing in any tool (in Note tool it even placed a new note on the
+  bar).
+- Fix: a stage helper `inspectTappedNote(note,{toggle})` — select (toggle
+  or selectOnly), open `openSheet('inspect',{note})` while the tapped note
+  is still selected, close a note/selection sheet when the selection becomes
+  empty; `openSheet('inspect')` now prefers `details.note` over
+  `inspectTarget()` so the just-tapped note shows, not the oldest selected
+  one. A slide-bar hit function (`editorSlideBarHit`, exported pure helper
+  + stage-local `slideBarNearPoint`): point-to-segment distance against
+  `working.connections`, same reach as a head tap, returning the nearer
+  endpoint; used only in the tap-select resolution paths, so erase/link/
+  drag behaviour is unchanged. Wired into the Select tap-toggle, the Note
+  tap (including notesLocked, gated on `!palette.graph` so NODENOTE-style
+  tap-to-delete is preserved, and checked before the drag branches so a tap
+  with finger jitter still selects instead of placing), the Move mouse tap
+  and Move touch-tap arming (first tap now also selects + opens; the second
+  tap still moves), `editAtCursor` select mode and the Note-mode keyboard
+  path.
+- Sheets are Canvas, not DOM (verified live, not guessed):
+  `mountEditorPanels` creates ONE `<canvas>` + ONE invisible `<textarea>`
+  bridge inside `[data-editor-panels]`; all buttons/scrubs/text fields are
+  Canvas-drawn hit nodes. The live DOM audit returns children
+  `CANVAS,TEXTAREA`, textarea opacity 0, font-size 16px, position fixed;
+  the committed sheet test already asserts the same tag list. The live
+  check's "app-standard DOM sheets containing buttons, inputs and sliders"
+  was a misreading of a Canvas-drawn sheet inside a DOM shell. No
+  conversion was needed; the DOM elements are the deliberate invisible
+  hit/focus layer.
+- Verification (headless Chromium, 412×915, fixture
+  `tools/fixtures/rustlaser-example.rlmap`, packed server): the committed
+  browser test `tools/editor-inspect-tap-browser.test.mjs` passes 1/1 —
+  Select/Note/Move × 4 notes all open the inspector at peek (82 px) and the
+  detent stays peek as the selection changes; a slide-bar midpoint tap
+  (slide created with the Slide pill, one drag) selects the slide's nearer
+  endpoint and opens at peek; "•••" → "ノーツ属性・リンク" still opens the
+  selected note's inspector at peek; DOM audit CANVAS,TEXTAREA. New unit
+  test for `editorSlideBarHit` in `tools/editor-stance-a-layout.test.mjs`
+  (mid-span/nearer endpoint/reach boundary/nearest of several bars/
+  degenerate inputs). Targeted subsets: editor-stance-a-layout 17 pass /
+  0 fail, editor-inspect-tap-browser 1 pass / 0 fail. Full node regression
+  806 tests, 563 pass, 5 fail, 238 skipped — all 5 pre-existing, the
+  identical failing set on a clean `1058e9b` baseline worktree (804 tests,
+  561 pass, 6 fail, 237 skipped; the 6th is the known title-landing flake,
+  which passed in this run): core.test shipped-index (hand-assembled dist
+  artifact), full-picker-design-browser settings-canvas-helper import,
+  ndnt-playable lenient JUST (`wasm.lenient_span is not a function` — the
+  worktree's `rustlaser.wasm` predates `d9bfce5`'s Rust change),
+  song-audio-grouping ×2. The two `editor-sheet-browser` tests fail
+  identically before/after (full-app boot timeout from the missing 8 s
+  intro wait, standalone `tempo.length` 1 vs 2). `git diff --check` clean,
+  `node tools/package.mjs` exit 0. `sh build.sh` cannot run on this VM (no
+  cargo); Oracle cargo/build re-verification still owed (ssh-2 unreachable
+  via the egress proxy since ~15:20 JST; cover is the NHub deploy-run build
+  with the real WASM toolchain plus the checks above).
+- Known follow-up, not fixed here: opening the sheet pushes the whole stack
+  up by the peek height (`layout()` reserves peekH, `stanceALayout` anchors
+  `judgeY` to the chart height), so the judgement line and every note jump
+  up ~82 CSS px when the sheet opens and back down when it closes. Refined
+  delta 7 fixes the line only across detents, not across open/close. Taps
+  still land correctly because the user aims at the visible note (the probe
+  re-computes note points from the live layout before every tap), but the
+  jump is jarring and a second tap at the same screen spot mid-transition
+  hits a different beat. Making the line truly fixed needs the sheet to
+  overlay the lanes bottom or a toolbar/lanes decoupling — a layout change,
+  out of scope here. Probe note: `tapEditorTool`/`editorTargetBox` compute
+  points from the full-height layout, so they click stale positions while a
+  sheet is open (test helpers only, not a product bug).
+- Still owed: live-browser confirmation on the current live build (parent
+  to arrange; subagents cannot use the live browser) and an end-to-end
+  playthrough on a real device by the user.

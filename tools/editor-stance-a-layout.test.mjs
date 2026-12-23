@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {editorViewport,editorViewportCell,editorHitTargets,hitEditorTarget,snapNoteColour,resolveOpenedChart,buildSampleNotes,editorSheetHeight,formatRulerTimecode,rulerBarLabel,timingBadgeText,editorSaveStatusText,editorNotePillRects,editorPanEdgeRect,editorHoldTailHit,editorCellFromPoint,editorFinePoint} from '../web/editor-stage.mjs';
+import {editorViewport,editorViewportCell,editorHitTargets,hitEditorTarget,snapNoteColour,resolveOpenedChart,buildSampleNotes,editorSheetHeight,formatRulerTimecode,rulerBarLabel,timingBadgeText,editorSaveStatusText,editorNotePillRects,editorPanEdgeRect,editorHoldTailHit,editorSlideBarHit,editorCellFromPoint,editorFinePoint} from '../web/editor-stage.mjs';
 
 const phone=(w=412,h=915)=>editorViewport(w,h,'native','ne013');
 const state=(over={})=>({style:'ne013',mode:'move',guideActive:false,previewing:false,
@@ -443,4 +443,28 @@ test('stance A: hold-tail, free-cell and fine-point helpers',()=>{
  // Fine point: a third of the travel from the drag start.
  assert.deepEqual(editorFinePoint({lane:4,beat:9,inField:true},{lane:1,beat:0}),{lane:2,beat:3,inField:true});
  assert.equal(editorFinePoint(null,{lane:1,beat:0}),null);
+});
+
+test('stance A: slide-bar hit test',()=>{
+ // A bar from (lane 1, beat 5) to (lane 2, beat 6); pitch 85.5,
+ // spacing 90, so the reach is 18 layout units like a note head.
+ const a={beat:5,lane:1},b={beat:6,lane:2},conns=[[a,b]];
+ // Mid-span resolves to the nearer endpoint (a on a tie).
+ assert.equal(editorSlideBarHit(conns,{lane:1.5,beat:5.5},85.5,90),a);
+ assert.equal(editorSlideBarHit(conns,{lane:1,beat:5},85.5,90),a);
+ assert.equal(editorSlideBarHit(conns,{lane:1.9,beat:5.9},85.5,90),b);
+ // 17 units off the bar still hits; 20 units off does not (reach 18).
+ assert.ok(editorSlideBarHit(conns,{lane:1.6441,beat:5.3699},85.5,90));
+ assert.equal(editorSlideBarHit(conns,{lane:1.6696,beat:5.3469},85.5,90),null);
+ // Past the end the segment clamps, so a far point misses.
+ assert.equal(editorSlideBarHit(conns,{lane:2.5,beat:6.5},85.5,90),null);
+ assert.equal(editorSlideBarHit(conns,{lane:3,beat:5.5},85.5,90),null);
+ // The nearest of several bars wins.
+ const c={beat:1,lane:1},d={beat:2,lane:2};
+ assert.equal(editorSlideBarHit([conns[0],[c,d]],{lane:1.5,beat:1.5},85.5,90),c);
+ // Degenerate inputs never hit.
+ assert.equal(editorSlideBarHit([],{lane:1.5,beat:5.5},85.5,90),null);
+ assert.equal(editorSlideBarHit(null,{lane:1.5,beat:5.5},85.5,90),null);
+ assert.equal(editorSlideBarHit(conns,null,85.5,90),null);
+ assert.equal(editorSlideBarHit(conns,{lane:1.5,beat:5.5},0,90),null);
 });
