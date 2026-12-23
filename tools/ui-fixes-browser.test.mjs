@@ -125,7 +125,7 @@ test('Chromium draws a readable pill for every settings tab in portrait Full, 4:
  assert.ok(measured.gaps.every(g=>g.every(v=>v===255)));
  await shot(page,'ne_fix_settings_landscape.png');
  // NODENOTE keeps its flat square tabs (no broken geometry from the stroke guard).
- await page.getByRole('button',{name:'UI Style',exact:true}).tap();
+ await page.getByRole('button',{name:'スタイル',exact:true}).tap();
  await page.getByRole('button',{name:'NODENOTE',exact:true}).tap();
  await page.waitForFunction(()=>document.body.dataset.uiStyle==='nodenote');await page.waitForTimeout(120);
  measured=await tabs('nodenote',{active:nodeActive,idle:nodeIdle,activeId:'settings-ui-style'});
@@ -369,7 +369,7 @@ test('Chromium opens on the Map list with Pack order, Pack filter and direct Map
  assert.equal(await page.locator('#pick-title').textContent(),'ALL');
  // NODENOTE style keeps the Map list usable.
  await page.locator('#picker-settings').tap();await phase(page,'settings');
- await page.getByRole('button',{name:'UI Style',exact:true}).tap();
+ await page.getByRole('button',{name:'スタイル',exact:true}).tap();
  await page.getByRole('button',{name:'NODENOTE',exact:true}).tap();
  await page.waitForFunction(()=>document.body.dataset.uiStyle==='nodenote');
  await page.locator('#settings-close').tap();await phase(page,'songs');await unlocked(page);await page.waitForTimeout(120);

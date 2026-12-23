@@ -31,13 +31,13 @@ function makeCtx(){
    rec.rects.push({x:Math.min(p1.x,p2.x),y:Math.min(p1.y,p2.y),w:Math.abs(p2.x-p1.x),h:Math.abs(p2.y-p1.y)});},
   strokeRect(){},clearRect(){},
   fillText(text,x,y,max){const p=apply(x,y);const w=max??String(text).length*8;
-   rec.texts.push({text:String(text),x:p.x-w/2,y:p.y,w});},
+   rec.texts.push({text:String(text),x:p.x-w/2,y:p.y,w,rx:p.x,ry:p.y,align:this.textAlign});},
   measureText(text){return {width:String(text).length*6};},
   drawImage(){},
  }};
 }
-function stateFor(L,tab,uiStyle='nelaser'){
- return {tab,mode:'scratch',rows:[],status:'',focus:'',uiStyle,
+function stateFor(L,tab,uiStyle='nelaser',scroll=null){
+ return {tab,mode:'scratch',rows:[],status:'',focus:'',captionId:'',scroll,uiStyle,
   keys:[1,2,3,4].map(()=>({name:'D',selected:false})),
   timing:Object.keys(L.bars).map(id=>({id,text:'0',ratio:.5}))};
 }
@@ -102,9 +102,97 @@ test('settings draw calls stay inside the stage in both skins',()=>{
 
 test('the SFX OFFSET spur keeps a right margin in 4:3',()=>{
  const L=settingsLayout(480,360,'scratch');
- // The spur's white 30-unit span is the widest draw call on that row; its
+ // The spur's white 16-unit span is the widest draw call on that row; its
  // round cap must not be clipped by the stage edge. The marker line and the
  // spur spans are strokes, so bound them via the layout instead.
  const spur=L.bars['option-sfx-offset'];
  assert.ok(spur.x+spur.length/2<=L.width-10,'spur bar keeps a right margin');
+});
+
+test('all slider tracks share one right edge, spur included',()=>{
+ for(const [name,w,h,mode] of VIEWPORTS){
+  const L=settingsLayout(w,h,mode,{});
+  const rights=new Set(['option-offset','option-speed','option-music','option-sfx']
+   .map(id=>L.bars[id].x+L.bars[id].length/2));
+  assert.equal(rights.size,1,`${name}: OFFSET/SPEED/MUSIC/SFX end together`);
+  const spur=L.bars['option-sfx-offset'];
+  assert.equal(spur.x+spur.length/2,[...rights][0],`${name}: the spur ends on the same edge`);
+  assert.equal(spur.length,100,`${name}: the spur keeps its authored length`);
+  assert.equal(L.bars['option-offset'].x-L.bars['option-offset'].length/2,230,`${name}: tracks keep the authored left edge`);
+ }
+});
+
+test('the SFX OFFSET spur clears the SFX pill above it',()=>{
+ for(const [name,w,h,mode] of VIEWPORTS){
+  const L=settingsLayout(w,h,mode,{});
+  const spur=L.bars['option-sfx-offset'],sfx=L.bars['option-sfx'];
+  // The spur pill is 16 units tall around y+2; the SFX pill is 25 around
+  // its own y. The spur's top must sit below the SFX pill's bottom.
+  assert.ok(spur.y+2-8>sfx.y+12.5,`${name}: spur top clears the SFX pill`);
+ }
+});
+
+test('the screen tab draws its direction and keybind guidance lines',()=>{
+ for(const uiStyle of ['nelaser','nodenote']){
+  const L=settingsLayout(480,360,'scratch');
+  const {ctx,rec}=makeCtx();
+  drawSettings(ctx,L,stateFor(L,'settings-screen',uiStyle),CHROME);
+  const lines=new Map();
+  for(const t of rec.texts){
+   const key=Math.round(t.y);
+   lines.set(key,(lines.get(key)??[]).concat(t));
+  }
+  const joined=[...lines.values()].map(ts=>ts.sort((a,b)=>a.x-b.x).map(t=>t.text).join(''));
+  assert.ok(joined.some(s=>s.includes('＋にすると判定が遅くなり、−にすると早くなります')),
+   `${uiStyle}: the OFFSET direction line is drawn`);
+  assert.ok(joined.some(s=>s.includes('タップしてから新しいキーを押すと変更できます')),
+   `${uiStyle}: the KEYBINDS guidance line is drawn`);
+ }
+});
+
+test('the screen-mode row carries its heading and ends at the shared margin',()=>{
+ for(const [name,w,h,mode] of VIEWPORTS){
+  const L=settingsLayout(w,h,mode,{});
+  assert.equal(L.controls['option-mode-scratch'][0],150,`${name}: mode buttons start past the heading`);
+  const native=L.controls['option-mode-native'];
+  assert.equal(native[0]+native[2],L.width-11,`${name}: mode row ends at the shared right margin`);
+  const {ctx,rec}=makeCtx();
+  drawSettings(ctx,L,stateFor(L,'settings-screen'),CHROME);
+  assert.ok(rec.texts.some(t=>t.text==='画'&&t.y>=280&&t.y<=292),`${name}: the 画面モード heading is drawn`);
+ }
+});
+
+test('no settings text starts inside the left return band',()=>{
+ for(const [name,w,h,mode] of VIEWPORTS){
+  for(const uiStyle of ['nelaser','nodenote']){
+   const L=settingsLayout(w,h,mode,{});
+   for(const tab of TABS){
+    const {ctx,rec}=makeCtx();
+    drawSettings(ctx,L,stateFor(L,tab,uiStyle),CHROME);
+    for(const t of rec.texts){
+     assert.ok(t.x>=CHROME.railWidth-1,`${name} ${uiStyle} ${tab}: text ${t.text} starts past the rail (x=${t.x})`);
+    }
+   }
+  }
+ }
+});
+
+test('a scrollable settings panel draws a scrollbar, a fitting one does not',()=>{
+ const L=settingsLayout(480,360,'scratch');
+ const [ox,oy,ow,oh]=L.options;
+ const trackX=ox+ow-6;
+ const scrollable=stateFor(L,'settings-system','nelaser',{top:0,height:500,client:250});
+ const {ctx:ctx1,rec:rec1}=makeCtx();
+ drawSettings(ctx1,L,scrollable,CHROME);
+ assert.ok(rec1.rects.some(r=>r.x===trackX&&r.y===oy&&r.w===4&&r.h===125),'scrollbar thumb starts at the track top when unscrolled');
+ const fitting=stateFor(L,'settings-system','nelaser',{top:0,height:250,client:250});
+ const {ctx:ctx2,rec:rec2}=makeCtx();
+ drawSettings(ctx2,L,fitting,CHROME);
+ assert.ok(!rec2.rects.some(r=>r.x===trackX&&r.w===4),'no scrollbar when the panel fits');
+ const scrolled=stateFor(L,'settings-system','nelaser',{top:250,height:500,client:250});
+ const {ctx:ctx3,rec:rec3}=makeCtx();
+ drawSettings(ctx3,L,scrolled,CHROME);
+ const thumb=rec3.rects.find(r=>r.x===trackX&&r.w===4&&r.h===125);
+ assert.ok(thumb,'the thumb is drawn when scrolled');
+ assert.equal(thumb.y,oy+oh-125,'the thumb sits at the track bottom when scrolled to the end');
 });

@@ -94,7 +94,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' clears only the game
   glyphs:['00000000000000000000000000000000.png'],offset:'85',score:'[1000,"AJ",2,100]',unrelated:'kept',
  });
  await button('PRESS START').tap();await page.locator('#picker-settings').tap();await button('システム').tap();
- const clear=button('Clear Cache'),confirm=button('削除して再起動');
+ const clear=button('キャッシュを削除'),confirm=button('削除して再起動');
  await clear.tap();await button('キャンセル').tap();
  assert.ok(await clear.isVisible());assert.deepEqual(await snapshot(),before);
  await clear.tap();

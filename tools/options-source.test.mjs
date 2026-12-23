@@ -9,9 +9,9 @@ test('OPTION.draw anchors the back rail and four keys on the authored stage',()=
  assert.deepEqual(stage.controls['rebind-1'],[120,120,40,40]);
  assert.deepEqual(stage.controls['rebind-4'],[270,120,40,40]);
  assert.equal(stage.controls['option-mode-native'][1],271);
- assert.deepEqual(stage.controls['option-music'],[220,190,170,20]);
- assert.deepEqual(stage.controls['option-sfx'],[220,220,170,20]);
- assert.deepEqual(stage.controls['option-sfx-offset'],[360,240,120,20]);
+ assert.deepEqual(stage.controls['option-music'],[220,190,250,28]);
+ assert.deepEqual(stage.controls['option-sfx'],[220,220,250,28]);
+ assert.deepEqual(stage.controls['option-sfx-offset'],[350,240,120,28]);
  const portrait=settingsLayout(390,780,'native');
  assert.equal(portrait.sx,portrait.sy,'portrait settings do not distort art or text');
  assert.equal(portrait.py,0,'portrait exposes the full settings stage');
@@ -25,8 +25,14 @@ test('OPTION.draw anchors the back rail and four keys on the authored stage',()=
   assert.deepEqual(l.controls['rebind-'+i],stage.controls['rebind-'+i]);
  for(let i=1;i<=4;i++)
   assert.deepEqual(portrait.controls['rebind-'+i],[stage.controls['rebind-'+i][0],120,40,40]);
- // Both rows must use Full's extra width; button height and margins stay authored.
- for(const ids of [['option-mode-scratch','option-mode-native'],['settings-screen','settings-touch','settings-display','settings-system','settings-files','settings-ui-style','settings-account','settings-resources']]){
+ // The mode row carries its heading at the left, so its buttons start at
+ // 150 and still end at the shared 11-unit right margin; the tab row
+ // keeps the old linear distribution.
+ const modeW=(wide.width-11-150-10)/2;
+ assert.deepEqual(wide.controls['option-mode-scratch'],[150,271,modeW,30]);
+ assert.deepEqual(wide.controls['option-mode-native'],[150+modeW+10,271,modeW,30]);
+ assert.equal(150+modeW+10+modeW,wide.width-11);
+ for(const ids of [['settings-screen','settings-touch','settings-display','settings-system','settings-files','settings-ui-style','settings-account','settings-resources']]){
   const dx=(wide.width-480)/ids.length;
   for(const [i,id] of ids.entries()){
    const [x,y,w,h]=stage.controls[id];assert.deepEqual(wide.controls[id],[x+i*dx,y,w+dx,h]);
@@ -35,7 +41,7 @@ test('OPTION.draw anchors the back rail and four keys on the authored stage',()=
  }
  assert.equal(wide.bars['option-offset'].length,230+(wide.width-480));
  assert.equal(wide.bars['option-sfx-offset'].length,100);
- assert.equal(wide.bars['option-sfx-offset'].x,wide.width-60);
+ assert.equal(wide.bars['option-sfx-offset'].x,wide.width-70);
 });
 test('square option pills fill a closed rounded path instead of a zero-length stroke',()=>{
  const ops=[];
@@ -63,19 +69,21 @@ test('portrait Full packs the rows at the top and trims right-edge caps around S
  for(const id of ['settings-touch','settings-display','settings-system','settings-files','settings-ui-style','settings-account','settings-resources']){
   assert.equal(tall.controls[id][1],tall.controls['settings-screen'][1]);
  }
- // OFFSET/SPEED keep the authored left edge (230) and regain a right margin for the round cap.
+ // OFFSET/SPEED keep the authored left edge (230); every track ends on
+ // the shared right edge 20 units inside the stage, round cap included.
  for(const id of ['option-offset','option-speed']){
   const bar=tall.bars[id],sc=stage.bars[id];
   assert.ok(Math.abs(bar.x-bar.length/2-sc.x+sc.length/2)<1e-9,'left edge stays authored');
-  assert.ok(bar.x+bar.length/2+12.5<=tall.width-14,id+' round cap keeps a right margin');
+  assert.ok(bar.x+bar.length/2<=tall.width-20,id+' track ends on the shared right edge');
+  assert.ok(bar.x+bar.length/2+12.5<=tall.width-7,id+' round cap keeps a right margin');
  }
- // SFX OFFSET keeps its authored left anchor and its authored 20-unit gap
- // to SFX; the rows pack to the top instead of spreading down the area.
- const spur=tall.bars['option-sfx-offset'],source=stage.bars['option-sfx-offset'];
+ // The spur keeps its authored row and its authored 20-unit gap to SFX,
+ // and ends on the same shared right edge instead of running past it.
+ const spur=tall.bars['option-sfx-offset'];
  assert.equal(spur.y,255,'the spur row keeps its authored row');
  assert.equal(spur.y-tall.bars['option-sfx'].y,20,'the spur keeps its authored gap to SFX');
- assert.ok(Math.abs((spur.x-spur.length/2)-(source.x-source.length/2))<1e-9,'the spur keeps its authored left anchor');
- assert.ok(spur.x-spur.length/2+spur.length+15<=tall.width-14,'the spur white cap keeps a right margin');
+ assert.equal(spur.x+spur.length/2,460,'the spur ends on the shared right edge');
+ assert.ok(spur.x+spur.length/2+8<=tall.width-7,'the spur cap keeps a right margin');
  assert.equal(settingsLayout(1560,480,'native').controls['settings-screen'][1],303,'wide Full keeps the authored row');
 });
 
@@ -92,9 +100,9 @@ test('OPTION.bar emits the original spacing and rail sizes without a DOM',async(
   keys:[{name:'D'},{name:'F'},{name:'J'},{name:'K'}]},settingsFocusFrame(wasm));
  assert.ok(calls.some(a=>a[0]==='moveTo'&&a[1]===230&&a[2]===40));
  assert.ok(calls.some(a=>a[0]==='lineTo'&&a[1]===460&&a[2]===70));
- assert.ok(calls.some(a=>a[0]==='lineTo'&&a[1]===380&&a[2]===200));
- assert.ok(calls.some(a=>a[0]==='arc'&&a[1]===260&&a[2]===230&&a[3]===4));
- assert.ok(calls.some(a=>a[0]==='arc'&&a[1]===420&&a[2]===250&&a[3]===4));
+ assert.ok(calls.some(a=>a[0]==='lineTo'&&a[1]===460&&a[2]===200));
+ assert.ok(calls.some(a=>a[0]==='arc'&&a[1]===276&&a[2]===230&&a[3]===4));
+ assert.ok(calls.some(a=>a[0]==='arc'&&a[1]===410&&a[2]===252&&a[3]===4));
  assert.ok(calls.some(a=>a[0]==='fillRect'&&a[1]===105&&a[2]===102.5&&a[3]===220&&a[4]===55));
 });
 

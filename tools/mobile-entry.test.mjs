@@ -162,7 +162,7 @@ test('mobile opens on the title, enters the original catalogue and plays four la
   await wait('settings');
   assert.equal(await page.getByRole('button',{name:/^hard/i}).isVisible(),false);
   await page.locator('#option-offset').fill('25');
-  assert.equal(await page.locator('#option-offset-readout').innerText(),'+25');
+  assert.equal(await page.locator('#option-offset-readout').innerText(),'+25 ms');
   await page.locator('#option-offset').fill('0');
   await page.locator('#option-speed').fill('5.5');
   assert.equal(await page.locator('#option-speed-readout').innerText(),'×5.5');

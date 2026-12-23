@@ -39,7 +39,7 @@ test('original SFX time preference preserves the ten-ms Scratch grid and writes 
  assert.deepEqual(JSON.parse(saved.get('rustlaser-audio-volume')),volumes);
  assert.deepEqual([volume.get('music'),volume.get('sfx')],[37,78]);
  const layout=settingsLayout(480,360,'scratch');
- assert.deepEqual(layout.controls['option-sfx-offset'],[360,240,120,20]);
+ assert.deepEqual(layout.controls['option-sfx-offset'],[350,240,120,28]);
  assert.ok(layout.controls['option-mode-native'][1]>267.5,'browser controls remain below the original SFX bar');
 });
 
@@ -82,7 +82,7 @@ for(const [engine,webkitMode] of [['Chromium',false],['WPE WebKit',true]])test(e
  const slider=page.getByRole('slider',{name:'SFX OFFSET',exact:true});
  const val=async(n)=>{
   await until(v=>document.getElementById('option-sfx-offset').valueAsNumber===v,n);
-  assert.equal(await page.locator('#option-sfx-offset-readout').textContent(),n>0?'+'+n:String(n));
+  assert.equal(await page.locator('#option-sfx-offset-readout').textContent(),(n>0?'+'+n:String(n))+' ms');
  };
  const atThumb=async x=>{
   // WebGL/Canvas readback can stall a page's tight waitForFunction polling.

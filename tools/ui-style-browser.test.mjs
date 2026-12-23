@@ -75,7 +75,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' UI Style redraws Opt
  const normal=await styleBox(title);assert.ok(normal.width>100);
  await painted('#picker-canvas',[[211,11,[170,204,255]]]);
  await saveShot('re-laser-chrome-picker-portrait');
- await tap('設定');await phase('settings');await tap('UI Style');
+ await tap('設定');await phase('settings');await tap('スタイル');
  await page.waitForFunction(()=>{
   const r=document.querySelector('[data-ui-style-choice="nodenote"]').getBoundingClientRect();
   return r.right<=innerWidth&&r.left>0&&r.width>100;
@@ -106,7 +106,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' UI Style redraws Opt
 
  await page.reload();await boot();await style('nodenote');
  await tap('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
- await tap('設定');await phase('settings');await tap('UI Style');await tap('Ne:Laser');
+ await tap('設定');await phase('settings');await tap('スタイル');await tap('Ne:Laser');
  await style('nelaser');await painted('#settings-canvas',[[25,100,[170,170,170]],[200,20,[255,255,255]]]);
  assert.deepEqual(await prefs(),['nelaser','re013']);
  await tap('閉じる');await phase('packs');await tap('Re:LASER');await phase('songs');

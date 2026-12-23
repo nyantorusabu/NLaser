@@ -51,8 +51,8 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' paints the runtime v
  const tap=name=>page.getByRole('button',{name,exact:true}).tap();
  const phase=value=>page.waitForFunction(x=>document.body.dataset.phase===x,value,{polling:70,timeout:20000});
  await tap('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
- await page.locator('#picker-settings').tap();await phase('settings');await tap('Resources');
- const resources=page.getByRole('region',{name:'Resources',exact:true});
+ await page.locator('#picker-settings').tap();await phase('settings');await tap('リソース');
+ const resources=page.getByRole('region',{name:'リソース',exact:true});
  await resources.waitFor();assert.deepEqual(await resources.getByRole('link').allTextContents(),credits);
  assert.equal(await resources.getByRole('link',{name:credits[1],exact:true}).getAttribute('href'),'https://scratch.mit.edu/projects/388537072/');
  for(const route of ['/original-art/NOTICE.txt','/game-sfx/NOTICE.txt']){
