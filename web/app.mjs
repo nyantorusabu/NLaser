@@ -2681,7 +2681,7 @@ function showAll(from=phase,trigger=null){
   button.dataset.mapKey=row.key;button.dataset.packageTitle=row.sourceLabel;
   button.dataset.subline=row.sourceLabel+(charts.length>1?' · '+charts.map(c=>c.difficulty).join('/'):'');
   button.dataset.editId=String(index+1);
-  if(editMode&&single)addPickerInfo(button,()=>openPickerInfo(row.song,single,'map',row.packId));
+  if(editMode)addPickerInfo(button,()=>openPickerInfo(row.song,single,'map',row.packId));
   return previewOnChoice(button,()=>{if(phase==='songs'&&allOpen)menuPreview.request(trackFor(row.song,row.packId,row.songIndex));});
  });
  if(editMode){
