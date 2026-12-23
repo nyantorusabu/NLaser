@@ -1852,3 +1852,158 @@ button; hit areas ≥44×44 pt / 48×48 dp.
   (banner-exchange timeout, 198.19.0.1:3128). Oracle cargo/build not run;
   node-side evidence above stands in. Live-browser check of Cascade's phone
   layout still outstanding (parent to arrange).
+
+## URGENT FIX follow-up — freeze returns on the published site (2026-12-23 16:34–17:xx JST)
+
+### Symptom (live-browser check 16:34–16:42 JST, two environments)
+Title loads fine (VER 0.1.0, plain wordmark, PRESS START, MUSIC/SFX), but
+after PRESS START the screen becomes a uniform solid light blue
+(`#A8C6E8`-ish) and Maps never appears — even after 60+ seconds, repeated
+clicks, Enter, reloads, taps, Space/Tab. DOM stays on the title (heading
+"Ne:Laser", PRESS START remain; MUSIC/SFX disappear from the DOM after the
+transition). Same symptom as the 05:39 JST freeze the user confirmed on a
+real device. A second live run (cloud-2, 16:43–16:51 JST, build `a4e36bc`,
+1920x959 landscape) DID complete the transition, but only after ~6 seconds
+of solid light-blue screen while frame observation continued. So it is not
+a hard infinite loop in all environments — it is a transition that depends
+on paint state and can stall indefinitely.
+
+### Root cause on `a4e36bc` — a NEW bug, not the c6cac23 loop returning
+Reproduced in headless Chromium against a local build of `a4e36bc` (phase
+stays `title` for 15 s, picker hidden, canvas centre rgba(170,204,255) =
+`#AACCFF`, rAF ~60/s and interval beats keep coming — main thread alive,
+not a microtask spin), with one PAGEERROR ~0.8 s after the click (exactly
+the exit duration): `Cannot create property 'textContent' on string ''` at
+`change (app.mjs:389:74)`, called from the start-click handler
+(`app.mjs:3386:3`).
+
+`web/app.mjs:389` at `a4e36bc`:
+`const change=(t)=>{const shown=phase==='settings'?'':t;status.textContent=shown;status.dataset.tone=noticeTone(shown);el('settings-status').textContent=phase==='settings'?t:'';};`
+`status` is a bare identifier with NO binding in the module, so in a
+browser it resolves to `window.status`, which is a **string** (`''` by
+default). `status.textContent = shown` throws a TypeError.
+
+The start handler (`app.mjs:3371-3386` at `a4e36bc`):
+`if(phase!=='title'||start.disabled)return; start.disabled=true; try{ if(beginTitleExit&&!await beginTitleExit())return; if(phase!=='title')return; change(''); showAll();}finally{start.disabled=false;}`
+Sequence: click → 0.8 s exit animation runs (blue disc expands, MUSIC/SFX
+hidden by `audioPanel.layout(..., visible=false)` during exit) →
+`beginTitleExit()` resolves true → `change('')` throws → `showAll()` never
+runs → phase stays `title`, picker never opens → `finally` re-enables
+start (matches `startDisabled=false` in the live check).
+
+Why the frame then persists forever: the title paint loop is dead by
+design after the terminal frame. The terminal branch in `paint()`
+(`web/title-stage.mjs`) sets `terminalPainted=true` and schedules one rAF
+that resolves the exit promise, but returns WITHOUT calling `queue()` —
+nothing re-queues paint, because normally `showAll()` →
+`setPhase('songs')` fires the title-stage MutationObserver → `paint()` →
+phase!=='title' → early return. With `showAll()` never running, phase
+stays `title` and nothing ever calls `paint()` again (observer only fires
+on `data-phase`/`data-screen-mode`/`data-ui-style` changes; ResizeObserver
+only on resize; focus/pointer listeners only on input), so the last
+presented frame — the terminal blue exit disc — persists indefinitely.
+That is why the freeze is paint-state dependent: any environment where
+the error path differs (or the exit promise resolves through a different
+timing) can let the transition complete, as the cloud-2 run did after
+~6 s, while others stall forever.
+
+The c6cac23 fix is intact in both builds (`web/picker-stage.mjs:762`
+guarded hidden write, `:854` rAF queue, `:855` observer). The Rust title
+code is untouched since c6cac23 (`src/title.rs`: `title_frame` exit
+returns Leaving for ms ≤ 800, Departed after; `title_exit_duration_ms()`
+= 800; the only `src/lib.rs` change since c6cac23 is the `8a5950a`
+link-tap judgment work, which does not touch title functions). The
+`drawOriginalArt` `getTransform().inverse()` path was ruled out
+(transform is never singular: `stageViewport` gives
+`unit = Math.min(w/480, h/360)`, sx=sy=unit, non-zero for non-zero
+viewports).
+
+### Fix status: already in the published build — no new code change for the freeze
+In `707dd36`, `change()` is fully deleted (only a comment at
+`app.mjs:386` mentions the deletion), no bare `status` uses remain, no
+`#status` element in `index.html`, and the start handler goes straight
+from `beginTitleExit()` to `showAll()` (`app.mjs:3371-3379`). That is the
+editor rebuild's toast deletion. Live `ne-build.json` shows gameCommit
+`707dd36` (verified 16:52 JST). The 6-second stall in the cloud-2 run is
+consistent with the deploy switching to `707dd36` mid-check (pin 16:38:35
+JST, deploy ~2–4 min; cloud-2 ran 16:43–16:51 JST) — the mechanism is not
+fully proven, only the timeline evidence. The live check that reported the
+freeze most likely ran against `a4e36bc` (pinned 16:31 JST), not
+`707dd36`.
+
+Verification in a clean `707dd36` worktree (local mirror of the live
+build, headless Chromium 540x1170): transition works — phase `title` →
+`songs` ~3 s after click, rAF ~60/s, picker not hidden, no errors,
+screenshot shows the Maps screen (19 rows, left rail with FILTER/PACK).
+Also works at 1920x959 (phase `songs` ~2 s after click).
+
+### Additional defect found during this verification — `build.sh` omits `editor-checks.mjs`
+The editor agent's Stance A verification (above) found the packed server
+404'd `web/editor-checks.mjs` and fixed `tools/package.mjs`'s asset list
+— but `build.sh` never copies the file into `web-dist/`, so the LIVE site
+still 404s it (confirmed by curl: `https://game.nyaitter.jp/play/013/editor-checks.mjs` → 404).
+`web/editor-stage.mjs:14` statically imports `./editor-checks.mjs`, so
+the editor cannot load at all on the published build. A systematic check
+of every static import against `build.sh`'s copy list found this as the
+only real omission (`original-index.mjs` is generated by
+`tools/original-pack.mjs` during `build.sh`; `cloud-settings` /
+`score-submission` in `package.mjs` are not `web/` files).
+
+Fix (this commit): add `web/editor-checks.mjs` to the `cp` list in
+`build.sh` (line 6, next to the other editor modules). One line, root
+cause: the file list is the single source of what ships, and the new
+module was added to the package list but not to the copy list.
+
+Verification after the fix (clean `707dd36` worktree, web-dist assembled
+from the live build's files + `editor-checks.mjs` from `web/`):
+- `node tools/package.mjs` exit 0, `dist/server/index.js` builds (before
+  the fix it failed: `ENOENT web-dist/editor-checks.mjs`).
+- Headless Chromium (local mirror, 540x1170): title → Maps, phase
+  `songs`, picker visible, no page errors; `await import('/editor-stage.mjs')`
+  in page context resolves: `EDITOR IMPORT OK:
+  EDITOR_FOCUS_ORDER,EDITOR_INVENTORY_KEY,EDITOR_SAMPLE_SEEN_PREFIX,EDITOR_TOOL_LABELS,EDIT_STYLE_LABEL,EDIT_STYLE_ORDER`.
+- Targeted node tests (title-landing, picker-stage, transitions,
+  picker-all-maps, original-picker-sort): 24 tests, 19 pass, 0 fail,
+  5 skipped (browser fixtures).
+- Full node suite (`node --test tools/*.test.mjs`): 730 tests, 492 pass,
+  3 fail, 235 skipped. The 3 fails are pre-existing, not regressions:
+  2x song-audio-grouping (known, identical on the `c6cac23` baseline)
+  and 1x `full-picker-design-browser.test.mjs`, which imports
+  `./settings-canvas-helper.mjs` — a file that exists only as an
+  uncommitted file in the shared checkout (settings agent's in-progress
+  work), never committed at `707dd36`.
+- `git diff --check` clean. Oracle cargo/build re-verification still
+  owed: ssh-2.nyaitter.jp unreachable via the egress proxy since ~15:20
+  JST (retried; banner-exchange timeout). Cover: `git diff
+  c6cac23..707dd36 -- src/` touches only the `8a5950a` link-tap judgment
+  work (cargo 37/37 measured on Oracle at that commit), and the `build.sh`
+  change is a copy-list line only.
+- Note: the VM was replaced mid-verification (service restart, `/tmp`
+  wiped); the worktree was recreated under `~/workspace/nlaser-freeze-wt`
+  and every verification step above was re-run there from scratch, with
+  identical results.
+
+### Publish (this commit)
+- Branch `muse/remediation-1222`: commit `a03b4fb` (build.sh fix + this
+  record), rebased onto origin HEAD `eb8ea17` (Canvas-title work: title,
+  nyaddon and replay-overlay controls drawn on Canvas, no HTML buttons;
+  `#start` removed, title tap is a Canvas pointer tap after the intro,
+  `titleReady` replaces the old `#start`-enabled readiness signal).
+  Re-verified on the rebased HEAD: `node tools/package.mjs` exit 0;
+  targeted tests 25 tests / 20 pass / 0 fail / 5 skipped; full suite 741
+  tests / 501 pass / 5 fail / 235 skipped — the 5 are the 2 pre-existing
+  song-audio-grouping, the 1 pre-existing `settings-canvas-helper.mjs`
+  import, and 2 flakes (`title-landing`, `replay-overlay-canvas`) that
+  pass 3/3 and 4/4 in isolation. Headless Chromium (local mirror,
+  540x1170): Canvas title tap after the intro (~6 s after `titleReady`;
+  a tap during the intro is ignored by design — `atTitle()` is false
+  until the intro finishes, which is why an early probe click showed
+  phase staying `title` with no error) → phase `songs`, picker visible,
+  no page errors; editor import still OK. Pushed to origin. Main stays
+  `3ffadb9`, legacy `013.nyaitter.jp` untouched.
+- NHub pin updated to `a03b4fb` (commit `<TBD>`), deploy run `<TBD>`.
+  Live: `ne-build.json` gameCommit `<TBD>`, `/play/013/` HTTP 200,
+  `editor-checks.mjs` HTTP 200.
+- Still owed: a live-browser title → Maps confirmation on the current
+  live build (parent to arrange; subagents cannot use the live browser),
+  and an end-to-end playthrough on a real device by the user.
