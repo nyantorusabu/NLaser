@@ -131,7 +131,7 @@ test('Chromium manages installed Packages and only removes their own records and
   // The store row is '譜面を探す' now; '公式スタジオ' was its old name.
   for(const id of ['file','store','id'])await waitNya(page,id);
   assert.equal((await nyaItem(page,'reset')).detail,'すべてのPackageを削除し初期状態に戻します');
-  assert.equal((await nyaItem(page,'select-delete')).detail,'選択したPackageを削除します');
+  assert.equal((await nyaItem(page,'select-delete')).detail,'選択したMapを削除します');
 
   const fx=()=>page.evaluate(()=>manageFx.filter(v=>v>.210&&v<.212).length);
   const beforeClick=await fx();
@@ -143,8 +143,8 @@ test('Chromium manages installed Packages and only removes their own records and
   await page.mouse.click(3,145);
   assert.equal(await fx(),beforeClick+1,'wheel and blank click do not play button_push');
 
-  await tapNya(page,'installed-local:a');
-  assert.equal((await nyaItem(page,'installed-local:a')).selected,true);
+  await tapNya(page,'installed-local:a:0');
+  assert.equal((await nyaItem(page,'installed-local:a:0')).selected,true);
   await tapNya(page,'review-delete');await heading('削除の確認').waitFor();
   await tapNya(page,'cancel-delete');await heading('選択して削除').waitFor();
   assert.ok((await storage()).packs.includes('local:a'),'cancel keeps the pack and files');

@@ -164,14 +164,18 @@ function scene(L,S,callbacks){
   y+=g;
   section('削除する','delete-heading');
   rows('reset','すべてリセット','すべてのPackageを削除し初期状態に戻します',()=>callbacks.confirm(null),{disabled:S.importing});
-  rows('select-delete','選択して削除','選択したPackageを削除します',callbacks.selectDelete,{disabled:S.importing||!S.packs.length});
+  rows('select-delete','選択して削除','選択したMapを削除します',callbacks.selectDelete,{disabled:S.importing||!S.packs.length});
  }
  if(S.page==='delete'){
   y=g;
+  // Deletion is per Map, not per Package: one row per song in each
+  // installed Pack, named by the song with the Pack as its detail.
   for(const pack of S.packs){
-   const selected=S.selection.has(pack.id);
-   rows('installed-'+pack.id,pack.title,'',()=>callbacks.toggle(pack.id),{
-    selected,fill:selected?palette.purple:palette.header,ink:selected?palette.white:palette.ink,
+   (pack.songs??[]).forEach((song,index)=>{
+    const key=pack.id+':'+index,selected=S.selection.has(key);
+    rows('installed-'+key,song.title,pack.title,()=>callbacks.toggle(key),{
+     selected,fill:selected?palette.purple:palette.header,ink:selected?palette.white:palette.ink,
+    });
    });
   }
   rows('review-delete','削除','',()=>callbacks.confirm([...S.selection]),{disabled:!S.selection.size});
@@ -179,7 +183,7 @@ function scene(L,S,callbacks){
  if(S.page==='confirm'){
   y=g;
   const reset=S.deletion===null;
-  label(reset?'追加したPackageと保存データを削除します。':`${S.deletion.length}件のPackageと保存データを削除します。`,m,y+16*u,width);y+=31*u;
+  label(reset?'追加したPackageと保存データを削除します。':`${S.deletion.length}件のMapと保存データを削除します。`,m,y+16*u,width);y+=31*u;
   if(reset){
    label('初期収録のPackageは残ります。',m,y+14*u,width);y+=29*u;
   }
@@ -383,8 +387,14 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
    selection=new Set();
    actions.go('delete');
   },
+  // Selection keys are '<packId>:<songIndex>' (the delete scene's Map
+  // rows); the trailing segment is the index, since Pack ids themselves
+  // contain ':'.
   toggle(id){
-   if(!listBeatmaps().some(pack=>pack.id===id))return;
+   const at=typeof id==='string'?id.lastIndexOf(':'):-1;
+   const pack=at>0?listBeatmaps().find(pack=>pack.id===id.slice(0,at)):null;
+   const index=at>0?Number(id.slice(at+1)):NaN;
+   if(!pack||!Number.isSafeInteger(index)||index<0||index>=pack.songs.length)return;
    if(selection.has(id))selection.delete(id);else selection.add(id);
    render();
   },
@@ -406,7 +416,7 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
     deleting=false;selection.clear();
     actions.go('import');message='削除しました。';render();
    }catch{
-    deleting=false;message='Packageを削除できませんでした。';render('apply-delete');
+    deleting=false;message=deletion===null?'Packageを削除できませんでした。':'Mapを削除できませんでした。';render('apply-delete');
    }
   },
   chooseFile(){if(!importing)chooseFile();},

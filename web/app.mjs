@@ -3603,6 +3603,71 @@ async function forgetBeatmaps(ids){
  // its integration hook can also forget this set of successfully removed IDs.
  return [...affected];
 }
+// Map-unit deletion (delete scene rows are '<packId>:<songIndex>'): drop
+// only the named songs from their Packs. A Pack left with songs keeps its
+// archive, recordings and glyphs (putPack is metadata-only); a Pack left
+// empty goes through the whole-Pack path. Audio and the active selection
+// follow the removed song's row.
+async function forgetBeatmapMaps(targets){
+ const byPack=new Map();
+ for(const target of targets??[]){
+  const at=typeof target==='string'?target.lastIndexOf(':'):-1;
+  if(at<=0)continue;
+  const packId=target.slice(0,at),index=Number(target.slice(at+1));
+  if(!packId||!Number.isSafeInteger(index)||index<0)continue;
+  if(!byPack.has(packId))byPack.set(packId,[]);
+  byPack.get(packId).push(index);
+ }
+ if(!byPack.size)return [];
+ ++importRequest;
+ const removed=[];
+ for(const [packId,indices] of byPack){
+  const pack=packs.get(packId);
+  if(!pack||!isImportedPackId(packId)||!Array.isArray(pack.songs))continue;
+  const victims=[...new Set(indices)].filter(i=>i<pack.songs.length).sort((a,b)=>b-a);
+  if(!victims.length)continue;
+  for(const index of victims){
+   const song=pack.songs[index];
+   // The audio key's row is the chart's songRow, or the song index when
+   // the song has no charts (fixture packs).
+   const row=Number.isSafeInteger(song?.charts?.[0]?.songRow)?song.charts[0].songRow:index;
+   const track=packTrackIdentity(packId,song,index);
+   if(track){
+    songAudio.delete(track.id);
+    void removeSongAudio(track.id).catch(()=>{});
+   }
+   for(const key of [...songAudio.keys()]){
+    try{const tuple=JSON.parse(key);if(tuple[0]===packId&&tuple[1]===row)songAudio.delete(key);}catch{}
+   }
+   if(pack.packageMaps){
+    if(Array.isArray(pack.packageMaps))pack.packageMaps[row]=undefined;
+    else if(typeof pack.packageMaps==='object')delete pack.packageMaps[row];
+   }
+   if(trackPackId(trackDecode?.id)===packId){
+    try{const tuple=JSON.parse(trackDecode.id);if(tuple[1]===row)discardTrackDecode();}catch{}
+   }
+   if(activePack===packId&&(selectedSong===song||selectedSong?.title===song?.title)){
+    selectedSong=null;selectedTrack=null;
+   }
+   if(activePack===packId&&(browsing===song||browsing?.title===song?.title))browsing=null;
+   pack.songs.splice(index,1);
+   removed.push(packId+':'+index);
+  }
+  if(pack.songs.length){
+   try{await putPack(pack);}catch{}
+  }else{
+   await deleteBeatmapPacks([packId]);
+   packs.delete(packId);sessionPacks.delete(packId);allFilter.delete(packId);
+   for(const key of songAudio.keys())if(trackPackId(key)===packId)songAudio.delete(key);
+   if(activePack===packId){
+    activePack=null;songs=[];browsing=null;selectedSong=null;selectedTrack=null;
+    setImportedGlyphs();
+   }
+  }
+ }
+ menuPreview.stop();
+ return removed;
+}
 const importRoot=el('nyaddon');
 if(importRoot?.querySelector?.('canvas')?.getContext&&globalThis.MutationObserver){
  const {mountBeatmapImport}=await import('./nyaddon-stage.mjs');
@@ -3610,7 +3675,9 @@ if(importRoot?.querySelector?.('canvas')?.getContext&&globalThis.MutationObserve
   sfx:canvasSfx,
   getWasm:()=>wasm,
   listBeatmaps:()=>[...packs.values()].filter(pack=>isImportedPackId(pack.id)),
-  deleteBeatmaps:forgetBeatmaps,
+  // The delete scene confirms Map keys ('<packId>:<songIndex>') or null
+  // for reset-all; Map keys go to the per-Map path, null stays Pack-wide.
+  deleteBeatmaps:ids=>ids===null?forgetBeatmaps(null):forgetBeatmapMaps(ids),
   show(){++selectionGeneration;setPhase('nyaddon');},
   hide(imported=false){
    if(imported){setPhase('songs');return;}

@@ -71,7 +71,7 @@ try{
  await tap('Manage Mapsを開く');await heading('Manage Maps');
  await tap('Package一覧に戻る');await p.getByRole('group',{name:'Package一覧',exact:true}).waitFor();
  await tap('Manage Mapsを開く');await heading('Manage Maps');
- await tap('選択して削除');await tap('Package A');await tap('削除');await heading('削除の確認');
+ await tap('選択して削除');await tap('Common');await tap('削除');await heading('削除の確認');
  await tap('キャンセル');await heading('選択して削除');assert.ok((await storage()).packs.includes('local:a'));
  await tap('削除');await tap('削除する');await heading('Manage Maps');
  const selected=await storage(),track=id=>JSON.stringify([id,0,'Common',120,0]);

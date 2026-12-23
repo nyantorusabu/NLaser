@@ -117,17 +117,30 @@ test('nyaddon hit test finds rows, the back button, and nothing outside',()=>{
  assert.equal(nyaddonHit(L,segments,0,gx+gw/2,gy+gh/2+L.head),null);
 });
 
-test('nyaddon delete scene selects packs and enables the review row',()=>{
+test('nyaddon delete scene selects Maps and enables the review row',()=>{
  const L=nyaddonLayout(480,360);
- const packs=[{id:'a',title:'Pack A'},{id:'b',title:'Pack B'}];
- const segments=nyaddonScene(L,importSpec({page:'delete',packs,selection:new Set(['a'])}),importCallbacks());
+ const packs=[{id:'a',title:'Pack A',songs:[{title:'Song A1',charts:[]},{title:'Song A2',charts:[]}]},
+  {id:'b',title:'Pack B',songs:[{title:'Song B1',charts:[]}]}];
+ const segments=nyaddonScene(L,importSpec({page:'delete',packs,selection:new Set(['a:1'])}),importCallbacks());
  const rows=segments.content.filter(i=>i.id.startsWith('installed-'));
- assert.deepEqual(rows.map(i=>i.id),['installed-a','installed-b']);
- assert.equal(rows[0].selected,true);
- assert.equal(rows[1].selected,false);
- assert.equal(rows[0].fill,'#6666ff');
+ assert.deepEqual(rows.map(i=>i.id),['installed-a:0','installed-a:1','installed-b:0']);
+ assert.deepEqual(rows.map(i=>i.name),['Song A1','Song A2','Song B1']);
+ assert.deepEqual(rows.map(i=>i.detail),['Pack A','Pack A','Pack B']);
+ assert.equal(rows[0].selected,false);
+ assert.equal(rows[1].selected,true);
+ assert.equal(rows[1].fill,'#6666ff');
  const review=segments.content.find(i=>i.id==='review-delete');
  assert.equal(review.disabled,false);
  const [rx,ry,rw,rh]=review.rect;
  assert.equal(nyaddonHit(L,segments,0,rx+rw/2,ry+rh/2+L.head)?.id,'review-delete');
+});
+
+test('nyaddon confirm scene counts Maps for a Map deletion',()=>{
+ const L=nyaddonLayout(480,360);
+ const segments=nyaddonScene(L,importSpec({page:'confirm',deletion:['a:0','a:1']}),importCallbacks());
+ const labels=segments.content.filter(i=>i.text!==undefined).map(i=>i.text);
+ assert.ok(labels.includes('2件のMapと保存データを削除します。'));
+ const reset=nyaddonScene(L,importSpec({page:'confirm',deletion:null}),importCallbacks());
+ const resetLabels=reset.content.filter(i=>i.text!==undefined).map(i=>i.text);
+ assert.ok(resetLabels.includes('追加したPackageと保存データを削除します。'));
 });
