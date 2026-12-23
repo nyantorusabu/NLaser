@@ -2317,7 +2317,7 @@ function decodeTrack(track){
 async function renderAudioChoice(){
   const track=settingsOrigin?.track;
   const context=el('music-context'), actions=el('music-actions'), name=el('music-name'), remove=el('music-remove');
-  context.textContent=track?[track.title,settingsOrigin.trackSource].filter(Boolean).join(' · '):'曲を選んでから音源を指定';
+  context.textContent=track?[track.title,settingsOrigin.trackSource].filter(Boolean).join(' · '):'設定を閉じて選曲画面で曲を選び、音源を指定します';
   actions.hidden=!track;name.textContent='';remove.hidden=true;
   if(!track)return;
   const record=await audioRecord(track.id);
@@ -3632,7 +3632,10 @@ function setOffset(input,persist=true){
  const value=Math.max(-500,Math.min(500,Number(input)||0));
  const display=value>0?'+'+value:String(value);
  offsetInput.value=settingsOffset.value=String(value);
- el('offset-readout').textContent=el('option-offset-readout').textContent=display;
+ el('offset-readout').textContent=display;
+ // The settings readout carries the unit; the picker stepper keeps the
+ // bare number it has always shown.
+ el('option-offset-readout').textContent=display+' ms';
  if(persist)try{globalThis.localStorage?.setItem('rustlaser-offset',String(value));}catch{}
 }
 function setSpeed(value,persist=true){

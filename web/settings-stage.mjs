@@ -9,7 +9,7 @@ import {MIN_SCROLL_SPEED,MAX_SCROLL_SPEED,SCROLL_SPEED_STEP,normalizeScrollSpeed
 // Cartesian Scratch coordinates to the shared Canvas stage's top-left.
 import {PICK_COLORS,NODE_CHROME,nodeLabel,glyph,focus,plainText,uiStageViewport} from './picker-stage.mjs';
 // 389 authored units including the seven gaps: the right edge tracks the mode row.
-const TABS=[['settings-screen','画面',35],['settings-touch','タッチ',43],['settings-display','表示',35],['settings-system','システム',49],['settings-files','音源',35],['settings-ui-style','UI Style',48],['settings-account','アカウント',58],['settings-resources','Resources',58]];
+const TABS=[['settings-screen','画面',35],['settings-touch','タッチ',43],['settings-display','表示',35],['settings-system','システム',49],['settings-files','音源',35],['settings-ui-style','スタイル',48],['settings-account','アカウント',58],['settings-resources','リソース',58]];
 const MODES=[['scratch','4:3'],['native','フル']];
 const {blue,white,side,active}=PICK_COLORS;
 const ink='#25324d';
@@ -61,33 +61,23 @@ export function settingsLayout(w,h,mode='scratch',{safeBottomPx=0,safeTopPx=0}={
  // layout as 4:3 with blank space below the last row.
  const contentTop=35+safeTop;
  const contentBottom=tall?Math.max(285,Math.max(303,tabsY)-18):285;
- // Keep the authored stacked GAME/VOICE groups and key targets. Only the
- // horizontal tracks grow; the SFX-offset spur stays a right-edge control.
+ // Every slider track ends on one shared right edge: the authored 4:3
+ // edge (460) plus Full's extra width. The old per-bar lengths left the
+ // OFFSET/SPEED edge 80 units past MUSIC/SFX, and the SFX OFFSET spur
+ // ran past both; the tall-mode trims that papered over this are gone.
+ const rightEdge=460+dx;
  const placedBars=Object.fromEntries(Object.entries(bars).map(([id,bar])=>{
-  const spur=id==='option-sfx-offset';
-  const placed={...bar,x:bar.x+dx*(spur?1:.5),length:bar.length+(spur?0:dx),y:bar.y};
-  if(tall&&dx===0){
-   if(spur){
-    // Preserve the authored left anchor (spur left = 370, aligned 10 units
-    // inside SFX's right end) and y, trimming only the overflowing right cap.
-    const left=placed.x-placed.length/2;
-    placed.length=81;placed.x=left+placed.length/2;
-   }else if(placed.x+placed.length/2>430){
-    // OFFSET and SPEED keep their authored left edge while their round cap
-    // regains the same right margin as the rest of the Full content.
-    placed.x-=6;placed.length-=12;
-   }
-  }
-  return [id,placed];
+  if(id==='option-sfx-offset')return [id,{...bar,x:rightEdge-50,length:100,y:bar.y}];
+  const length=rightEdge-230;
+  return [id,{...bar,x:230+length/2,length,y:bar.y}];
  }));
  const controls={'settings-close':[0,0,50,height]};
- for(const [id,{x,y,length}] of Object.entries(placedBars))controls[id]=[x-length/2-10,y-15,length+20,20];
+ for(const [id,{x,y,length}] of Object.entries(placedBars))controls[id]=[x-length/2-10,y-15,length+20,28];
  for(let i=0;i<4;i++)controls['rebind-'+(i+1)]=[120+50*i,120,40,40];
- const addRow=(items,id,y,h)=>{
-  const col=(width-81)/items.length;
-  for(const [i,[key]] of items.entries())controls[id(key)]=[80+col*i,y,col-10,h];
- };
- addRow(MODES,key=>'option-mode-'+key,271,30);
+ // The screen-mode row carries its own heading, so its buttons start past
+ // the heading and still end at the shared 11-unit right margin.
+ const modeX0=150,modeRight=width-11,modeW=(modeRight-modeX0-10)/2;
+ MODES.forEach(([value],i)=>{controls['option-mode-'+value]=[modeX0+i*(modeW+10),271,modeW,30];});
  // Keep the authored labels intact at 4:3; Full distributes only extra width.
  let tabX=80;
  for(const [id,,base] of TABS){
@@ -120,7 +110,7 @@ export function drawOptionButton(ctx,x,y,w,h,color){
  ctx.closePath();
  ctx.fill();
 }
-function drawSlider(ctx,{x,y,length,label},part,width,full,flat,trimmed=false){
+function drawSlider(ctx,{x,y,length,label},part,width,full,flat){
  const paintSpan=(x1,x2,y,size,color)=>{
   if(flat){ctx.fillStyle=color;ctx.fillRect(x1,y-size/2,x2-x1,size);}
   else roundedStroke(ctx,x1,x2,y,size,color);
@@ -128,22 +118,43 @@ function drawSlider(ctx,{x,y,length,label},part,width,full,flat,trimmed=false){
  const {blue,white,side,active,ink:foreground='#fff'}=flat?NODE_CHROME:PICK_COLORS;
  const text=flat?nodeLabel:glyph;
  const left=x-length/2,right=left+length,marker=left+length*(part?.ratio??0);
+ let lineLeft=left,lineRight=right,lineY=y-5,valueY=y+6,valueSize=8;
  if(label){
   paintSpan(left-30,right,y,25,blue);
   paintSpan(left-115,left-30,y,25,side);
   text(ctx,label,left-116+(flat?5:0),y,12,88);
  }else{
   // OPTION.draw jv/jx/jy and its titleless jA bar: a small side spur.
-  const spurLeft=left,spurRight=trimmed?Math.min(width-29,left+length):Math.min(width-16,left+110);
-  paintSpan(spurLeft,spurRight,y,30,white);
-  paintSpan(spurLeft,spurRight,y,25,blue);
+  // Pill, marker line, dot and value all share the spur's own span, so
+  // nothing runs past the sliders' common right edge; the pill is thin
+  // and sits 2 units low, so it clears the SFX pill on the row above.
+  const spurLeft=left,spurRight=left+length;
+  paintSpan(spurLeft,spurRight,y+2,16,white);
+  paintSpan(spurLeft,spurRight,y+2,12,blue);
   // This game-only caption must not cross the SFX rail on the preceding row.
-  text(ctx,'SFX OFFSET',left-19,y,8.25,95,'right',flat?foreground:ink);
+  text(ctx,'SFX OFFSET',left-19,y+2,8.25,95,'right',flat?foreground:ink);
+  lineLeft=spurLeft;lineRight=spurRight;lineY=y-3;valueY=y+5;valueSize=10;
  }
- paintSpan(left,right,y-5,4,flat?foreground:active);
- dot(ctx,marker,y-5,6,flat?foreground:active);dot(ctx,marker,y-5,4,white);
- text(ctx,part?.text,x,y+6,label?8:11.25,110,'center',foreground);
+ paintSpan(lineLeft,lineRight,lineY,4,flat?foreground:active);
+ dot(ctx,marker,lineY,6,flat?foreground:active);dot(ctx,marker,lineY,4,white);
+ text(ctx,part?.text,x,valueY,valueSize,110,'center',foreground);
 }
+// Focus/hover explanations for the screen tab, shown on the hint line in
+// place of the short WASM caption. Units are ms, and each offset says
+// which way + moves it.
+const SETTINGS_EXPLANATIONS={
+ 'option-offset':'OFFSET：タイミングをms単位で調整。＋で判定が遅く、−で早くなります',
+ 'option-speed':'SPEED：ノートの流れる速さを調整します',
+ 'option-music':'MUSIC：曲の音量を調整します',
+ 'option-sfx':'SFX：効果音の音量を調整します',
+ 'option-sfx-offset':'SFX OFFSET：効果音のタイミングをms単位で調整。＋で遅く、−で早く',
+ 'rebind-1':'レーン1のキー：タップしてから新しいキーを押すと変更できます',
+ 'rebind-2':'レーン2のキー：タップしてから新しいキーを押すと変更できます',
+ 'rebind-3':'レーン3のキー：タップしてから新しいキーを押すと変更できます',
+ 'rebind-4':'レーン4のキー：タップしてから新しいキーを押すと変更できます',
+ 'option-mode-scratch':'4:3：元の画面比率で表示します',
+ 'option-mode-native':'フル：画面いっぱいに表示します',
+};
 export function drawSettings(ctx,L,state,chrome){
  const {width,height,controls}=L;
  const flat=state.uiStyle==='nodenote';
@@ -171,7 +182,7 @@ export function drawSettings(ctx,L,state,chrome){
   drawOriginalArt(ctx,'option-voice',audioX+5,audioHeadingY,400,{color:side});
   roundedStroke(ctx,100,lineEnd,gameY,4,side);
   roundedStroke(ctx,audioX+22,lineEnd,audioHeadingY,4,side);
-  for(const [id,bar] of Object.entries(L.bars))drawSlider(ctx,bar,state.timing.find(part=>part.id===id),width,L.mode==='native',flat,Boolean(L.tall));
+  for(const [id,bar] of Object.entries(L.bars))drawSlider(ctx,bar,state.timing.find(part=>part.id===id),width,L.mode==='native',flat);
   const keysY=controls['rebind-1'][1];
   ctx.fillStyle=blue;ctx.fillRect(105,keysY-17.5,220,55);
   text(ctx,'KEYBINDS',120,keysY-9,9,198);
@@ -182,7 +193,13 @@ export function drawSettings(ctx,L,state,chrome){
    const size=Array.from(name).length===1?(focused?chrome.keySize:32):14;
    text(ctx,name,x+w/2,y+h/2,size,36,'center',flat?inkColor:selected||focused?white:active);
   }
+  // The timing group and the keybinds each carry one short note: which
+  // way OFFSET moves the judgment, and that a key can be changed by
+  // tapping it first. Both sit in the gaps between the authored rows.
+  text(ctx,'＋にすると判定が遅くなり、−にすると早くなります',L.bars['option-speed'].x,93,7.5,260,'center',inkColor);
+  text(ctx,'タップしてから新しいキーを押すと変更できます',215,168,7.5,220,'center',inkColor);
   // Existing browser-only modes are below the originals, not in their place.
+  text(ctx,'画面モード',80,controls['option-mode-scratch'][1]+15,9,60,'left',inkColor);
   for(const [value,label] of MODES){
    const [x,y,w,h]=controls['option-mode-'+value],selected=state.mode===value;
    control(x,y,w,h,selected);
@@ -191,8 +208,13 @@ export function drawSettings(ctx,L,state,chrome){
  } else {
   const topShift=L.tall?(L.safeTop??0):0;
   roundedStroke(ctx,101,lineEnd,27+topShift,4,side);
-  const heading=({'settings-touch':'TOUCH','settings-display':'DISPLAY','settings-system':'SYSTEM','settings-account':'ACCOUNT','settings-resources':'RESOURCES','settings-ui-style':'UI STYLE'})[state.tab]??'AUDIO';
-  text(ctx,heading,78,12+topShift,8.5,78,'center',flat?NODE_CHROME.white:inkColor);
+  // The heading starts clear of the left return band: left-aligned at the
+  // content edge, or past the band when the band runs wider than that.
+  // Headings use the same Japanese as the tabs, never the English the
+  // tabs used to mix in.
+  const heading=({'settings-touch':'タッチ','settings-display':'表示','settings-system':'システム','settings-account':'アカウント','settings-resources':'リソース','settings-ui-style':'スタイル'})[state.tab]??'音源';
+  const headingX=Math.max(78,(chrome.railWidth??0)+10);
+  text(ctx,heading,headingX,12+topShift,8.5,156,'left',flat?NODE_CHROME.white:inkColor);
   const [x,y,w,h]=L.options;
   ctx.save();ctx.beginPath();ctx.rect(x,y,w,h);ctx.clip();
   for(const row of state.rows){
@@ -215,6 +237,17 @@ export function drawSettings(ctx,L,state,chrome){
    if(row.focus)focus(ctx,rx,ry,rw,rh);
   }
   ctx.restore();
+  // A panel taller than its viewport is scrollable; show it with a slim
+  // scrollbar at the content's right edge, or the bottom rows read as cut
+  // off with no way to reach them.
+  const scroll=state.scroll;
+  if(scroll&&scroll.client>0&&scroll.height>scroll.client+1){
+   const trackX=x+w-6,trackW=4;
+   ctx.save();ctx.globalAlpha=.3;ctx.fillStyle=side;ctx.fillRect(trackX,y,trackW,h);ctx.restore();
+   const thumbH=Math.max(24,h*scroll.client/scroll.height);
+   const thumbY=y+(h-thumbH)*(scroll.top/Math.max(1,scroll.height-scroll.client));
+   ctx.save();ctx.fillStyle=flat?NODE_CHROME.active:active;ctx.fillRect(trackX,thumbY,trackW,thumbH);ctx.restore();
+  }
  }
  for(const [id,label] of TABS){
   const [x,y,w,h]=controls[id];
@@ -234,7 +267,9 @@ export function drawSettings(ctx,L,state,chrome){
  // The hint line sits below the content in 4:3; in tall Full it rides just
  // above the bottom tab row instead of floating mid-stage.
  const captionY=L.captionY??345;
+ const explanation=state.captionId?SETTINGS_EXPLANATIONS[state.captionId]:null;
  if(state.status)text(ctx,state.status,276,captionY,10,396,'center',inkColor);
+ else if(explanation)text(ctx,explanation,chrome.captionX??276,captionY,10,425,'center',flat?inkColor:active);
  else if(chrome.caption)text(ctx,chrome.caption,chrome.captionX,captionY,captionSize,425,'center',flat?inkColor:active);
 }
 // UI.slider (am/an): drag speed or SFX offset along its authored inner
@@ -282,7 +317,7 @@ function bindCacheRestart(get){
  const showConfirm=armed=>{
   start.hidden=armed;
   confirm.hidden=cancel.hidden=!armed;
-  description.textContent=armed?'本体のキャッシュを削除して再起動します。':'譜面・記録・設定は消えません。';
+  description.textContent=armed?'本体のキャッシュを削除して再起動します。':'キャッシュだけを削除します。譜面・記録・設定は消えません。';
  };
  start.addEventListener('click',()=>{
   if(busy)return;
@@ -325,7 +360,7 @@ export function mountSettingsStage(root,canvas,getWasm,{getProfileSources}={}){
  });
  function refreshSfxTiming(value){
   timingControl.value=String(value);
-  get('option-sfx-offset-readout').textContent=value>0?'+'+value:String(value);
+  get('option-sfx-offset-readout').textContent=(value>0?'+'+value:String(value))+' ms';
  }
  if(timingControl){
   refreshSfxTiming(sfxTiming.get());
@@ -398,7 +433,7 @@ export function mountSettingsStage(root,canvas,getWasm,{getProfileSources}={}){
   ctx.fillStyle=white;ctx.fillRect(0,0,w,h);
   ctx.translate(L.px,L.py);ctx.scale(L.sx,L.sy);
   drawSettings(ctx,L,{tab:current,mode:checked?.value,rows,status:get('settings-status').textContent,
-   focus:focused,uiStyle:document.body.dataset.uiStyle,
+   focus:focused,captionId:focusPart,scroll:panel?{top:panel.scrollTop,height:panel.scrollHeight,client:panel.clientHeight}:null,uiStyle:document.body.dataset.uiStyle,
    keys:[1,2,3,4].map(i=>{const el=buttons['rebind-'+i];return {name:el.textContent,selected:el.getAttribute('aria-pressed')==='true'};}),
    timing:Object.keys(bars).map(id=>{const el=buttons[id];return {id,
     text:get(id+'-readout').textContent,ratio:Math.max(0,Math.min(1,(el.value-el.min)/(el.max-el.min)))};}),

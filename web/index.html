@@ -106,9 +106,9 @@
     <button id="settings-display" aria-controls="settings-display-panel" aria-pressed="false">表示</button>
     <button id="settings-system" type="button" aria-controls="settings-system-panel" aria-pressed="false">システム</button>
     <button id="settings-files" aria-controls="settings-files-panel" aria-pressed="false">音源</button>
-    <button id="settings-ui-style" aria-controls="settings-ui-style-panel" aria-pressed="false">UI Style</button>
+    <button id="settings-ui-style" aria-controls="settings-ui-style-panel" aria-pressed="false">スタイル</button>
     <button id="settings-account" type="button" aria-controls="settings-account-panel" aria-pressed="false">アカウント</button>
-    <button id="settings-resources" type="button" aria-controls="settings-resources-panel" aria-pressed="false">Resources</button>
+    <button id="settings-resources" type="button" aria-controls="settings-resources-panel" aria-pressed="false">リソース</button>
    </nav>
    <div id="settings-panels" class="settings-panels">
     <section id="settings-view-panel" class="settings-panel" aria-labelledby="settings-screen">
@@ -139,17 +139,27 @@
     </section>
     <section id="settings-touch-panel" class="settings-panel options" aria-labelledby="settings-touch" hidden>
      <button id="option-touch-enabled" type="button" aria-label="タップ操作" aria-pressed="true">タップ操作：オン</button>
+     <p class="option-readout">オフにすると画面タップが効かなくなります</p>
      <button id="option-touch-fixed" type="button" aria-pressed="true" aria-description="デフォルトのライン配置で固定します">固定</button>
+     <p class="option-readout">レーンの境目は元の配置のままです</p>
      <button id="option-touch-equal" type="button" aria-pressed="false" aria-description="均等な幅で固定します">等幅固定</button>
+     <p class="option-readout">4レーンを画面幅で均等に分けます</p>
      <button id="option-touch-note" type="button" aria-pressed="false" aria-description="画面に見えているノートを直接タップします。長押しはノートに続く線を指で追います">ノート</button>
+     <p class="option-readout">見えているノートを直接タップします。長押しで線を追います</p>
     </section>
     <section id="settings-display-panel" class="settings-panel options" aria-labelledby="settings-display" hidden>
      <button id="option-judge-display" type="button" aria-label="判定表示モード" aria-description="Just：標準／E/LJust：Just幅の外側3分の2をEJust・LJustで表示／Ms：ミリ秒誤差を表示／Per：Just%を表示">判定表示：Just</button>
+     <p class="option-readout">Just＝標準、E/LJust＝外側表示、Ms＝誤差ms、Per＝Just%</p>
      <button id="option-judge-color" type="button" aria-label="判定カラー表示" aria-pressed="false" aria-description="NJust 紫、EJust/LJust 緑、Far 黄色、Miss 赤で判定を色分けします">判定カラー：オフ</button>
+     <p class="option-readout">NJust紫、EJust/LJust緑、Far黄、Miss赤で色分けします</p>
      <button id="option-njust-display" type="button" aria-label="NJust 表示" aria-pressed="false" aria-description="Just幅の内側3分の1をNJust（判定テキストはJust、色は紫）として区別し、リザルトにNJUST行、タイミングバーに紫のNJust帯を追加します">NJust 表示：オフ</button>
+     <p class="option-readout">Just幅の内側3分の1をNJustとして区別します</p>
      <button id="option-just-percent" type="button" aria-label="Just% 表示" aria-pressed="false" aria-description="プレイ中のJust%とリザルトのJust%を表示します">Just% 表示：オフ</button>
+     <p class="option-readout">プレイ中とリザルトにJust%を表示します</p>
      <button id="option-timing-bar" type="button" aria-label="タイミングバー 表示" aria-pressed="false" aria-description="プレイ中にタイミング誤差バーを表示します">タイミングバー：オフ</button>
+     <p class="option-readout">プレイ中にタイミング誤差バーを表示します</p>
      <button id="option-initial-count" type="button" aria-label="開始前4カウント" aria-pressed="false" aria-description="最初のノーツの4拍前から、タップ音と中央上部の数字でお知らせします">開始前4カウント：オフ</button>
+     <p class="option-readout">最初のノーツの4拍前から音と数字でお知らせします</p>
     </section>
     <section id="settings-system-panel" class="settings-panel options" aria-labelledby="settings-system" hidden>
      <div id="migration-profile-section">
@@ -165,8 +175,8 @@
       <button id="migration-profile-cancel" type="button" hidden>キャンセル</button>
       <button id="migration-profile-reload" type="button" hidden>移行後に再読み込み</button>
      </div>
-     <p id="cache-description" class="option-readout">譜面・記録・設定は消えません。</p>
-     <button id="option-clear-cache" type="button" aria-describedby="cache-description">Clear Cache</button>
+     <p id="cache-description" class="option-readout">キャッシュだけを削除します。譜面・記録・設定は消えません。</p>
+     <button id="option-clear-cache" type="button" aria-describedby="cache-description">キャッシュを削除</button>
      <button id="confirm-clear-cache" type="button" hidden>削除して再起動</button>
      <button id="cancel-clear-cache" type="button" hidden>キャンセル</button>
      <button id="option-replay-video" type="button">リプレイ動画の画質：360p</button>
@@ -182,6 +192,7 @@
     <section id="settings-ui-style-panel" class="settings-panel options" aria-labelledby="settings-ui-style" hidden>
      <button type="button" data-ui-style-choice="nelaser" aria-pressed="true">Ne:Laser</button>
      <button type="button" data-ui-style-choice="nodenote" aria-pressed="false">NODENOTE</button>
+     <p class="option-readout">画面の見た目をNe:LaserとNODENOTEで切り替えます</p>
     </section>
     <section id="settings-files-panel" class="settings-panel options" aria-labelledby="settings-files" hidden>
      <p id="music-context"></p>
