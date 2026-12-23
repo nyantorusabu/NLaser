@@ -53,8 +53,11 @@ test('Note mode cannot get a start ticket or masquerade as supported replay on s
  assert.equal(await beginMapScore(fingerprint,{noteTouch:true,fetcher:mock}),null);
  assert.equal(await beginMapScore(fingerprint,{fetcher:mock}),null);
  assert.equal(await beginMapScore(fingerprint,{noteTouch:false}),null);
- const note={...clean(),version:2,judgeVersion:'ne013-judge-note-v4',frames:[[0,0,0,[0],[1]],[1700,0,0]]};
+ const note={...clean(),version:2,judgeVersion:'ne013-judge-note-v5',frames:[[0,0,0,[0],[1]],[1700,0,0]]};
  assert.equal(replayCanSubmitScore(note),false);
+ const legacyNote4={...note,judgeVersion:'ne013-judge-note-v4'};
+ assert.equal(validateReplay(legacyNote4),true,'v4 note recordings stay playable');
+ assert.equal(replayCanSubmitScore(legacyNote4),false,'v4 note recordings stay unsubmittable');
  const legacyNote={...note,judgeVersion:'ne013-judge-note-v3'};
  assert.equal(validateReplay(legacyNote),true,'v3 note recordings stay playable');
  assert.equal(replayCanSubmitScore(legacyNote),false,'v3 note recordings stay unsubmittable');

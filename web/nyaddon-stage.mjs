@@ -158,7 +158,7 @@ function scene(L,S,callbacks){
  if(S.page==='import'){
   y=g;
   section('追加する','add-heading');
-  rows('file','ファイルを選ぶ','.rlmap / .rmpack / .rlpack / .zip / .sb3',callbacks.chooseFile,{disabled:S.importing});
+  rows('file','ファイルを選ぶ','.rlmap / .rmpack / .rlpack / .zip / .sb3 / .ndnt',callbacks.chooseFile,{disabled:S.importing});
   rows('store','譜面を探す','Ne:Hub・Scratch',()=>callbacks.go('store'),{disabled:S.importing});
   rows('id','ScratchプロジェクトURL','',()=>callbacks.go('id'),{disabled:S.importing});
   y+=g;

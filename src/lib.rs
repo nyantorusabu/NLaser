@@ -76,6 +76,10 @@ struct Engine {
     // them to completion, so their targets score JUST at their times even
     // though the finger is gone. Indexed by edge, like touch_started_in.
     tap_held: Vec<bool>,
+    // NODENOTE lenient spans (t0Ms, t1Ms, lane0, lane1): while a lenient
+    // long's band overlaps the pressed lane, pure taps on that lane grade
+    // JUST within +/-100ms. Fed per chart; empty for every other chart.
+    lenient_spans: Vec<(f64,f64,f64,f64)>,
 }
 impl Engine {
     fn configure(&mut self, bpm: f64, offset: f64) {
@@ -333,21 +337,47 @@ impl Engine {
         // handled notes are never candidates.
         self.notes.get(i).is_some_and(|n| !n.handled && (self.incoming_open.get(i)==Some(&0) || !self.links.incoming[i].is_empty()))
     }
-    fn manual_hit(&mut self,i:usize,t:f64,on_moving_link:bool,touch:bool) {
+    fn manual_hit(&mut self,i:usize,t:f64,on_moving_link:bool,touch:bool,lenient:bool) {
         let n=self.notes[i];
         let dt=t-n.time;
         let head=n.head||!self.links.outgoing[i].is_empty();
-        let kind=if dt.abs()>FAR {4}
+        // A lenient press grades JUST within the FAR window and never
+        // feeds the offset average: the original records no timing error
+        // for a relaxed tap (judgeSession records errMs null).
+        let kind=if lenient && dt.abs()<=FAR {1}
+            else if dt.abs()>FAR {4}
             else if head||on_moving_link||dt.abs()<=JUST {1}
             else if dt<0. {2} else {3};
         if kind==4 {self.miss_note(i,t);}
         else {
             self.notes[i].state=kind;
             self.notes[i].handled=true;
-            self.offset_average.observe_manual_hit(n.time-self.offset,t-self.offset);
-            self.score(i,kind,dt,i,1);
+            if !lenient {self.offset_average.observe_manual_hit(n.time-self.offset,t-self.offset);}
+            self.score(i,kind,if lenient {0.} else {dt},i,1);
             if head {self.start_links(i,t,touch);}
         }
+    }
+    // NODENOTE isLenientLongPress: the band of a lenient long (its segment
+    // over [t-100ms, t+100ms]) overlaps key k's lane region (center k+1,
+    // +/-0.75 lane, inclusive of the epsilon). Same-beat spans have t0==t1
+    // and band over their full x range while |t-t0|<=100ms.
+    fn lenient_for_key(&self,k:usize,t:f64)->bool {
+        let (lo,hi)=(k as f64+1.-0.75-1e-6,k as f64+1.+0.75+1e-6);
+        for &(t0,t1,l0,l1) in &self.lenient_spans {
+            if t<t0-100. || t>t1+100. {continue}
+            let (a,b)=if t1<=t0 {(l0.min(l1),l0.max(l1))} else {
+                let f0=((t-100.-t0)/(t1-t0)).clamp(0.,1.);
+                let f1=((t+100.-t0)/(t1-t0)).clamp(0.,1.);
+                let x0=l0+(l1-l0)*f0;
+                let x1=l0+(l1-l0)*f1;
+                (x0.min(x1),x0.max(x1))
+            };
+            if a<=hi && b>=lo {return true}
+        }
+        false
+    }
+    fn is_pure_tap(&self,i:usize)->bool {
+        self.links.incoming[i].is_empty() && self.links.outgoing[i].is_empty()
     }
     fn judge_frame(&mut self,t:f64,held:u8,pressed:u8) {
         self.judge_inputs(t,held,pressed,&[],&[]);
@@ -368,6 +398,11 @@ impl Engine {
         let half_frame=self.last_time.map_or(0.,|previous|(t-previous).max(0.)*0.5);
         self.last_time=Some(t);
         let moving=if pressed==0 {0} else {self.moving_lanes(t)};
+        // Lenient spans are per pressed lane: a tap on a lane overlapped
+        // by a lenient band grades JUST within +/-100ms. Only pure taps
+        // (no incoming or outgoing link) ever take the relaxed grade.
+        let mut lenient_mask=0u8;
+        for k in 0..4 {if pressed>>k&1==1 && self.lenient_for_key(k,t) {lenient_mask|=1<<k;}}
         let mut ceiling=[f64::INFINITY;4];
         self.miss_unblocked(t);
         for j in self.cursor..self.order.len() {
@@ -411,7 +446,7 @@ impl Engine {
                                 self.incoming_open[i]=self.incoming_open[i].saturating_sub(1);
                             }
                         }
-                        self.manual_hit(i,t,false,true);
+                        self.manual_hit(i,t,false,true,false);
                         self.tap_hold_chain(i,t,exact_notes);
                     }
                 } else if self.incoming_open[i]==0 && n.time-t<half_frame && Self::lane_hits(held,n.lane,n.width) {
@@ -423,7 +458,11 @@ impl Engine {
             }
             if self.incoming_open[i]>0 {continue}
             if exact {
-                self.manual_hit(i,t,false,true);
+                // A relaxed tap outside +/-100ms is not swept in at all:
+                // the note stays pending instead of scoring a MISS.
+                let lenient=lenient_mask!=0 && self.is_pure_tap(i);
+                if lenient && dt.abs()>FAR {continue}
+                self.manual_hit(i,t,false,true,lenient);
                 // A badly timed tap grades MISS and its links already miss
                 // with it; only a scored tap claims the stroke's relays.
                 if self.notes[i].state!=4 {self.tap_hold_chain(i,t,exact_notes);}
@@ -434,8 +473,10 @@ impl Engine {
                 if pressed&bit==0 || n.time>*limit || !Self::lane_hits(bit,n.lane,n.width) {continue}
                 let on_moving_link=moving&bit!=0;
                 if on_moving_link && dt.abs()>FAR {continue}
+                let lenient=lenient_mask&bit!=0 && self.is_pure_tap(i);
+                if lenient && dt.abs()>FAR {continue}
                 *limit=n.time;
-                self.manual_hit(i,t,on_moving_link,false);
+                self.manual_hit(i,t,on_moving_link,false,lenient);
                 break;
             }
         }
@@ -466,6 +507,9 @@ macro_rules! state { ($name:ident,$($body:tt)*)=>{ ENGINE.with(|e| {let mut borr
 #[no_mangle] pub extern "C" fn active_link_count()->usize {state!(e,e.active.len())}
 #[no_mangle] pub extern "C" fn active_link_index(i:usize)->usize {state!(e,e.active[i])}
 #[no_mangle] pub extern "C" fn mark_head(index:usize) {state!(e, if let Some(n)=e.notes.get_mut(index){n.head=true})}
+#[no_mangle] pub extern "C" fn lenient_span(t0:f64,t1:f64,lane0:f64,lane1:f64) {
+    state!(e, e.lenient_spans.push((t0,t1,lane0,lane1)))
+}
 #[no_mangle] pub extern "C" fn compile() {state!(e,e.compile())}
 #[no_mangle] pub extern "C" fn reset() {state!(e,e.reset())}
 // Pass every note strictly before `time` (authored note time = offset + chart ms)
@@ -623,6 +667,85 @@ mod tests {
                 assert_eq!(e.just, u32::from(valid),"head={head} lane={lane} width={width} key={key}");
             }
         }
+    }
+    #[test] fn nodenote_hit_width_reproduces_the_inclusive_lane_boundary() {
+        // NODENOTE judges a tap by |x - laneCenter| <= 0.75 + 1e-6. A note
+        // at x=0.75 (lane 3.25) sits exactly on the boundary of lane 4's
+        // region: the original hits it from key 4, the plain 0.5 width
+        // (strict < 0.74999) does not, and the compensated 0.500022 does.
+        for (width,valid) in [(0.5,false),(0.500022,true)] {
+            let mut e=Engine::default();
+            e.configure(120.,0.);
+            e.notes.push(Note{beat:2.,time:0.,z:0.,lane:3.25,width,head:false,state:0,handled:false});
+            e.compile();
+            e.judge_frame(1000.,8,8);
+            assert_eq!(e.just,u32::from(valid),"width={width}");
+            assert_eq!(e.miss,0,"no judgement yet width={width}");
+        }
+    }
+    #[test] fn nodenote_lenient_span_relaxes_pure_taps_on_the_overlapped_lane() {
+        // Diagonal lenient long, lane 1.5 -> 2.5 over 900-1100ms; pure tap
+        // at beat 2 (1000ms) lane 2. At +90ms the normal grade is FAR.
+        let setup=|span:bool|{
+            let mut e=Engine::default();
+            e.configure(120.,0.);
+            e.notes.push(Note{beat:2.,time:0.,z:0.,lane:2.,width:0.500022,head:false,state:0,handled:false});
+            if span {e.lenient_spans.push((900.,1100.,1.5,2.5));}
+            e.compile();e
+        };
+        let mut e=setup(true);
+        e.press(1,1090.);
+        assert_eq!((e.just,e.far,e.miss),(1,0,0),"lenient +90ms is JUST");
+        assert_eq!(e.judgments[0].3,0.,"lenient JUST records no timing error");
+        let mut e=setup(false);
+        e.press(1,1090.);
+        assert_eq!((e.just,e.far,e.miss),(0,1,0),"plain +90ms is FAR");
+        // A relaxed tap outside +/-100ms is not swept in: no judgement on
+        // the press, the note times out later instead of scoring a MISS.
+        let mut e=setup(true);
+        e.press(1,1120.);
+        assert_eq!(e.judgments.len(),0,"lenient +120ms judges nothing on press");
+        e.judge_frame(1200.,0,0);
+        assert_eq!((e.just,e.miss),(0,1),"lenient +120ms times out as MISS");
+        let mut e=setup(false);
+        e.press(1,1120.);
+        assert_eq!((e.just,e.miss),(0,1),"plain +120ms is an immediate MISS");
+        // The span only relaxes the lane its band overlaps at press time.
+        let mut e=Engine::default();
+        e.configure(120.,0.);
+        e.notes.push(Note{beat:2.,time:0.,z:0.,lane:4.,width:0.500022,head:false,state:0,handled:false});
+        e.lenient_spans.push((900.,1100.,1.5,2.5));
+        e.compile();
+        e.press(3,1090.);
+        assert_eq!((e.just,e.far),(0,1),"lane 4 is outside the band");
+        // The span expires 100ms after its end.
+        let mut e=setup(true);
+        e.lenient_spans[0].1=900.;
+        e.press(1,1090.);
+        assert_eq!((e.just,e.far),(0,1),"span ended at 900ms + 100ms grace");
+    }
+    #[test] fn nodenote_lenient_span_same_beat_and_heads() {
+        // Same-beat span (t0 == t1) covers its full x range for +/-100ms.
+        let mut e=Engine::default();
+        e.configure(120.,0.);
+        e.notes.push(Note{beat:2.,time:0.,z:0.,lane:2.,width:0.500022,head:false,state:0,handled:false});
+        e.lenient_spans.push((1000.,1000.,1.,3.));
+        e.compile();
+        e.press(1,1090.);
+        assert_eq!((e.just,e.far),(1,0),"same-beat span relaxes the tap");
+        // A link head never takes the relaxed grade: a +120ms head press
+        // is an immediate MISS, not a skipped tap.
+        let mut e=Engine::default();
+        e.configure(120.,0.);
+        e.notes.push(Note{beat:2.,time:0.,z:0.,lane:2.,width:0.500022,head:false,state:0,handled:false});
+        e.notes.push(Note{beat:3.,time:0.,z:0.,lane:2.,width:0.500022,head:false,state:0,handled:false});
+        e.pairs.push((0,1));
+        e.lenient_spans.push((900.,1100.,1.5,2.5));
+        e.compile();
+        e.press(1,1120.);
+        // The head scores its own MISS and its link's target MISS at once.
+        assert_eq!((e.just,e.miss),(0,2),"head +120ms is an immediate MISS");
+        assert_eq!(e.judgments.len(),2,"head MISS is judged on the press, not skipped");
     }
     #[test] fn active_render_links_follow_hold_release_and_reset() {
         configure(120.,0.);

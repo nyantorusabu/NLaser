@@ -92,13 +92,29 @@ async function readLegacyZip(file,entries,{signal}={}){
  return {title:fileTitle(file.name),charts,maps,packageFormat:'legacy',glyphs:[],mods:[],embeddedAudio:{}};
 }
 export async function readBeatmapPackage(file,options={}){
- const name=file?.name?.toLowerCase(),entries=await inspectPackageZip(file);
+ const name=file?.name?.toLowerCase();
+ // A bare .ndnt is chart JSON, not a ZIP: route it before the ZIP probe.
+ if(name?.endsWith('.ndnt'))return readNodenoteChart(file,options);
+ const entries=await inspectPackageZip(file);
  if(name?.endsWith('.rmpack')||name?.endsWith('.rlpack'))return readRmpack(file,entries,options);
  if(name?.endsWith('.zip')){
   if(entries.has('bundle.json')&&entries.has('chart.ndnt'))return (await import('./ndnt-game.mjs')).readNodenoteBundle(file,options);
   return readLegacyZip(file,entries,options);
  }
- throw rejected('拡張子 .rmpack、.rlpack または .zip を選んでください。');
+ throw rejected('拡張子 .rmpack、.rlpack、.zip または .ndnt を選んでください。');
+}
+// A bare .ndnt carries the chart alone and no audio: the user pairs audio
+// per track in Settings, as with .rlmap imports. The bundle (.zip with
+// audio.m4a) is the path that carries the chart's own audio.
+async function readNodenoteChart(file,{title}={}){
+ if(!(file instanceof Blob)||!file.size||file.size>10_000_000)throw rejected('この版のNODENOTE譜面を読み込めません。');
+ let r;
+ try{
+  const data=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await file.arrayBuffer()));
+  const {ndntCharts}=await import('./ndnt-playable.mjs');
+  r=await ndntCharts(data,title);
+ }catch{throw rejected('この版のNODENOTE譜面を読み込めません。');}
+ return {...r,maps:[{media:null,glyphs:[],modSources:[]}],packageFormat:'ndnt-chart-v1',glyphs:[],mods:[],embeddedAudio:{}};
 }
 export async function readPackagedAudio(file,ref,signal){
  if(!file||!ref)return null;

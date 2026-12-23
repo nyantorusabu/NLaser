@@ -3,16 +3,16 @@
 export const REPLAY_VERSION=1;
 export const REPLAY_JUDGE_VERSION='ne013-judge-v1';
 export const NOTE_REPLAY_VERSION=2;
-// v4: a tap that claims a link stroke (mid-link tap) holds the whole stroke:
-// its start point scores by the tap and its relay notes complete JUST at
-// their times without the finger staying down. The judgement rule changed,
-// so the version moves.
-export const NOTE_REPLAY_JUDGE_VERSION='ne013-judge-note-v4';
-// Recordings made under v2/v3 stay playable, but a v2/v3 recording re-judged
-// under the v4 rule can score differently from its recorded result (a tap
-// the old judge dropped now scores, and a claimed link now completes). Old
-// versions are never submittable.
-export const LEGACY_NOTE_REPLAY_JUDGE_VERSIONS=['ne013-judge-note-v3','ne013-judge-note-v2'];
+// v5: NODENOTE lenient tap judgement (ndnt charts only). While a lenient
+// long's band overlaps the pressed lane, pure taps on that lane grade JUST
+// within +/-100ms and taps outside +/-100ms are not swept in. Charts
+// without lenient spans judge exactly as under v4.
+export const NOTE_REPLAY_JUDGE_VERSION='ne013-judge-note-v5';
+// Recordings made under v2/v3/v4 stay playable, but a recording re-judged
+// under the v5 rule can score differently from its recorded result (a tap
+// the old judge graded FAR now scores JUST under leniency). Old versions
+// are never submittable.
+export const LEGACY_NOTE_REPLAY_JUDGE_VERSIONS=['ne013-judge-note-v4','ne013-judge-note-v3','ne013-judge-note-v2'];
 export const MAX_EXACT_TOUCH_IDS=32;
 const MAX_EXACT_IDS_PER_REPLAY=1_000_000;
 export const MAX_REPLAY_FRAMES=250000;
@@ -78,8 +78,10 @@ export function replayTouchTargetsFit(replay,chart){
 export async function replayChartDigest(chart, subtle=globalThis.crypto?.subtle){
  if(!subtle||!Array.isArray(chart?.notes))throw new Error('この環境ではリプレイ用の譜面を照合できません。');
  const data=[chart.bpm,chart.offset,chart.tempo??[],chart.speed??[],chart.camera??[],chart.colors??[],
-  chart.guides??[],chart.notes.map(n=>[n.beat,n.lane,n.height??0,n.width,Boolean(n.links?.length)]),
+  chart.guides??[],chart.notes.map(n=>{const row=[n.beat,n.lane,n.height??0,n.width,Boolean(n.links?.length)];
+   if(n.hitWidth!==undefined)row.push(n.hitWidth);return row;}),
   chart.edges??[],chart.modReferences??[]];
+ if(chart.lenientSpans?.length)data.push(chart.lenientSpans);
  const bytes=new TextEncoder().encode(JSON.stringify(data));
  return Array.from(new Uint8Array(await subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
 }
@@ -89,10 +91,13 @@ export function loadReplayJudger(wasm,chart,skipBeforeMs=null){
  for(const [beat,bpm] of chart.tempo??[])wasm.tempo(beat,bpm);
  for(const [beat,factor] of chart.speed??[])wasm.speed(beat,factor);
  chart.notes.forEach((n,i)=>{
-  wasm.note(n.beat,n.lane,n.width);
+  // Visual width stays on the note; the judge is fed the pressable width
+  // (NODENOTE hit width) when the chart carries one.
+  wasm.note(n.beat,n.lane,n.hitWidth??n.width);
   if(n.links?.length)wasm.mark_head(i);
  });
  for(const [from,to] of chart.edges??[])wasm.link(from,to);
+ for(const span of chart.lenientSpans??[])wasm.lenient_span(span[0],span[1],span[2],span[3]);
  wasm.compile();
  if(skipBeforeMs!==null)wasm.skip_before(skipBeforeMs);
 }

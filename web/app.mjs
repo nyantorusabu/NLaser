@@ -1203,7 +1203,9 @@ function autoPlayMasks(t){
     if(!a||!b)continue;
     const span=b.time-a.time,f=span>0?Math.max(0,Math.min(1,(t-a.time)/span)):(t>=b.time?1:0);
     const lane=a.lane+(b.lane-a.lane)*f;
-    const width=Math.max(.12,(Number(a.width)||1)+((Number(b.width)||1)-(Number(a.width)||1))*f);
+    // AUTO presses the same reach the judge uses: the pressable width
+    // (NODENOTE hit width) when the chart carries one, else the visual one.
+    const width=Math.max(.12,(Number(a.hitWidth??a.width)||1)+((Number(b.hitWidth??b.width)||1)-(Number(a.hitWidth??a.width)||1))*f);
     const reach=(width+1)/2-0.00001;
     for(let k=0;k<4;k++)if(Math.abs(lane-(k+1))<reach)held|=1<<k;
   }
@@ -1211,7 +1213,7 @@ function autoPlayMasks(t){
     if(n.time>t+22)break;
     if(n.time<t-58)continue;
     if(wasm.note_state(n.index)!==0)continue;
-    const width=Math.max(.12,Number(n.width)||1),reach=(width+1)/2-0.00001;
+    const width=Math.max(.12,Number(n.hitWidth??n.width)||1),reach=(width+1)/2-0.00001;
     const near=Math.round(Number(n.lane)||1)-1;
     let bit=0;
     for(const k of [near,...[0,1,2,3].filter(x=>x!==near)]){
@@ -2903,10 +2905,10 @@ async function load(parsed,label,id=label,file,job,{remoteProject=null,wantedMap
     rankReleaseSelection({itemId:wantedMap.id,itemVersion:wantedMap.version,ordinal:0});
   const charts=nativeMods.length||exactRelease?parsed.charts.map((chart,index)=>({...chart,
     ...(nativeMods.length?{nativeSourceIndex:index}:{}),...(exactRelease?{publicSourceOrdinal:index}:{})})):parsed.charts;
-  const sourceFormat=parsed.packageFormat==='ndnt-audio-v1'?'ndnt-audio-v1':parsed.packageFormat==='rmpack'?'rmpack-v1':parsed.packageFormat==='legacy'?'legacy-zip':
+  const sourceFormat=parsed.packageFormat==='ndnt-audio-v1'?'ndnt-audio-v1':parsed.packageFormat==='ndnt-chart-v1'?'ndnt-chart-v1':parsed.packageFormat==='rmpack'?'rmpack-v1':parsed.packageFormat==='legacy'?'legacy-zip':
    file?.name.toLowerCase().endsWith('.rlmap')?(parsed.nativeArchive?'rlmap-v2':'rlmap-v1'):
    file?.name.toLowerCase().endsWith('.sb3')?'sb3':'scratch-studio';
-  const sourceKind=sourceFormat.startsWith('rlmap')||sourceFormat==='ndnt-audio-v1'?'standalone-map':'package';
+  const sourceKind=sourceFormat.startsWith('rlmap')||sourceFormat.startsWith('ndnt')?'standalone-map':'package';
   const pack={id,title:label,songs:groupSongs(charts),glyphs:parsed.glyphs??[],modRefsKnown:true,nativeMods,sourceKind,sourceFormat};
   if(parsed.scratchSource)pack.scratchSource=parsed.scratchSource;
   if(exactRelease)pack.publicRelease={itemId:exactRelease.itemId,itemVersion:exactRelease.itemVersion,assetRevision:wantedMap.revision};
@@ -2978,10 +2980,10 @@ el('project').addEventListener('change',async e=>{
   }else if(suffix.endsWith('.sb3')){
    const project=JSON.parse(await projectText(file));
    parsed={...parseProject(project),glyphs:importedGlyphsFrom(project)};
-  }else if(suffix.endsWith('.rmpack')||suffix.endsWith('.rlpack')||suffix.endsWith('.zip')){
+  }else if(suffix.endsWith('.rmpack')||suffix.endsWith('.rlpack')||suffix.endsWith('.zip')||suffix.endsWith('.ndnt')){
    const {readBeatmapPackage}=await import('./package-formats.mjs');
    parsed=await readBeatmapPackage(file,{signal:job?.signal});label=parsed.title;
-  }else throw Error('.rlmap、.rmpack、.rlpack、.zip、.sb3 のいずれかを選んでください。');
+  }else throw Error('.rlmap、.rmpack、.rlpack、.zip、.sb3、.ndnt のいずれかを選んでください。');
   if(isCurrent())await load(parsed,label,'local:'+(globalThis.crypto?.randomUUID?.()??Date.now()+':'+req),file,job,{freshLocal:true});
  }catch(error){
   if(isCurrent()&&job)job.fail(error.message);
