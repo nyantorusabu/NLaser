@@ -6,7 +6,7 @@ import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {parseProject,groupSongs} from '../web/charts.mjs';
+import {parseProject,parseRows,groupSongs} from '../web/charts.mjs';
 import {pickerLayout,nextPickerSortType,pickerSongRows,pickerDifficultyRows,songPlayExit} from '../web/picker-stage.mjs';
 import {fixtureOriginal,indexModule,withBootFixtureAudio} from './original-pack.mjs';
 
@@ -45,6 +45,19 @@ test('name order uses original formatted fields without showing markup or reques
  assert.equal(index[0].sortTitle,':#ffee55:★:#:Zulu');
  assert.equal(index[1].sortDifficulty,':#f0f::r::#:Zenith');
  assert.equal(index[1].difficulty,'Zenith');
+ // The `*:` colour is kept on the chart (3-hex expands to 6-hex); a plain
+ // declaration carries none, so its name renders white. The built-in
+ // catalogue's picker rows come from the generated index, so the index
+ // carries the colour too — without it the name would render white.
+ assert.equal(formatted.charts.find(c=>c.difficulty==='Zenith')?.difficultyColor,'#ff00ff');
+ assert.equal(formatted.charts.find(c=>c.difficulty==='Normal')?.difficultyColor,undefined);
+ assert.equal(index[1].difficultyColor,'#ff00ff');
+ assert.equal(index[0].difficultyColor,undefined);
+});
+
+test('difficulty colour comes from the `*:` declaration',()=>{
+ const parsed=parseRows(['#Song/120/0','*:#ff88ff::r::#:abnormal/13','1/1/0/1/null','*:#ff6969::bossChart::#:hard/16','1/2/0/1/null','*easy/3','1/3/0/1/null']);
+ assert.deepEqual(parsed.map(c=>[c.difficulty,c.difficultyColor]),[['abnormal','#ff88ff'],['hard','#ff6969'],['easy',undefined]]);
 });
 
 const deps=process.env.RELASER_BROWSER_DEPS,webkitPath=process.env.RELASER_WEBKIT_PATH;

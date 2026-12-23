@@ -2816,6 +2816,10 @@ function showDifficulties(song,replayChart=null,replay=phase==='idle',from=repla
       return launchDifficulty(song,c,i);
     },c.level);
     button.dataset.editId=String(song.charts.indexOf(c)+1);
+    // The difficulty's own colour from its `*:` declaration (charts.mjs):
+    // the original draws the name in it (abnormal is #ff88ff). The stage
+    // reads it back as the row's name colour.
+    if(c.difficultyColor)button.dataset.nameColor=c.difficultyColor;
     if(editMode)addPickerInfo(button,()=>openPickerInfo(song,c,'difficulty',activePack));
     return readDifficultyRecord(button,song,c);
   });

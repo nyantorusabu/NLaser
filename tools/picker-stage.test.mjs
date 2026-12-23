@@ -30,6 +30,69 @@ test('draws difficulty pills at the Scratch renderer positions and clips the lis
  assert.equal(PICK_COLORS.blue,'#aaccff');
 });
 
+test('difficulty header shows the song title settled and SONG SELECT while going back',()=>{
+ const layout=pickerLayout(480,360,'scratch','difficulty');
+ const draw=(state)=>{
+  const ops=[],fills=[];
+  const target={};
+  const ctx=new Proxy(target,{get(t,key){return key==='drawImage'?undefined:t[key]??((...a)=>{
+   ops.push([key,...a]);
+   if(key==='fillRect')fills.push([t.fillStyle,...a]);
+  });},set(t,key,value){ops.push(['set',key,value]);t[key]=value;return true;}});
+  drawPicker(ctx,layout,{offset:'0',scroll:0,focus:state.focus??'',hover:state.hover??null,selected:-1,hovered:-1,rows:[],headerTitle:'Test Song',motion:state.motion??null});
+  return {ops,fills};
+ };
+ // The header bar is the only fillRect as wide as the stage and 100 tall.
+ const headerFill=({fills})=>fills.find(([color,...box])=>box[2]===layout.width&&box[3]===100);
+ const shows=(r,text)=>r.ops.some(x=>x[0]==='fillText'&&x[1]===text);
+ // Settled: the chosen song's title on light blue (topBar, project.json 2.17).
+ let r=draw({});
+ assert.ok(shows(r,'Test Song'));
+ assert.equal(shows(r,'SONG SELECT'),false);
+ assert.equal(headerFill(r)[0],PICK_COLORS.blue);
+ // Hovering the back control flips it to SONG SELECT on purple.
+ r=draw({hover:'picker-back'});
+ assert.ok(shows(r,'SONG SELECT'));
+ assert.equal(shows(r,'Test Song'),false);
+ assert.equal(headerFill(r)[0],PICK_COLORS.active);
+ // Keyboard focus on the back control flips it the same way.
+ r=draw({focus:'picker-back'});
+ assert.ok(shows(r,'SONG SELECT'));
+ assert.equal(headerFill(r)[0],PICK_COLORS.active);
+ // Outgoing leg of the difficulty→songs route (WASM frame phase 0):
+ // SONG SELECT on purple while the bar rises.
+ r=draw({motion:{phase:0,rows:180,selectedRows:180,top:-54,left:0,right:36}});
+ assert.ok(shows(r,'SONG SELECT'));
+ assert.equal(headerFill(r)[0],PICK_COLORS.active);
+ // Incoming leg (phase 1): back to the title on light blue.
+ r=draw({motion:{phase:1,rows:90,selectedRows:90,top:-54,left:0,right:36}});
+ assert.ok(shows(r,'Test Song'));
+ assert.equal(headerFill(r)[0],PICK_COLORS.blue);
+ // Leaving for play (difficultyExit carries no route phase): the title stays.
+ r=draw({motion:difficultyExit(500)});
+ assert.ok(shows(r,'Test Song'));
+ assert.equal(shows(r,'SONG SELECT'),false);
+ assert.equal(headerFill(r)[0],PICK_COLORS.blue);
+});
+
+test('a difficulty name draws in its own colour from the `*:` declaration',()=>{
+ const layout=pickerLayout(480,360,'scratch','difficulty');
+ const ops=[];
+ const target={};
+ const ctx=new Proxy(target,{get(t,key){return key==='drawImage'?undefined:t[key]??((...a)=>ops.push([key,...a]));},set(t,key,value){ops.push(['set',key,value]);t[key]=value;return true;}});
+ drawPicker(ctx,layout,{offset:'0',scroll:0,focus:'',selected:-1,hovered:-1,rows:[
+  {name:'ABNORMAL',level:'13',nameColor:'#ff88ff'},
+  {name:'EASY',level:'3'},
+ ]});
+ const colorBefore=text=>{
+  const i=ops.findIndex(x=>x[0]==='fillText'&&x[1]===text);
+  assert.notEqual(i,-1);
+  return ops.slice(0,i).filter(x=>x[0]==='set'&&x[1]==='fillStyle').at(-1)?.[2];
+ };
+ assert.equal(colorBefore('ABNORMAL'),'#ff88ff');
+ assert.equal(colorBefore('EASY'),'#fff');
+});
+
 test('entry uses the original 0.6-second quadratic offsets and retains the adjacent rail',()=>{
  const ms=[0,300,600], sample=(phase,from)=>ms.map(t=>pickerEntrance(phase,from,t));
  assert.deepEqual(sample('difficulty','songs'),[

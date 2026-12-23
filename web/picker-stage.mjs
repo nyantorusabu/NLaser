@@ -392,9 +392,20 @@ export function drawPicker(ctx,L,state){
  if(L.header){
   const [hx,hy,hw,hh]=L.header,barY=hy+(motion.top??0);
   const hot=state.hover==='picker-back'||state.focus==='picker-back';
-  ctx.fillStyle=hot?active:blue;ctx.fillRect(hx,barY,hw,hh);
+  // The original's topBar (MENU.draw.topBar, project.json 2.17) shows the
+  // chosen song's title once settled, but "song select" while the back
+  // control is active and while the difficulty screen exits to songs
+  // (nanido_out_tosenkyoku); leaving for play keeps the title
+  // (nanido_out_toplay). The WASM route frame's phase is 0 on the
+  // outgoing leg, so that leg is the exit. The bar is purple (#6666ff)
+  // in the back state and light blue (#aaccff) settled — the same two
+  // colours as a selected/unselected row. The original's data string is
+  // lowercase "song select"; its pixel font shows it as the capitals in
+  // the comparison video, so the bar draws "SONG SELECT".
+  const backShown=hot||motion.phase===0;
+  ctx.fillStyle=backShown?active:blue;ctx.fillRect(hx,barY,hw,hh);
   drawOriginalArt(ctx,'back',100,barY+50,650,{color:'#ffffff'});
-  if(state.headerTitle)text(ctx,state.headerTitle,160,barY+50,15,Math.max(0,right-168),'left',white);
+  if(state.headerTitle)text(ctx,backShown?'SONG SELECT':state.headerTitle,160,barY+50,15,Math.max(0,right-168),'left',white);
   if(state.focus==='picker-back')focus(ctx,hx,barY,hw,hh);
  }
  ctx.save();ctx.beginPath();ctx.rect(0,top,right,height-top);ctx.clip();
@@ -455,12 +466,12 @@ export function drawPicker(ctx,L,state){
    // Group variants have their own attribution and record, not the
    // representative Map's text or score. Keep all text inside the capsule.
    const annotation=[row.groupByline,line==='NODATA'?null:line].filter(Boolean).join(' · ');
-   rowLabel(ctx,row.name,tx,y-14,15,labelEnd-tx);
+   rowLabel(ctx,row.name,tx,y-14,15,labelEnd-tx,'left',row.nameColor);
    const metaInk=nodeRow&&selected?white:flat?nodeInk:selected?white:ink;
    rowLabel(ctx,row.groupSource,tx,y+1,11,labelEnd-tx,'left',metaInk);
    if(annotation)rowLabel(ctx,annotation,tx,y+14,9.5,labelEnd-tx,'left',metaInk);
   }else{
-   rowLabel(ctx,row.name,tx,y+(line?-8:1),16,labelEnd-tx);
+   rowLabel(ctx,row.name,tx,y+(line?-8:1),16,labelEnd-tx,'left',row.nameColor);
    if(line)rowLabel(ctx,line,tx,y+12,10,labelEnd-tx);
   }
   if(spannerShown){
@@ -942,7 +953,7 @@ export function mountPickerStage(root,canvas,getWasm,options={}){
   ctx.fillStyle=PICK_COLORS.white;ctx.fillRect(0,0,w,h);
   ctx.translate(L.px,L.py);ctx.scale(L.sx,L.sy);
   const locked=Boolean(adjacent||exiting||returnMotion||titleLanding);
-  if(!filterNow)drawPicker(ctx,L,{rows:buttons.map(b=>({name:b.querySelector('.pick-name')?.textContent,level:b.querySelector('.pick-level strong')?.textContent,detail:b.querySelector('.pick-detail')?.textContent,record:b.dataset?.record,editId:b.dataset?.editId,info:Boolean(b.querySelector('.pick-info')),packageTitle:b.dataset?.packageTitle,groupSummary:b.dataset?.groupSummary,groupSource:b.dataset?.groupSource,groupByline:b.dataset?.groupByline,subline:b.dataset?.subline})),
+  if(!filterNow)drawPicker(ctx,L,{rows:buttons.map(b=>({name:b.querySelector('.pick-name')?.textContent,level:b.querySelector('.pick-level strong')?.textContent,detail:b.querySelector('.pick-detail')?.textContent,record:b.dataset?.record,editId:b.dataset?.editId,info:Boolean(b.querySelector('.pick-info')),packageTitle:b.dataset?.packageTitle,groupSummary:b.dataset?.groupSummary,groupSource:b.dataset?.groupSource,groupByline:b.dataset?.groupByline,subline:b.dataset?.subline,nameColor:b.dataset?.nameColor})),
    uiStyle:document.body.dataset.uiStyle,
    filterCount:+(elements['picker-filter']?.dataset.count??0),
    editMode:elements['picker-edit']&&!elements['picker-edit'].hidden?elements['picker-edit'].getAttribute('aria-pressed')==='true':null,

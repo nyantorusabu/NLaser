@@ -215,6 +215,18 @@ function originalLabel(op,displayKey,sortKey){
   // cell (including color/decoration directives), not the rendered label.
   return raw===label?{[displayKey]:label}:{[displayKey]:label,[sortKey]:raw};
 }
+// A difficulty declaration may carry its own colour, e.g.
+// "*:#ff88ff::r::#:abnormal/13" or "*:#ff6969::bossChart::#:hard/16" —
+// the original draws that difficulty's name in it (abnormal is pink
+// #ff88ff, the boss hard charts are #ff6969 in the built-in data); a
+// plain declaration such as "*easy/3" renders white. The middle segment
+// (r, bossChart) is a tag, not part of the name or the colour.
+function difficultyColor(op){
+  const m=/^\*:(#[0-9a-fA-F]{3}(?:[0-9a-fA-F]{3})?)(?::|$)/.exec(op);
+  if(!m)return undefined;
+  const hex=m[1].toLowerCase();
+  return hex.length===4?'#'+[...hex.slice(1)].map(c=>c+c).join(''):hex;
+}
 export function parseRows(rows,{legacy=false,preserveModReferences=true,includeEmpty=false,eventWarnings=null}={}) {
   const heightScale=legacy?2:1;
   if(rows.length>MAX_ROWS)throw Error('Mapの行数の上限を超えています。');
@@ -227,7 +239,8 @@ export function parseRows(rows,{legacy=false,preserveModReferences=true,includeE
       song=finite(a)&&+a>0&&+a<=1000&&finite(b)&&Math.abs(+b)<=120000?{...originalLabel(op,'title','sortTitle'), bpm:+a, offset:+b, songRow:i}:null;
       chart=null;
     } else if(op.startsWith('*') && song) {
-      chart={...song, ...originalLabel(op,'difficulty','sortDifficulty'), level:a??'', notes:[], tempo:[], speed:[], colors:[], camera:[], guides:[], edges:[], missingLinks:0};
+      const color=difficultyColor(op);
+      chart={...song, ...originalLabel(op,'difficulty','sortDifficulty'), ...(color?{difficultyColor:color}:{}), level:a??'', notes:[], tempo:[], speed:[], colors:[], camera:[], guides:[], edges:[], missingLinks:0};
       charts.push(chart); head=i; guideLinks=0;
     } else if(chart){
       const kind=normalizedWord(op);

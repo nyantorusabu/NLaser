@@ -13,8 +13,8 @@ export function catalogueJson(charts,audio={}){
 }
 export function indexModule(charts,audio={}){
  const rows=charts.map((chart,id)=>{
-  const {title,difficulty,sortTitle,sortDifficulty,level,bpm,offset,songRow}=chart;
-  return {title,difficulty,sortTitle,sortDifficulty,level,bpm,offset,songRow,originalId:id,audioAsset:audio[songRow],recordRevision:playRecordRevision(chart)};
+  const {title,difficulty,sortTitle,sortDifficulty,level,bpm,offset,songRow,difficultyColor}=chart;
+  return {title,difficulty,sortTitle,sortDifficulty,level,bpm,offset,songRow,originalId:id,audioAsset:audio[songRow],recordRevision:playRecordRevision(chart),...(difficultyColor?{difficultyColor}:{})};
  });
  return 'export default '+JSON.stringify(rows)+';\nexport const revision='+JSON.stringify(catalogueRevision(charts,audio))+';\n';
 }
