@@ -3115,3 +3115,18 @@ Verification (2026-12-23, worktree storededup-1223, base bbb832a):
 - Still owed: live-browser confirmation on the current live build (parent
   to arrange; subagents cannot use the live browser) and an end-to-end
   playthrough on a real device by the user.
+### Publish (this commit)
+- Branch `muse/remediation-1222`: commit `6d288df` (fix + tests + docs).
+  Pushed via `HEAD:muse/remediation-1222` (detached-HEAD worktree; no
+  force-push). Main stays `3ffadb9`, legacy `013.nyaitter.jp` untouched
+  (HTTP 200).
+- NHub pin updated to `6d288df` (commit `a61be9d`, pushed to NHub main);
+  deploy run `51312217550` (workflow_dispatch, deploy=true)
+  completed/success, including its "Verify the published commit" step.
+  Live: `ne-build.json` commit
+  `a61be9d768b27eb1ae64dea9a6a4b83cb1c73f0b`, gameCommit
+  `6d288dfdae53f63c70beb026dad76523c922d6d5`; `/play/013/` HTTP 200.
+  (Note: `ne-build.json` lives at the site root
+  `game.nyaitter.jp/ne-build.json`, not under `/play/013/`.)
+- Oracle ssh-2 retry at publish time: still unreachable (banner-exchange
+  timeout via the egress proxy).
