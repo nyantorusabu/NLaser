@@ -2913,3 +2913,95 @@ Verification (2026-12-23, worktree storededup-1223, base bbb832a):
   Live: `ne-build.json` commit `35c955f8eadb5e82bc800d44b18deef0ea642dee`,
   gameCommit `a121817a22b8ea98c52f65cdf85cc039f98a3f36`;
   `/play/013/` HTTP 200.
+
+## D10 .ndnt support — in-game import, judgement, real audio (2026-12-23 18:44–19:xx JST)
+- User 18:44 JST: ".ndntサポートってまだ？" — D10 is the open item in Tasks.md.
+  Dots (ねこちゃん) is out until tomorrow (daily limit on the user's ChatGPT
+  Plus plan, retry ~21 h from 18:43 JST), so the implementation is done now;
+  the delivery/audio DECISIONS stay with the user/Dots and are not guessed.
+- What was already there (reused, not rewritten): the D10 prototype read /
+  normalize (`web/nodenote-data-preview.mjs`, `previewNodenoteData`), the
+  conversion (`web/ndnt-playable.mjs`, `ndntCharts`), the bundle reader
+  (`web/ndnt-game.mjs`, `readNodenoteBundle` for .zip with bundle.json +
+  chart.ndnt + audio.m4a), the Hub release path (`web/hub-map-release.mjs`
+  format 'ndnt' → `fetchNodenoteRelease`), the launch intent
+  (`web/ndnt-launch.mjs`). No tests existed for any of it. The attached
+  .ndnt chart file itself is NOT in the workspace (only the NODENOTE 1.0.2
+  zip), so its exact counts are asserted on a synthetic fixture with the
+  same counts, never on the original data; nothing original is bundled.
+- Import: bare `.ndnt` is now an import path. `readBeatmapPackage`
+  (`web/package-formats.mjs`) routes `.ndnt` before the ZIP probe to
+  `readNodenoteChart` (chart JSON only, `packageFormat:'ndnt-chart-v1'`,
+  one map with `media:null`); the file picker (`#project` in
+  `web/app.mjs`, `accept` in `web/index.html`, the nyaddon label) accepts
+  `.ndnt`; `load()` maps the format to `sourceFormat:'ndnt-chart-v1'`
+  (standalone-map). A bare chart carries no audio: the user pairs audio per
+  track in Settings, as with .rlmap imports. The bundle path already
+  carried the chart's own audio (audio.m4a, duration checked within 48 ms
+  in `preparePackageAudio`) and is unchanged. Ranked/online play stays
+  closed to ndnt charts (the `beginOnlinePlay` gate still allows only
+  rlmap-v2/rmpack-v1; no server re-judgement exists for the v5 rule).
+- Judgement/scoring through the existing judge, no second system:
+  `ndntCharts` keeps the visual width 1.5 but feeds the judge a separate
+  hit width `NODENOTE_HIT_WIDTH = 0.500022`, which reproduces the
+  original's inclusive |x - laneCenter| <= 0.75 + 1e-6 boundary through
+  Rust's strict lane test ((0.500022+1)/2 - 0.00001 = 0.750001). Lenient
+  longs feed `lenient_span` into Rust (`src/lib.rs`): while a lenient
+  long's band (its segment over [t-100ms, t+100ms]) overlaps the pressed
+  lane, pure taps on that lane grade JUST within +/-100ms with no timing
+  error recorded, and are not swept in outside +/-100ms (they time out
+  instead of scoring a MISS); link heads never take the relaxed grade.
+  Same-beat longs have t0 == t1 and span their full x range.
+  `loadReplayJudger` feeds hitWidth + spans (live play and replays share
+  the path); `autoPlayMasks` uses the pressable width for reach; the
+  replay digest separates hit width and lenient spans. Judge version
+  v4 -> `ne013-judge-note-v5`; v4 stays playable, never submittable.
+  Windows 66/100/133 ms and scoring are unchanged. A pre-existing
+  self-inflicted syntax error in `web/ndnt-playable.mjs` (my own earlier
+  edit had duplicated the `data`/`clock`/`bpm` block, `const data`
+  declared twice) was found by `node --check` and removed.
+- Tests: new `tools/ndnt-playable.test.mjs`, 6 tests, all pass — preview
+  counts on the synthetic attached-shape fixture (460 taps, 539 longs
+  incl. 62 same-beat, 464 lenient, 6384 decoration lines, 75 dots),
+  conversion counts (1538 notes, 477 edges) with hitWidth + spans,
+  exact span values, bare-.ndnt `readBeatmapPackage`, digest separation,
+  and the real WASM lenient JUST (press +90ms on a spanned pure tap
+  grades JUST with error 0; without the span it is a late FAR). Rust:
+  3 new tests (hit-width boundary, lenient pure taps, same-beat spans
+  and heads), cargo 40/40. Related node subsets (replay, note-touch,
+  ranked-score-policy, package-formats, nodenote-*) 27/27. Full node
+  suite 804 tests, 564 pass, 3 fail (pre-existing, identical on a clean
+  HEAD worktree: song-audio-grouping x2, full-picker-design-browser
+  settings-canvas-helper import), 237 skipped. `git diff --check` clean.
+  `sh build.sh` + `node tools/package.mjs` exit 0 (cargo 1.100.1 + wasm
+  target installed locally in ~/.cargo for this; the pinned Re:Laser
+  reference at ~/workspace/NLaser-canvas/local-evidence/nlaser_ref/project.json,
+  SHA verified 7eff6921…b2b68).
+- Headless-Chromium end-to-end (script
+  `~/workspace/scratch-freeze/ndnt-e2e.mjs`, synthetic fixtures only,
+  served web-dist on 127.0.0.1:8902): 9/9 checks pass — title → Maps;
+  bare .ndnt imports and appears as a Map row; AUTO on; bare AUTO play
+  reaches the result with 7 JUST / 0 FAR / 0 MISS; bundle imports and
+  appears as a Map row; a real audio context is running during bundle
+  play; bundle AUTO play 7 JUST / 0 FAR / 0 MISS; manual keyboard run
+  6 JUST / 0 FAR / 1 MISS (bar was >= 5); no page errors. Two environment
+  notes from that run, both NOT product bugs: (1) the sandbox egress
+  proxy blocks the relay the boot fetches built-in catalogue audio from
+  (`ne-api.nyaitter.jp` …/assets/…), so the script stubs those asset
+  requests with local sine audio — without the stub the boot fails with
+  「あそびかた／howto の音源を読み込めません。」; (2) the chart clock is
+  AudioContext-driven and headless Chromium's context lags wall time by
+  ~3 s, so a wall-clock schedule of the note times misses everything —
+  the manual run taps all four lane keys every 100 ms across the window
+  instead; the 1 MISS is a link tail, which needs a sustained hold.
+- Still open (decisions, not implementation): deployment, physical
+  mobile audio, and acceptance of author-distributed real NDNT archives
+  (Tasks.md:389); the YouTube ToS/rights and Ne:Server extraction
+  questions in the D10 item. Tasks.md D10 stays UNCHECKED until those
+  are decided by the user/Dots.
+- Still owed: Oracle cargo/build re-verification (ssh-2 unreachable via
+  the egress proxy since ~15:20 JST; cover is the local cargo 1.100.1
+  run, the NHub deploy-run build with the real WASM toolchain, and the
+  headless-Chromium runs above). Live-browser confirmation on the
+  current live build (parent to arrange; subagents cannot use the live
+  browser) and an end-to-end playthrough on a real device by the user.
