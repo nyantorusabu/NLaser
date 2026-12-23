@@ -1,4 +1,5 @@
 import {wav} from './scratch-audio-fixture.mjs';
+import {tapNya,waitNya,nyaItem} from './canvas-title-fixture.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -87,7 +88,13 @@ test('Chromium manages installed Packages and only removes their own records and
   });
   await page.goto(address);
   const button=name=>page.getByRole('button',{name,exact:true});
-  const heading=name=>page.getByRole('heading',{name,exact:true});
+  // Nyaddon headings are Canvas now: the page title is the sr-only h2,
+  // the section headings are painted labels in the scene dataset.
+  const heading=name=>({waitFor:()=>page.waitForFunction(name=>{
+   if(document.querySelector('#nyaddon-title')?.textContent===name)return true;
+   const scene=JSON.parse(document.querySelector('#nyaddon canvas')?.dataset.nyaScene||'{}');
+   return (scene.labels||[]).some(l=>l.text===name);
+  },name,{polling:25})});
   const phase=value=>page.waitForFunction(x=>document.body.dataset.phase===x,value,{polling:30});
   try{await page.locator('#boot-loader').waitFor({state:'hidden',timeout:95000});}
   catch(error){t.diagnostic(JSON.stringify(await page.evaluate(()=>({label:document.querySelector('#boot-message')?.textContent,progress:document.querySelector('#boot-progress')?.value,error:document.querySelector('#boot-retry')?.hidden}))));throw error;}
@@ -121,13 +128,14 @@ test('Chromium manages installed Packages and only removes their own records and
   await nonReduced();
   assert.equal(await page.locator('#pick-list button').first().getAttribute('aria-label'),'ALL');
   for(const name of ['Manage Package','追加する','削除する'])await heading(name).waitFor();
-  for(const name of ['ファイルを選ぶ','公式スタジオ','ScratchプロジェクトURL'])await button(name).waitFor();
-  assert.equal(await button('すべてリセット').getAttribute('aria-description'),'すべてのPackageを削除し初期状態に戻します');
-  assert.equal(await button('選択して削除').getAttribute('aria-description'),'選択したPackageを削除します');
+  // The store row is '譜面を探す' now; '公式スタジオ' was its old name.
+  for(const id of ['file','store','id'])await waitNya(page,id);
+  assert.equal((await nyaItem(page,'reset')).detail,'すべてのPackageを削除し初期状態に戻します');
+  assert.equal((await nyaItem(page,'select-delete')).detail,'選択したPackageを削除します');
 
   const fx=()=>page.evaluate(()=>manageFx.filter(v=>v>.210&&v<.212).length);
   const beforeClick=await fx();
-  await button('選択して削除').tap();await heading('選択して削除').waitFor();
+  await tapNya(page,'select-delete');await heading('選択して削除').waitFor();
   await page.waitForFunction(before=>manageFx.filter(v=>v>.210&&v<.212).length===before+1,beforeClick);
   assert.equal(await fx(),beforeClick+1);
   await page.mouse.move(3,180);await page.mouse.wheel(0,200);
@@ -135,12 +143,12 @@ test('Chromium manages installed Packages and only removes their own records and
   await page.mouse.click(3,145);
   assert.equal(await fx(),beforeClick+1,'wheel and blank click do not play button_push');
 
-  await button('Fixture A').tap();
-  assert.equal(await button('Fixture A').getAttribute('aria-pressed'),'true');
-  await button('削除').tap();await heading('削除の確認').waitFor();
-  await button('キャンセル').tap();await heading('選択して削除').waitFor();
+  await tapNya(page,'installed-local:a');
+  assert.equal((await nyaItem(page,'installed-local:a')).selected,true);
+  await tapNya(page,'review-delete');await heading('削除の確認').waitFor();
+  await tapNya(page,'cancel-delete');await heading('選択して削除').waitFor();
   assert.ok((await storage()).packs.includes('local:a'),'cancel keeps the pack and files');
-  await button('削除').tap();await button('削除する').tap();await heading('Manage Package').waitFor();
+  await tapNya(page,'review-delete');await tapNya(page,'apply-delete');await heading('Manage Package').waitFor();
   const selective=await storage();
   assert.deepEqual(selective.packs,['local:ab',...Array.from({length:5},(_,i)=>'local:extra'+i),'original','studio:200']);
   assert.deepEqual(selective['pack-archives'],['local:ab','local:orphan','original','studio:200']);
@@ -152,14 +160,14 @@ test('Chromium manages installed Packages and only removes their own records and
 
   await page.evaluate(async()=>{const m=await import('/audio-preferences.mjs');m.audioPreferences.set('sfx',0);});
   const beforeMute=await fx();
-  await button('すべてリセット').tap();await heading('削除の確認').waitFor();
-  await button('リセットする').tap();await heading('Manage Package').waitFor();
+  await tapNya(page,'reset');await heading('削除の確認').waitFor();
+  await tapNya(page,'apply-delete');await heading('Manage Package').waitFor();
   assert.equal(await fx(),beforeMute,'mute applies to the management actions');
   const reset=await storage();
   for(const name of ['packs','pack-archives','pack-recordings'])assert.deepEqual(reset[name],['original']);
   assert.deepEqual(reset['song-audio'],[track('original'),'unrelated-key']);
   assert.deepEqual(reset.payloads,sharedCache);
-  assert.equal(await button('選択して削除').isDisabled(),true);
+  assert.equal((await nyaItem(page,'select-delete')).disabled,true);
   await page.keyboard.press('Escape');await phase('packs');
   assert.equal(await button('Re:LASER').count(),1);
   assert.equal(await button('Fixture B').count(),0);

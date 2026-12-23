@@ -7,6 +7,7 @@ import {join} from 'node:path';import {pathToFileURL} from 'node:url';
 import {parseProject} from '../web/charts.mjs';import {fixtureOriginal} from './original-pack.mjs';
 import {routeScratchFixtureAudio,wav} from './scratch-audio-fixture.mjs';
 import {clickCanvasResultAction, resultActionLayoutInPage} from './canvas-button-fixture.mjs';
+import {clickOverlay} from './canvas-title-fixture.mjs';
 const deps=process.env.RELASER_BROWSER_DEPS;
 const song='Replay hooks',asset='d299e29ce831c8417aa4256b1be64657.wav';
 const catalogue=parseProject({targets:[{isStage:true},{name:'main',lists:{charts:['songsdata',['#'+song+'/300/0','*EASY/1','0.5/1/0/1/null','1/2/0/1/null','1.5/3/0/1/null']]},sounds:[{name:song,md5ext:asset}]}]});
@@ -48,7 +49,7 @@ test('Chromium fast offscreen replay export stays in the background, restores th
  const seenPhase=new Set();
  const poll=setInterval(()=>{void page.evaluate(()=>document.body.dataset.phase).then(p=>seenPhase.add(p)).catch(()=>{});},25);
  const started=Date.now();
- await page.locator('#replay-export-start').click();
+ await clickOverlay(page,'footer|start');
  await page.waitForFunction(()=>document.querySelector('#replay-export-progress')?.open);
  await saved;clearInterval(poll);const elapsed=Date.now()-started;
  await page.waitForFunction(()=>!document.querySelector('#replay-export-progress')?.open);
@@ -67,9 +68,9 @@ test('Chromium fast offscreen replay export stays in the background, restores th
  // Cancellation closes the progress modal, saves no file and restores status.
  await clickCanvasResultAction(page,'download');
  await page.waitForFunction(()=>document.querySelector('#replay-export-dialog')?.open);
- await page.locator('#replay-export-start').click();
+ await clickOverlay(page,'footer|start');
  await page.waitForFunction(()=>document.querySelector('#replay-export-progress')?.open);
- await page.locator('#replay-export-abort').click();
+ await clickOverlay(page,'footer|abort');
  await page.waitForFunction(()=>!document.querySelector('#replay-export-progress')?.open,{timeout:15000});
  await page.waitForFunction(()=>document.querySelector('#result-replay-status').textContent==='動画の書き出しを取り消しました。');
  assert.equal(downloads.length,1,'cancelled export does not download a partial file');

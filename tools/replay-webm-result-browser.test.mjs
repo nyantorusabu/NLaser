@@ -7,6 +7,7 @@ import {execFileSync} from 'node:child_process';
 import {parseProject} from '../web/charts.mjs';import {fixtureOriginal} from './original-pack.mjs';
 import {clickCanvasResultBack} from './canvas-button-fixture.mjs';
 import {routeScratchFixtureAudio,wav} from './scratch-audio-fixture.mjs';
+import {clickOverlay,overlaySelected} from './canvas-title-fixture.mjs';
 const deps=process.env.RELASER_BROWSER_DEPS,wp=process.env.RELASER_WEBKIT_PATH;
 const song='Replay export test',asset='d299e29ce831c8417aa4256b1be64657.wav';
 const catalogue=parseProject({targets:[{isStage:true},{name:'main',lists:{charts:['songsdata',['#'+song+'/240/0','*EASY/1','0.5/1/0/1/null','1/2/0/1/null','1.5/3/0/1/null']]},sounds:[{name:song,md5ext:asset}]}]});
@@ -42,10 +43,10 @@ for(const engine of ['chromium','webkit'])test(engine+' packed game: result → 
  await control.click();
  // The download icon opens the export settings modal; the default frame is 4:3.
  await page.waitForFunction(()=>document.querySelector('#replay-export-dialog')?.open);
- assert.equal(await page.locator('[data-export-aspect][aria-pressed=true]').getAttribute('data-export-aspect'),'4:3');
- assert.equal(await page.locator('[data-export-hud][aria-pressed=true]').count(),5);
- assert.equal(await page.locator('[data-export-quality][aria-pressed=true]').getAttribute('data-export-quality'),'360');
- await page.locator('#replay-export-start').click();
+ assert.deepEqual(await overlaySelected(page,'aspect'),['4:3']);
+ assert.equal((await overlaySelected(page,'hud')).length,5);
+ assert.deepEqual(await overlaySelected(page,'quality'),['360']);
+ await clickOverlay(page,'footer|start');
  await page.waitForFunction(()=>document.querySelector('#replay-export-progress')?.open);
  // Fast background render: the result screen is never replaced by a full-screen replay.
  assert.equal(await page.evaluate(()=>document.body.dataset.phase),'ended');
@@ -72,8 +73,8 @@ for(const engine of ['chromium','webkit'])test(engine+' packed game: result → 
  const again=page.waitForEvent('download',{timeout:90000});void again.catch(()=>{});
  await historySave.click();
  await page.waitForFunction(()=>document.querySelector('#replay-export-dialog')?.open);
- assert.equal(await page.locator('[data-export-quality][aria-pressed=true]').getAttribute('data-export-quality'),'720');
- await page.locator('#replay-export-start').click();
+ assert.deepEqual(await overlaySelected(page,'quality'),['720']);
+ await clickOverlay(page,'footer|start');
  await page.waitForFunction(()=>document.querySelector('#replay-export-progress')?.open);
  assert.equal(await page.evaluate(()=>document.body.dataset.phase),'settings');
  const h=await again;const hd=join(dir,'synthetic-history.webm');await h.saveAs(hd);

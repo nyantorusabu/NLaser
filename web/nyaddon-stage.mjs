@@ -489,17 +489,25 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
    }
   }
   // Painted item rects for the test fixture: layout coordinates with the
-  // scroll offset already applied, so a tap point is px + x*scale.
+  // scroll offset already applied, so a tap point is px + x*scale. detail
+  // and selected are published too (the old DOM rows carried them as
+  // aria-description and aria-pressed); labels covers the section headings
+  // and status lines, which have no hit region.
   const items=[];
   for(const item of segments.surface){
    if(!item.act)continue;
-   const [x,y,w,h]=item.rect;items.push({id:item.id,x,y,w,h,disabled:!!item.disabled});
+   const [x,y,w,h]=item.rect;items.push({id:item.id,x,y,w,h,disabled:!!item.disabled,detail:item.detail??null,selected:!!item.selected});
   }
   for(const item of segments.content){
    if(!item.act||!item.rect)continue;
-   const [x,y,w,h]=item.rect;items.push({id:item.id,x,y:y+offset,w,h,disabled:!!item.disabled});
+   const [x,y,w,h]=item.rect;items.push({id:item.id,x,y:y+offset,w,h,disabled:!!item.disabled,detail:item.detail??null,selected:!!item.selected});
   }
-  canvas.dataset.nyaScene=JSON.stringify({px,py,scale,focus:focusId,items});
+  const labels=[];
+  for(const item of segments.content){
+   if(item.section)labels.push({id:item.id,text:item.section,x:item.x,y:item.y});
+   else if(item.text!==undefined)labels.push({text:item.text,x:item.x,y:item.y});
+  }
+  canvas.dataset.nyaScene=JSON.stringify({px,py,scale,focus:focusId,items,labels});
  }
  function queue(){if(waiting)return;waiting=true;requestAnimationFrame(()=>{waiting=false;paint();});}
  function hitAt(clientX,clientY){

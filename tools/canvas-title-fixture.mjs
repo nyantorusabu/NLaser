@@ -81,6 +81,22 @@ export async function nyaCount(page,id){
   return (scene.items||[]).filter(i=>i.id===id).length;
  },id);
 }
+// The raw scene item (detail/selected/disabled included), or null.
+export async function nyaItem(page,id){
+ return page.evaluate(id=>{
+  const canvas=document.querySelector('#nyaddon canvas');
+  const scene=JSON.parse(canvas.dataset.nyaScene||'{}');
+  return (scene.items||[]).find(i=>i.id===id)??null;
+ },id);
+}
+// Wait until a painted section heading or status line with this text exists.
+export async function waitNyaLabel(page,text,timeout=20000){
+ await page.waitForFunction(text=>{
+  const canvas=document.querySelector('#nyaddon canvas');
+  const scene=JSON.parse(canvas.dataset.nyaScene||'{}');
+  return (scene.labels||[]).some(l=>l.text===text);
+ },text,{polling:25,timeout});
+}
 export async function overlayPoint(page,key){
  return page.evaluate(key=>{
   const canvas=document.querySelector('#replay-overlay-canvas');
@@ -100,4 +116,37 @@ export async function clickOverlay(page,key){
 export async function tapOverlay(page,key){
  const p=await overlayPoint(page,key);
  await page.touchscreen.tap(p.x,p.y);
+}
+// How many overlay items have keys starting with this prefix ('play|').
+export async function overlayKeyCount(page,prefix){
+ return page.evaluate(prefix=>{
+  const canvas=document.querySelector('#replay-overlay-canvas');
+  const scene=JSON.parse(canvas.dataset.overlayScene||'{}');
+  return (scene.items||[]).filter(i=>i.key.startsWith(prefix)).length;
+ },prefix);
+}
+export async function waitOverlayKeyCount(page,prefix,n,timeout=20000){
+ await page.waitForFunction(([prefix,n])=>{
+  const canvas=document.querySelector('#replay-overlay-canvas');
+  const scene=JSON.parse(canvas.dataset.overlayScene||'{}');
+  return (scene.items||[]).filter(i=>i.key.startsWith(prefix)).length===n;
+ },[prefix,n],{polling:25,timeout});
+}
+// Click the first overlay item whose key starts with the prefix.
+export async function clickOverlayFirst(page,prefix){
+ const key=await page.evaluate(prefix=>{
+  const canvas=document.querySelector('#replay-overlay-canvas');
+  const scene=JSON.parse(canvas.dataset.overlayScene||'{}');
+  return (scene.items||[]).find(i=>i.key.startsWith(prefix))?.key??null;
+ },prefix);
+ if(!key)throw new Error('no overlay control '+prefix);
+ await clickOverlay(page,key);
+}
+// Selected option ids of one chip group ('aspect', 'hud', 'quality').
+export async function overlaySelected(page,group){
+ return page.evaluate(group=>{
+  const canvas=document.querySelector('#replay-overlay-canvas');
+  const scene=JSON.parse(canvas.dataset.overlayScene||'{}');
+  return (scene.items||[]).filter(i=>i.selected&&i.key.startsWith(group+'|')).map(i=>i.key.slice(group.length+1));
+ },group);
 }

@@ -57,14 +57,17 @@ test('result scoreboard is a non-modal panel',()=>{
  assert.match(board,/if\(focus&&wasOpen\)onClose\?\.?\(\)/);
 });
 
-test('replay overlay keeps the historic ids the browser tests use',()=>{
+test('replay overlay keeps the historic ids and Canvas keys the browser tests use',()=>{
  const overlay=read('web/replay-overlay.mjs');
- assert.match(overlay,/replay-history-dialog-close/);
+ // The scroll lane and the sr-only export detail keep their DOM ids.
  assert.match(overlay,/replay-history-dialog-list/);
- assert.match(overlay,/replay-export-start/);
- assert.match(overlay,/replay-export-cancel/);
- assert.match(overlay,/replay-export-abort/);
  assert.match(overlay,/replay-export-detail/);
+ // The controls themselves are Canvas items now, addressed by overlay key:
+ // 'close', 'play|<row>', 'download|<row>', '<group>|<option>', 'footer|<id>'.
+ assert.match(overlay,/'close'/);
+ assert.match(overlay,/'play\|'/);
+ assert.match(overlay,/'download\|'/);
+ assert.match(overlay,/'footer\|'/);
  // The overlay never creates a <dialog> element itself.
  assert.doesNotMatch(overlay,/createElement\('dialog'\)/);
  assert.doesNotMatch(overlay,/showModal\(\)/);

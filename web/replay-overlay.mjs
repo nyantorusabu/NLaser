@@ -252,7 +252,7 @@ export function mountReplayOverlay(){
     items.push({key:'play|'+item.row.id,rect:item.drawPlay});
     if(item.drawDownload)items.push({key:'download|'+item.row.id,rect:item.drawDownload});
    }else if(item.kind==='more')items.push({key:'more',rect:item.drawRect});
-   else if(item.kind==='chip')items.push({key:item.group+'|'+item.option.id,rect:item.drawRect});
+   else if(item.kind==='chip')items.push({key:item.group+'|'+item.option.id,rect:item.drawRect,selected:!!item.option.selected});
   }
   canvas.dataset.overlayScene=JSON.stringify({px:L.px,py:L.py,sx:L.sx,sy:L.sy,
    close:scene.close,footer:scene.footer.map(b=>({key:'footer|'+b.id,rect:b.rect})),items});

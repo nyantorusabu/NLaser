@@ -8,6 +8,7 @@ import {execFileSync} from 'node:child_process';import {mkdtemp,rm} from 'node:f
 import {parseProject} from '../web/charts.mjs';import {fixtureOriginal} from './original-pack.mjs';
 import {routeScratchFixtureAudio,wav} from './scratch-audio-fixture.mjs';
 import {canvasBackLayoutInPage, clickCanvasResultAction, clickCanvasResultBack, resultActionLayoutInPage} from './canvas-button-fixture.mjs';
+import {clickOverlay,clickOverlayFirst,waitOverlayKeyCount,overlaySelected} from './canvas-title-fixture.mjs';
 const deps=process.env.RELASER_BROWSER_DEPS;
 const song='UX map',asset='d299e29ce831c8417aa4256b1be64657.wav';
 // 5 notes at 100..500 ms (bpm 300); real 1-second WAV fixture.
@@ -75,8 +76,8 @@ test('Chromium Auto Play, Full HUD, replay history shortcuts and fast export mod
  // Direct history shortcut opens the existing list from the picker.
  await page.locator('#picker-replay-history').click();
  await page.waitForFunction(()=>document.querySelector('#replay-history-dialog')?.open);
- await page.waitForFunction(()=>document.querySelectorAll('#replay-history-dialog-list .replay-history-play').length===1);
- await page.locator('#replay-history-dialog-close').click();
+ await waitOverlayKeyCount(page,'play|',1);
+ await clickOverlay(page,'close');
 
  // 3. Auto Play in portrait Full: all JUST, AUTO visible, no saved score/replay.
  await click(/^EASY\b/i);await phase('playing');
@@ -118,22 +119,22 @@ test('Chromium Auto Play, Full HUD, replay history shortcuts and fast export mod
  await page.setViewportSize({width:480,height:360});
  await clickCanvasResultAction(page,'history');
  await page.waitForFunction(()=>document.querySelector('#replay-history-dialog')?.open);
- await page.waitForFunction(()=>document.querySelectorAll('#replay-history-dialog-list .replay-history-play').length===1);
- await page.locator('#replay-history-dialog-list .replay-download-icon').click();
+ await waitOverlayKeyCount(page,'play|',1);
+ await clickOverlayFirst(page,'download|');
  await page.waitForFunction(()=>document.querySelector('#replay-export-dialog')?.open);
- assert.equal(await page.locator('[data-export-aspect][aria-pressed=true]').getAttribute('data-export-aspect'),'4:3');
- assert.equal(await page.locator('[data-export-hud][aria-pressed=true]').count(),5);
- assert.equal(await page.locator('[data-export-quality][aria-pressed=true]').getAttribute('data-export-quality'),'360');
+ assert.deepEqual(await overlaySelected(page,'aspect'),['4:3']);
+ assert.equal((await overlaySelected(page,'hud')).length,5);
+ assert.deepEqual(await overlaySelected(page,'quality'),['360']);
  assert.equal(await page.locator('#replay-export-detail').textContent(),'出力サイズ：480×360 / 軽量 360p・WebM（VP8 + Opus）');
- await page.locator('[data-export-aspect="9:16"]').click();
+ await clickOverlay(page,'aspect|9:16');
  assert.match(await page.locator('#replay-export-detail').textContent(),/360×640/);
- await page.locator('[data-export-aspect="16:9"]').click();
+ await clickOverlay(page,'aspect|16:9');
  assert.match(await page.locator('#replay-export-detail').textContent(),/640×360/);
  for(const group of ['titleDifficulty','scoreCombo','justPercent','keyGuide','timingBar'])
-  await page.locator('[data-export-hud="'+group+'"]').click();
- assert.equal(await page.locator('[data-export-hud][aria-pressed=true]').count(),0);
+  await clickOverlay(page,'hud|'+group);
+ assert.equal((await overlaySelected(page,'hud')).length,0);
  const dl1=page.waitForEvent('download',{timeout:60000});void dl1.catch(()=>{});
- await page.locator('#replay-export-start').click();
+ await clickOverlay(page,'footer|start');
  await page.waitForFunction(()=>document.querySelector('#replay-export-progress')?.open);
  assert.equal(await page.evaluate(()=>document.body.dataset.phase),'ended','background export keeps the result screen');
  const first=await dl1;
@@ -146,24 +147,24 @@ test('Chromium Auto Play, Full HUD, replay history shortcuts and fast export mod
  // With every HUD group off the top-right title area stays empty in the exported frame.
  assert.ok(grayCount(file1,4.05,'140:33:430:12')<8,'HUD-off export has no title glyphs');
  assert.equal(await history(),1);assert.deepEqual(await playRecords(),recordsAfterNormal);
- await page.locator('#replay-history-dialog-close').click();
+ await clickOverlay(page,'close');
 
  // 5. Re-open the export modal: the last choice persisted, then switch back to
  //    the 4:3 default and all HUD groups on. This time from the history row.
  await clickCanvasResultAction(page,'history');
  await page.waitForFunction(()=>document.querySelector('#replay-history-dialog')?.open);
- await page.waitForFunction(()=>document.querySelectorAll('#replay-history-dialog-list .replay-history-play').length===1);
- await page.locator('#replay-history-dialog-list .replay-download-icon').click();
+ await waitOverlayKeyCount(page,'play|',1);
+ await clickOverlayFirst(page,'download|');
  await page.waitForFunction(()=>document.querySelector('#replay-export-dialog')?.open);
- assert.equal(await page.locator('[data-export-aspect][aria-pressed=true]').getAttribute('data-export-aspect'),'16:9','previous export settings persist');
- assert.equal(await page.locator('[data-export-hud][aria-pressed=true]').count(),0);
- await page.locator('[data-export-aspect="4:3"]').click();
+ assert.deepEqual(await overlaySelected(page,'aspect'),['16:9'],'previous export settings persist');
+ assert.equal((await overlaySelected(page,'hud')).length,0);
+ await clickOverlay(page,'aspect|4:3');
  for(const group of ['titleDifficulty','scoreCombo','justPercent','keyGuide','timingBar'])
-  await page.locator('[data-export-hud="'+group+'"]').click();
+  await clickOverlay(page,'hud|'+group);
  assert.match(await page.locator('#replay-export-detail').textContent(),/480×360/);
- assert.equal(await page.locator('[data-export-hud][aria-pressed=true]').count(),5);
+ assert.equal((await overlaySelected(page,'hud')).length,5);
  const dl2=page.waitForEvent('download',{timeout:60000});void dl2.catch(()=>{});
- await page.locator('#replay-export-start').click();
+ await clickOverlay(page,'footer|start');
  await page.waitForFunction(()=>document.querySelector('#replay-export-progress')?.open);
  const second=await dl2;
  await page.waitForFunction(()=>!document.querySelector('#replay-export-progress')?.open);
@@ -176,15 +177,15 @@ test('Chromium Auto Play, Full HUD, replay history shortcuts and fast export mod
  assert.equal(await page.evaluate(()=>document.body.dataset.phase),'ended');
  assert.equal(await page.locator('#result-replay-status').textContent(),'リプレイ動画を書き出しました。');
  assert.equal(await history(),1);assert.deepEqual(await playRecords(),recordsAfterNormal);
- await page.locator('#replay-history-dialog-close').click();
+ await clickOverlay(page,'close');
  await page.waitForFunction(()=>!document.querySelector('#replay-history-dialog')?.open);
 
  // 6. Picker history shortcut can also play a saved replay and return to the picker.
  await clickCanvasResultBack(page);await phase('difficulty');
  await page.locator('#picker-replay-history').click();
  await page.waitForFunction(()=>document.querySelector('#replay-history-dialog')?.open);
- await page.waitForFunction(()=>document.querySelectorAll('#replay-history-dialog-list .replay-history-play').length===1);
- await page.locator('#replay-history-dialog-list .replay-history-play').click();
+ await waitOverlayKeyCount(page,'play|',1);
+ await clickOverlayFirst(page,'play|');
  await phase('replay');
  await page.waitForFunction(()=>['songs','difficulty','packs'].includes(document.body.dataset.phase)&&!document.querySelector('#song-picker').hidden,null,{timeout:20000});
  assert.equal(await page.locator('#song-picker').isVisible(),true);
