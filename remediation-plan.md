@@ -439,8 +439,15 @@
   parallel where it does not conflict.
 
 ### WS7 — Remaining UI defects (from the UI dive §6 + code dive §7)
-- Title glitch (logo must glitch/noise like the original; fix N overlapping
-  the blue circle); title double-play of music.
+- Title glitch REMOVED 2026-12-23 (user instruction, voice call): the
+  per-frame glitch (50 ms frames: offset/colour/ghost/speckles) was
+  invented here, not in the original — the original draws its Re:013rogo
+  bitmap once per frame with fixed position/size/colour and ghost 0
+  (pinned project.json SHA 7eff6921…b2b68; the bitmap's fragmented bottom
+  rows are static art in the costume, not animation). `web/title-glitch.mjs`
+  and `tools/title-glitch.test.mjs` deleted; the wordmark is now drawn
+  plainly in #6666ff. N/disc overlap stays as placed (authored in the
+  original); title double-play of music.
 - Settings: blank bottoms, tabs cut off at the right edge, SFX OFFSET
   slider overflowing, tofu (missing-glyph) text in Touch/Display tabs,
   heading cut off at top.
@@ -1236,3 +1243,31 @@ to main — main stays `3ffadb9`):
   `013.nyaitter.jp` untouched (still HTTP 200), NLaser main
   untouched. STILL UNCONFIRMED: a live-browser playthrough on a real
   device (the main agent arranges it).
+
+- 2026-12-23 (title glitch removed, user instruction 15:08 JST voice call):
+  the user said the title's glitch effect is not in the original and to
+  remove it, using the original logo plainly as-is. Evidence first
+  (pinned project.json, fetched via tools/fetch-original-pinned.mjs, SHA
+  7eff6921…b2b68): the original has no TITLE sprite; `main` draws the
+  `Re:013rogo` costume bitmap (asset a0f4005b…f64.png, 99x21, bitmap
+  resolution 2) through `easyRenderer.image` with all-constant
+  arguments in the settled title — position (0,130), size 750, colour
+  #6666ff, ghost 0, layer 9999. The only varying rogo draws are the
+  intro zoom (size 750 + sub-time, y 10 + sub-time) during the rogo
+  landing, not a continuous glitch. The costume bitmap itself does have
+  a fragmented band below the text (rows 15–20 of 21, 2–13 px each) —
+  so the old claim "the costume's broken bottom rows" was true of the
+  static art but false as animation: nothing in the original varies the
+  logo per frame. Ne:Laser's `titleGlitchFrame` (per-frame dx/dy, ghost
+  copy, speckles, colour shift) was invented here and is now gone.
+  Change: `web/title-stage.mjs` draws the wordmark plainly in #6666ff
+  with no offset/ghost/speckles; `web/title-glitch.mjs` and
+  `tools/title-glitch.test.mjs` deleted; the `title-glitch.mjs` entry
+  removed from `tools/package.mjs`. Icon disc, intro/exit timing,
+  PRESS START, version text and the NODENOTE N button are unchanged;
+  the icon/logo overlap stays as placed (user ruling 05:39 JST).
+  Tests: title subset 10/10 + title-landing 1 pass/2 skipped (browser
+  fixtures); full node suite 688 tests, 451 pass, 2 fail (pre-existing
+  song-audio-grouping x2), 235 skipped — 4 fewer tests/passes than the
+  c6cac23 baseline (692/455/2/235), exactly the deleted glitch tests.
+  `git diff --check` clean.

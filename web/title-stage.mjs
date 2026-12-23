@@ -2,7 +2,6 @@ import {drawScratchText,loadGlyphAssets,onGlyphAssets,setStageTextMode} from './
 import {drawOriginalArt,loadOriginalArt} from './original-art.mjs';
 import {glyph,uiStageViewport,titleWipeScale} from './picker-stage.mjs';
 import {drawNButton,nodeText,NODE_CHROME} from './nodenote-style.mjs';
-import {titleGlitchFrame} from './title-glitch.mjs';
 import {mountTitleAudio} from './title-audio.mjs';
 
 const versionPattern=/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
@@ -95,24 +94,17 @@ export function mountTitleStage(root,canvas,wasm,onMusic=()=>{}){
    drawOriginalArt(ctx,'icon',-150,-50,state.iconSize,{color:'#aaccff',angle:state.angle});
    // Same authored zoom, baseline and palette; the original logo bitmap is
    // retained as original artwork, not turned into an apparent new brand.
-   // The wordmark itself glitches like the original costume's broken bottom
-   // rows: frame-varying offset, colour shift, ghost copy and speckles.
+   // The original draws its Re:013rogo bitmap statically: the settled title
+   // is one easyRenderer.image call at fixed position, size 750, colour
+   // #6666ff, ghost 0, with no per-frame offset, ghost copy, speckle or
+   // colour shift (pinned project.json SHA 7eff6921…b2b68, verified
+   // 2026-12-23). The bitmap's fragmented bottom rows are static art in the
+   // costume itself, not animation. The per-frame glitch Ne:Laser used to
+   // add was invented here, so it is gone: the wordmark is drawn plainly.
    // The icon/logo overlap is authored in the original and stays as placed.
-   const glitch=titleGlitchFrame(reduce.matches?0:now-initial,{reducedMotion:reduce.matches});
    const wordmarkWidth=state.zoom*99/200;
    const wordmarkSize=wordmarkWidth/Array.from(brand).length;
-   if(glitch.ghostAlpha>0){
-    ctx.save();ctx.globalAlpha=glitch.ghostAlpha;
-    glyph(ctx,brand,20+glitch.ghostDx,state.logoY,wordmarkSize,wordmarkWidth,'center',glitch.ghostColor);
-    ctx.restore();
-   }
-   ctx.save();ctx.translate(glitch.dx,glitch.dy);
-   glyph(ctx,brand,20,state.logoY,wordmarkSize,wordmarkWidth,'center',glitch.color);
-   ctx.restore();
-   for(const speckle of glitch.speckles){
-    ctx.fillStyle=speckle.color;
-    ctx.fillRect(20+speckle.x,state.logoY+speckle.y,speckle.w,speckle.h);
-   }
+   glyph(ctx,brand,20,state.logoY,wordmarkSize,wordmarkWidth,'center','#6666ff');
    ctx.save();ctx.globalAlpha=state.press;glyph(ctx,'PRESS START',0,50,12,260,'center','#777');ctx.restore();
    // WS4: the NODENOTE title keeps its N button at the stage's top-right
    // corner (the version text owns the top-left). START still covers the
