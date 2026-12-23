@@ -87,11 +87,11 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' chooses same-title M
   await dialog.waitFor({state:'hidden'});
   assert.equal(await button(z).count(),1);
   const type=page.locator('#picker-sort-type');
-  assert.equal(await type.textContent(),'Pack');
+  assert.equal(await type.textContent(),'Pack順');
   const selected=()=>page.locator('#pick-list button').evaluateAll(rows=>rows.map(el=>el.getAttribute('aria-label')).filter(label=>label.startsWith('Same Title')));
   assert.deepEqual(await selected(),[z,a,u]); // stable Pack insertion order
   await type.tap();await type.tap();await type.tap();await type.tap();
-  assert.equal(await type.textContent(),'Pack');
+  assert.equal(await type.textContent(),'Pack順');
   assert.deepEqual(await selected(),[z,a,u]);
   await tap(a);await phase('difficulty');
   await page.getByRole('button',{name:/^NORMAL 3$/,exact:true}).tap();await phase('playing');

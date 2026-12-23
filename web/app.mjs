@@ -1765,6 +1765,7 @@ async function renderReplayHistory(cursor=null){
   const items=await listReplayHistory(13,cursor);if(generation!==historyLoad||!historyOpen())return;
   if(!items.length&&!list.childElementCount){
    const text=document.createElement('p');text.className='option-readout';text.textContent='保存されたリプレイはありません。';list.append(text);
+   const hint=document.createElement('p');hint.className='option-readout';hint.textContent='プレイが終わるとここに保存されます。';list.append(hint);
   }
   for(const item of items.slice(0,12)){
    const play=async()=>{
@@ -2535,7 +2536,7 @@ function showPicker(heading,buttons,step,from=phase,focusTarget=pickTitle,scroll
   if(pickerSortType&&pickerSortOrder){
    pickerSortType.hidden=pickerSortOrder.hidden=!sort;
    if(sort){
-    pickerSortType.textContent=sort.type==='level'?'Lv':sort.type==='pack'?'Pack':sort.type;
+    pickerSortType.textContent=sort.type==='level'?'Lv':sort.type==='pack'?'Pack順':sort.type;
     pickerSortOrder.textContent=sort.order==='min'?'↑':'↓';
     pickerSortType.setAttribute('aria-label','並び順の基準: '+({ID:'ID',level:'レベル',name:'名前',pack:'Pack順'}[sort.type]));
     pickerSortOrder.setAttribute('aria-label','並び順の方向: '+(sort.order==='min'?'昇順':'降順'));
@@ -2634,7 +2635,7 @@ function showAll(from=phase,trigger=null){
   const nums=charts.map(c=>Number(c.level)).filter(Number.isFinite);
   const lo=nums.length?Math.min(...nums):null,hi=nums.length?Math.max(...nums):null;
   const levelText=single?String(single.level??''):(lo!==null?(lo===hi?String(lo):`${lo}-${hi}`):'–');
-  const detail=single?(single.difficulty??''):`${charts.length} DIFS`;
+  const detail=single?(single.difficulty??''):`${charts.length} DIFFS`;
   const button=pickerButton(row.song.title,open,levelText,detail);
   const chartLabels=charts.map(c=>[c.difficulty,c.level].filter(Boolean).join(' '));
   button.setAttribute('aria-label',[row.song.title,...chartLabels,row.sourceLabel].filter(Boolean).join(' '));

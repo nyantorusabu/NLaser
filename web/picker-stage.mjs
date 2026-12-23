@@ -247,9 +247,22 @@ export function poly(ctx,color,points){
  ctx.fillStyle=color;ctx.beginPath();points.forEach(([x,y],i)=>i?ctx.lineTo(x,y):ctx.moveTo(x,y));
  ctx.closePath();ctx.fill();
 }
+export function capsulePath(ctx,center,y,right,r=RADIUS){
+ // A row capsule is round at both ends: the left cap centres on `center`
+ // and the right cap ends at `right`, 8 units clear of the scroll rail
+ // (the flat skins already end there). The straight right edge the old
+ // capsule drew ran flush into the scrollbar.
+ ctx.beginPath();
+ ctx.moveTo(center,y-r);
+ ctx.lineTo(right-r,y-r);
+ ctx.arc(right-r,y,r,-Math.PI/2,Math.PI/2);
+ ctx.lineTo(center,y+r);
+ ctx.arc(center,y,r,Math.PI/2,Math.PI*3/2);
+ ctx.closePath();
+}
 export function capsule(ctx,center,y,right,color){
- ctx.fillStyle=color;ctx.fillRect(center,y-RADIUS,Math.max(0,right-center),RADIUS*2);
- ctx.beginPath();ctx.arc(center,y,RADIUS,0,Math.PI*2);ctx.fill();
+ capsulePath(ctx,center,y,right);
+ ctx.fillStyle=color;ctx.fill();
 }
 export function focus(ctx,x,y,w,h){ctx.strokeStyle='#373a97';ctx.lineWidth=2;ctx.strokeRect(x+2,y+2,w-4,h-4);}
 function roundRectChip(ctx,x,y,w,h,r,fill,stroke){ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fillStyle=fill;ctx.fill();ctx.strokeStyle=stroke;ctx.lineWidth=1.2;ctx.stroke();}
@@ -396,16 +409,23 @@ export function drawPicker(ctx,L,state){
   // chart (the card itself still plays it). No spanner in edit mode,
   // where the i button owns the edit path, and none while exiting.
   const spannerShown=nodeRow&&isDifficulty&&!state.editMode&&selected&&!exiting;
-  let labelEnd=right-(row.info?44:8);
+  // The classic card ends 8 units before the scroll rail, like the flat
+  // skins, with a round right cap instead of a straight cut into the rail.
+  const cardRight=right-8;
+  let labelEnd=cardRight-(row.info?44:8);
+  let flatPoints=null;
   if(nodeRow){
    const points=nodeCardShape(L.rows[2],selected);
    labelEnd=L.rows[0]+points[1][0]-8-(spannerShown?NODE_SPANNER_WIDTH+4:0);
    poly(ctx,selected?nodeInk:blue,points.map(([x,dy])=>[L.rows[0]+x,y-26+dy]));
   }else if(flat){
-   const a=edge+LEFT+4,b=right-8,c=y-RADIUS,d=y+RADIUS;
-   poly(ctx,selected?active:blue,[[a,c],[b,c],[b,d],[a+12,d],[a,d-12]]);
-  }else capsule(ctx,edge+136+shift,y,right,selected?active:blue);
-  if(state.editMode&&row.editId)(nodeRow?rowLabel:glyph)(ctx,'ID:'+row.editId,edge+116+shift,y-RADIUS+1,7,68,'left',nodeRow?(selected?white:nodeInk):active);
+   const a=edge+LEFT+4,b=cardRight,c=y-RADIUS,d=y+RADIUS;
+   flatPoints=[[a,c],[b,c],[b,d],[a+12,d],[a,d-12]];
+   poly(ctx,selected?active:blue,flatPoints);
+  }else capsule(ctx,edge+136+shift,y,cardRight,selected?active:blue);
+  // The EDIT id chip sits inside the card's top edge: its baseline is 9
+  // units below the top so a 7-unit glyph clears the edge on every skin.
+  if(state.editMode&&row.editId)(nodeRow?rowLabel:glyph)(ctx,'ID:'+row.editId,edge+116+shift,y-RADIUS+9,7,68,'left',nodeRow?(selected?white:nodeInk):active);
   const ranked=isDifficulty||(isSongs&&!row.groupSummary&&(state.sortType==='Lv'||row.packageTitle));
   if(ranked){
    ctx.fillStyle=nodeRow&&!selected?nodeInk:white;ctx.fillRect(edge+203+shift,y-20,2,40);
@@ -419,7 +439,10 @@ export function drawPicker(ctx,L,state){
   }
   const tx=edge+(isDifficulty?230:ranked?225:146)+shift;
   // NYADDON Fv puts the local high score below a difficulty name.
-  const line=isDifficulty?row.record:row.groupSummary||row.subline||row.packageTitle;
+  // The 'NODATA' sentinel marks an unplayed chart in the dataset (and the
+  // tests read it there); it is not a visible label. A difficulty with no
+  // record shows no subline instead of looking like missing data.
+  const line=isDifficulty?(row.record==='NODATA'?null:row.record):row.groupSummary||row.subline||row.packageTitle;
   if(isDifficulty&&row.groupSource){
    // Group variants have their own attribution and record, not the
    // representative Map's text or score. Keep all text inside the capsule.
@@ -448,7 +471,17 @@ export function drawPicker(ctx,L,state){
     ctx.save();ctx.beginPath();
     points.forEach(([x,dy],j)=>j?ctx.lineTo(L.rows[0]+x,y-26+dy):ctx.moveTo(L.rows[0]+x,y-26+dy));
     ctx.closePath();ctx.clip();ctx.strokeStyle=active;ctx.lineWidth=4;ctx.stroke();ctx.restore();
-   }else focus(ctx,edge+LEFT,y-RADIUS,right-edge-LEFT,50);
+   }else if(flatPoints){
+    // The focus ring follows the card's own clipped-corner outline,
+    // never a rectangle over its corners.
+    ctx.strokeStyle='#373a97';ctx.lineWidth=2;ctx.beginPath();
+    flatPoints.forEach(([x,y],j)=>j?ctx.lineTo(x,y):ctx.moveTo(x,y));
+    ctx.closePath();ctx.stroke();
+   }else{
+    ctx.strokeStyle='#373a97';ctx.lineWidth=2;
+    capsulePath(ctx,edge+136+shift,y,cardRight);
+    ctx.stroke();
+   }
   }
   ctx.restore();
  }
@@ -480,7 +513,11 @@ export function drawPicker(ctx,L,state){
    else{ctx.fillStyle=hot?'#dfeaff':white;ctx.beginPath();ctx.roundRect(x,y,w,h,2);ctx.fill();}
    if(state.focus===id)focus(ctx,x,y,w,h);
   }
-  text(ctx,state.sortType||'ID',tx+tw/2,ty+th/2,(['name','Pack'].includes(state.sortType)?7:11),tw-4,'center',
+  // The sort chip reads 'Pack順', not bare 'Pack': the rail already has a
+  // PACK button for the Pack manager one row below, and the bare word
+  // twice meant two different things. The label matches the chip's
+  // aria-label; size 8 keeps 'Pack順' inside the 48-unit chip.
+  text(ctx,state.sortType||'ID',tx+tw/2,ty+th/2,state.sortType==='Pack順'?8:(['name'].includes(state.sortType)?7:11),tw-4,'center',
    flat?nodeInk:state.hover===type?active:side);
   drawOriginalArt(ctx,state.sortOrder==='↓'?'sort-down':'sort-up',ox+ow/2,oy+oh/2,
    state.hover===order?250:300,{color:flat?nodeInk:state.hover===order?active:side});

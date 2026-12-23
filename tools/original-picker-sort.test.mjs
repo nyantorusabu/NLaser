@@ -108,7 +108,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' keeps picker sort se
   assert.equal(await type.isVisible(),true);
   assert.equal(await order.isVisible(),true);
   const allRows=['Zulu Zenith 9 Beta 2 Re:LASER','Alpha Alpha 4 Re:LASER','Kappa Zero 1 Re:LASER'];
-  await expect('Pack','↑',allRows);
+  await expect('Pack順','↑',allRows);
   const prepared=fetched.slice();
   await tap('Zulu Zenith 9 Beta 2 Re:LASER');await phase('difficulty');
   await expect('ID','↑',['Zenith 9','Beta 2']);
@@ -117,13 +117,13 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' keeps picker sort se
   await order.tap();await expect('Lv','↓',['Zenith 9','Beta 2']);
   assert.deepEqual(fetched,prepared,'sorting creates no score downloads');
   await page.keyboard.press('Escape');await phase('songs');
-  await expect('Pack','↑',allRows);
+  await expect('Pack順','↑',allRows);
   await type.tap();await expect('ID','↑',allRows);
   await type.tap();await expect('Lv','↑',['Kappa Zero 1 Re:LASER','Alpha Alpha 4 Re:LASER','Zulu Zenith 9 Beta 2 Re:LASER']);
   await order.tap();await expect('Lv','↓',allRows);
   await type.tap();await expect('name','↓',['Zulu Zenith 9 Beta 2 Re:LASER','Kappa Zero 1 Re:LASER','Alpha Alpha 4 Re:LASER']);
-  await type.tap();await expect('Pack','↓',[...allRows].reverse());
-  await order.tap();await expect('Pack','↑',allRows);
+  await type.tap();await expect('Pack順','↓',[...allRows].reverse());
+  await order.tap();await expect('Pack順','↑',allRows);
   await type.tap();await expect('ID','↑',allRows);
   await page.evaluate(()=>{
    window.pickerPhases=[];

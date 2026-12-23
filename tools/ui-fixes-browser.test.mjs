@@ -275,7 +275,7 @@ test('Chromium opens on the Map list with Pack order, Pack filter and direct Map
  const list=page.locator('#pick-list');
  const labels=()=>list.locator('button').evaluateAll(nodes=>nodes.map(n=>n.getAttribute('aria-label')));
  const allLabels=await labels();
- assert.equal(await page.locator('#picker-sort-type').textContent(),'Pack');
+ assert.equal(await page.locator('#picker-sort-type').textContent(),'Pack順');
  assert.equal(await page.locator('#picker-sort-order').textContent(),'↑');
  assert.equal(await page.locator('#picker-packs').isVisible(),true);
  assert.equal(await page.locator('#pick-back').count(),0,'no title-return button (B1)');
@@ -331,7 +331,7 @@ test('Chromium opens on the Map list with Pack order, Pack filter and direct Map
  assert.deepEqual(names,[...names].sort(),'name order sorts song titles');
  await sortOrder.tap();assert.equal(await sortOrder.textContent(),'↓');
  assert.deepEqual((await labels()).map(l=>l.split(' ')[0].toLowerCase()),[...names].reverse());
- await sortType.tap();assert.equal(await sortType.textContent(),'Pack','the cycle returns to Pack');
+ await sortType.tap();assert.equal(await sortType.textContent(),'Pack順','the cycle returns to Pack順');
  await sortOrder.tap();assert.equal(await sortOrder.textContent(),'↑');
  assert.equal(await list.evaluate(el=>el.scrollTop),140,'sorting does not jump the list to 0');
  // Direct launch: tapping a Map row starts that Map without any Pack/difficulty screen.
