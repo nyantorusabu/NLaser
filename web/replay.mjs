@@ -3,15 +3,16 @@
 export const REPLAY_VERSION=1;
 export const REPLAY_JUDGE_VERSION='ne013-judge-v1';
 export const NOTE_REPLAY_VERSION=2;
-// v3: exact taps on linked notes (joints, tails, reverse targets) are
-// accepted inside the FAR window instead of only inside the half-frame
-// window, and the touch candidate set covers linked notes with an open
-// incoming link. The judgement rule changed, so the version moves.
-export const NOTE_REPLAY_JUDGE_VERSION='ne013-judge-note-v3';
-// Recordings made under v2 stay playable, but a v2 recording re-judged
-// under the v3 rule can score differently from its recorded result (a tap
-// the old judge dropped now scores). v2 is never submittable.
-export const LEGACY_NOTE_REPLAY_JUDGE_VERSION='ne013-judge-note-v2';
+// v4: a tap that claims a link stroke (mid-link tap) holds the whole stroke:
+// its start point scores by the tap and its relay notes complete JUST at
+// their times without the finger staying down. The judgement rule changed,
+// so the version moves.
+export const NOTE_REPLAY_JUDGE_VERSION='ne013-judge-note-v4';
+// Recordings made under v2/v3 stay playable, but a v2/v3 recording re-judged
+// under the v4 rule can score differently from its recorded result (a tap
+// the old judge dropped now scores, and a claimed link now completes). Old
+// versions are never submittable.
+export const LEGACY_NOTE_REPLAY_JUDGE_VERSIONS=['ne013-judge-note-v3','ne013-judge-note-v2'];
 export const MAX_EXACT_TOUCH_IDS=32;
 const MAX_EXACT_IDS_PER_REPLAY=1_000_000;
 export const MAX_REPLAY_FRAMES=250000;
@@ -33,7 +34,7 @@ function resultValid(r){
 }
 export function validateReplay(value){
  const note=value?.version===NOTE_REPLAY_VERSION&&(value.judgeVersion===NOTE_REPLAY_JUDGE_VERSION||
-   value.judgeVersion===LEGACY_NOTE_REPLAY_JUDGE_VERSION);
+   LEGACY_NOTE_REPLAY_JUDGE_VERSIONS.includes(value.judgeVersion));
  const legacy=value?.version===REPLAY_VERSION&&value.judgeVersion===REPLAY_JUDGE_VERSION;
  if(!value||value.kind!=='nelaser-replay'||!note&&!legacy||!digest(value.chartDigest)||!optionsValid(value.options)||
     !resultValid(value.result)||!Array.isArray(value.frames)||!safe(value.frames.length,1,MAX_REPLAY_FRAMES)||

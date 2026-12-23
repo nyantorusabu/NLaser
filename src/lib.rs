@@ -72,6 +72,10 @@ struct Engine {
     offset_average: OffsetAverage,
     touch_notes: Vec<usize>, touch_links: Vec<usize>,
     touch_started_in: Vec<u64>, judge_serial: u64,
+    // Edges a tap claimed whole (head + exact-listed relays): the tap holds
+    // them to completion, so their targets score JUST at their times even
+    // though the finger is gone. Indexed by edge, like touch_started_in.
+    tap_held: Vec<bool>,
 }
 impl Engine {
     fn configure(&mut self, bpm: f64, offset: f64) {
@@ -104,6 +108,7 @@ impl Engine {
         self.touch_notes.clear(); self.touch_links.clear();
         self.judge_serial=0;
         self.touch_started_in.clear();self.touch_started_in.resize(self.links.edges.len(),0);
+        self.tap_held.clear();self.tap_held.resize(self.links.edges.len(),false);
         for n in &mut self.notes { n.state=0; n.handled=false; }
         self.active.clear();
         self.expired_unblocked.clear();
@@ -179,6 +184,32 @@ impl Engine {
                 self.progress[i]=Progress::Active(covered);
                 if touch {self.touch_started_in[i]=self.judge_serial;}
                 self.active.push(i);
+            }
+        }
+    }
+    fn tap_hold_chain(&mut self, from:usize, t:f64, exact_notes:&[usize]) {
+        // A tap that claims a link head claims the whole stroke: every edge
+        // on the path from `from` through exact-listed joints is held by
+        // the tap, so its targets complete JUST at their times even though
+        // the finger is gone. Edges off that path keep hold semantics (an
+        // uncovered touch-started link still breaks).
+        let mut stack=vec![from];
+        let mut seen=vec![false;self.notes.len()];
+        while let Some(cur)=stack.pop() {
+            if seen[cur] {continue}
+            seen[cur]=true;
+            for &e in &self.links.outgoing[cur] {
+                let to=self.links.edges[e].to;
+                if exact_notes.binary_search(&to).is_err() {continue}
+                if self.progress[e]==Progress::Pending {
+                    self.progress[e]=Progress::Active(t);
+                    self.touch_started_in[e]=self.judge_serial;
+                    self.active.push(e);
+                } else if self.touch_started_in[e]==0 {
+                    self.touch_started_in[e]=self.judge_serial;
+                }
+                self.tap_held[e]=true;
+                stack.push(to);
             }
         }
     }
@@ -272,7 +303,7 @@ impl Engine {
             let to=self.links.edges[i].to;
             let (lane,width)=self.link_geometry(i,t);
             let touch=self.touch_started_in[i]!=0;
-            let covered=if touch {exact_links.binary_search(&i).is_ok()} else {Self::lane_hits(held,lane,width)};
+            let covered=if touch {exact_links.binary_search(&i).is_ok()||self.tap_held[i]} else {Self::lane_hits(held,lane,width)};
             // Newly started edges have not appeared in the prior painted frame.
             // After that sample, Note links must stay physically covered in x/y.
             if touch&&!covered&&self.touch_started_in[i]!=self.judge_serial {
@@ -372,6 +403,7 @@ impl Engine {
                         self.notes[i].handled=true;
                         self.notes[i].state=1;
                         self.start_links(i,t,true);
+                        self.tap_hold_chain(i,t,exact_notes);
                     } else {
                         for &e in &incoming {
                             if self.progress[e]!=Progress::Done {
@@ -380,6 +412,7 @@ impl Engine {
                             }
                         }
                         self.manual_hit(i,t,false,true);
+                        self.tap_hold_chain(i,t,exact_notes);
                     }
                 } else if self.incoming_open[i]==0 && n.time-t<half_frame && Self::lane_hits(held,n.lane,n.width) {
                     self.notes[i].handled=true;
@@ -389,7 +422,13 @@ impl Engine {
                 continue;
             }
             if self.incoming_open[i]>0 {continue}
-            if exact {self.manual_hit(i,t,false,true);continue;}
+            if exact {
+                self.manual_hit(i,t,false,true);
+                // A badly timed tap grades MISS and its links already miss
+                // with it; only a scored tap claims the stroke's relays.
+                if self.notes[i].state!=4 {self.tap_hold_chain(i,t,exact_notes);}
+                continue;
+            }
             for (k,limit) in ceiling.iter_mut().enumerate() {
                 let bit=1<<k;
                 if pressed&bit==0 || n.time>*limit || !Self::lane_hits(bit,n.lane,n.width) {continue}
@@ -752,6 +791,44 @@ mod tests {
             e.judge_touch_frame(f64::from(ms),0,0);
         }
         assert_eq!((e.just,e.far,e.miss),(4,0,0));
+    }
+
+    #[test] fn tap_hold_chain_completes_relays_after_the_finger_lifts() {
+        // A mid-link tap claims the head AND its relays (JS hands the whole
+        // chain to the engine as one exact tap). The head scores by the tap
+        // and the relays complete JUST at their times with no finger down:
+        // the tap holds the whole stroke, the way holding all keys does in
+        // 4-key play.
+        let mut e=held_chain();
+        e.touch_notes.extend([0,1,2,3]);
+        e.judge_touch_frame(500.,0,0); // head time, tap claims the chain
+        assert_eq!((e.just,e.far,e.miss),(1,0,0));
+        assert_eq!(e.judgments.len(),1);
+        assert_eq!((e.judgments[0].0,e.judgments[0].1,e.judgments[0].4),(0,1,1),"head scores JUST by the tap");
+        // Judgements hold only the current frame (judge_inputs clears them
+        // each frame), so collect the relay completions as they happen.
+        let mut relay_judgments=Vec::new();
+        for ms in (520..=2000).step_by(20) {
+            e.judge_touch_frame(f64::from(ms),0,0);
+            if ms==1000||ms==1500||ms==2000 { relay_judgments.extend(e.judgments.iter().copied()); }
+        }
+        assert_eq!((e.just,e.far,e.miss),(4,0,0));
+        assert_eq!(e.combo,4);
+        assert_eq!(relay_judgments.len(),3);
+        assert!(relay_judgments.iter().all(|j|j.1==1&&j.4==2),"relays complete JUST by the tap-hold, source 2");
+        assert_eq!(relay_judgments.iter().map(|j|j.0).collect::<Vec<_>>(),vec![1,2,3]);
+    }
+
+    #[test] fn tap_without_relays_still_breaks_the_link() {
+        // Guard: a tap that claims only the head (no relays listed) keeps
+        // the old hold semantics — the link breaks when the finger lifts
+        // and the relays MISS. Only a chain claim holds the stroke.
+        let mut e=held_chain();
+        e.touch_notes.push(0);
+        e.judge_touch_frame(500.,0,0);
+        assert_eq!((e.just,e.far,e.miss),(1,0,0));
+        for ms in (520..=2000).step_by(20) { e.judge_touch_frame(f64::from(ms),0,0); }
+        assert_eq!((e.just,e.far,e.miss),(1,0,3));
     }
 
     #[test] fn exact_tap_restarts_after_a_missed_head_without_rescoring() {

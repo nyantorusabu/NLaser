@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import test from 'node:test';
 import {cameraProjection,laneX,touchContactMask,normalizeTouchLayout} from '../web/playfield.mjs';
-import {touchCanvasPoint,hitProjectedNote,pickProjectedNote,coveredProjectedLinks,NOTE_TOUCH_SLOT,indexTouchChains,jointTargets,JOINT_TOUCH_SLOT,touchLineRescue} from '../web/note-touch.mjs';
+import {touchCanvasPoint,hitProjectedNote,pickProjectedNote,pickLinkStart,chainRelayTargets,coveredProjectedLinks,NOTE_TOUCH_SLOT,indexTouchChains,jointTargets,JOINT_TOUCH_SLOT,touchLineRescue} from '../web/note-touch.mjs';
 import {createReplayRecorder,createReplayPlayer,loadReplayJudger,validateReplay,replayCanSubmitScore,replayTouchTargetsFit,replayJudgementSummary,NOTE_REPLAY_JUDGE_VERSION} from '../web/replay.mjs';
 
 const note=(index,beat,lane,height=0,width=1)=>({index,time:beat*500,beat,lane,height,width});
@@ -174,4 +174,55 @@ test('joints have a larger touch area and cover only connected in-range branches
  g.spans=[[0,records[1],-10,records[2],10],[1,records[2],-10,records[2],10],[2,records[3],-10,records[3],10],[3,records[4],-10,records[4],10]];
  const links=coveredProjectedLinks([contact,contact],g,new Set([0,1,2,3]),{left:0,top:0,width:480,height:360},480,360,24);
  assert.deepEqual(links,[0,1]);
+});
+
+test('indexTouchChains records the true chain head even when the BFS starts mid-chain',()=>{
+ // Records in time-scrambled order: the first record with edges is the joint,
+ // but the chain head is the earlier note no link feeds into.
+ const records=[note(0,3,2),note(1,2,1),note(2,5,2)];
+ const edges=[[1,0],[0,2]];
+ records.forEach(n=>n.edges=[]);
+ edges.forEach(([a,b],i)=>{records[a].edges.push([b,i]);records[b].edges.push([a,i])});
+ indexTouchChains(records,edges);
+ assert.equal(records[0].chainHead,1,'head is the note with no incoming link');
+ assert.equal(records[1].chainHead,1);
+ assert.equal(records[2].chainHead,1);
+ assert.equal(records[0].joint,true);
+ assert.equal(records[1].joint,false);
+});
+
+test('a tap on a link stroke claims the head by horizontal range, ignoring height',()=>{
+ // Head lane 1 at beat 2 (1000 ms), joint lane 2 at beat 4, end lane 4 at beat 6.
+ const records=[note(0,2,1),note(1,4,2),note(2,6,4)];
+ const edges=[[0,1],[1,2]];
+ records.forEach(n=>n.edges=[]);
+ edges.forEach(([a,b],i)=>{records[a].edges.push([b,i]);records[b].edges.push([a,i])});
+ indexTouchChains(records,edges);
+ const g={projection:cameraProjection(pose,480,360),unit:1,visible:records.map(n=>[n,0]),
+  spans:[[0,records[0],0,records[1],800],[1,records[1],0,records[2],800]],w:480,h:360};
+ const eligible=()=>true;
+ const spanMid=(f,edge=0)=>{
+  const [,a,za,b,zb]=g.spans[edge];
+  const lane=a.lane+(b.lane-a.lane)*f,depth=za+(zb-za)*f;
+  return g.projection.point([laneX(lane),0,depth]).slice(0,2);
+ };
+ // Mid first edge (lane 1.5): head lane 1 is within horizontal range.
+ assert.equal(pickLinkStart(spanMid(0.5),g,records,1000,133,eligible,new Set()),0);
+ // Same point, but outside the timing window: no claim.
+ assert.equal(pickLinkStart(spanMid(0.5),g,records,1200,133,eligible,new Set()),null);
+ // Far end of the steep second edge (lane 3): head lane 1 is outside range.
+ assert.equal(pickLinkStart(spanMid(0.5,1),g,records,1000,133,eligible,new Set()),null);
+ // Off the stroke entirely: no claim even though the head is in time.
+ const off=[spanMid(0.5)[0]+150,spanMid(0.5)[1]];
+ assert.equal(pickLinkStart(off,g,records,1000,133,eligible,new Set()),null);
+ // Head already handled: no claim.
+ assert.equal(pickLinkStart(spanMid(0.5),g,records,1000,133,i=>i!==0,new Set()),null);
+ // Reserved head (another finger holds it): no claim.
+ assert.equal(pickLinkStart(spanMid(0.5),g,records,1000,133,eligible,new Set([0])),null);
+ // The claim carries the head and every relay of the chain, in time order,
+ // joints AND the chain end (the end is not flagged `joint`, but the engine
+ // only holds an edge whose target is in the exact set).
+ assert.deepEqual(chainRelayTargets(0,records,eligible,new Set()),[0,1,2]);
+ assert.deepEqual(chainRelayTargets(0,records,i=>i!==1,new Set()),[0,2],'handled relay excluded');
+ assert.deepEqual(chainRelayTargets(0,records,eligible,new Set([1])),[0,2],'reserved relay excluded');
 });

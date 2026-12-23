@@ -36,7 +36,7 @@ import {waveformPeaks} from './editor-waveform.mjs';
 import {metronomePlan} from './editor-metronome.mjs';
 import {PRACTICE_FADE_MS,PRACTICE_LABELS,cyclePracticeMode,normalizeSkipIntroSeconds,practiceFadeAlpha,practiceFailure,practiceRestartTargetMs,readPracticeMode,readSkipIntroMs,writePracticeMode,writeSkipIntroMs} from './practice-mode.mjs';
 import {cameraProjection, laneX, noteEdges, authoredNoteDepth, DEFAULT_SCROLL, normalizeScrollSpeed, LANE_START, LANE_END, drawPlayHud, formatScore, judgmentLife, playHudColor, drawPlaybackProgress, drawTimingErrorBar, formatTimingErrorMs, addPlaybackJudgment, progressHover, readTimingBarPreference, writeTimingBarPreference, addTimingTick, visitAuthoredNote, visitAuthoredLink, compileDrawableLinks, visitDrawableLinks, paintNotePen, touchLayoutBoundaries, normalizeTouchLayout, touchContactMask, sampleTouchRearm} from './playfield.mjs';
-import {MAX_EXACT_TOUCH_IDS,NOTE_TOUCH_SLOT,indexTouchChains,jointTargets,coveredProjectedLinks,pickProjectedNote,touchCanvasPoint,touchLineRescue} from './note-touch.mjs';
+import {MAX_EXACT_TOUCH_IDS,NOTE_TOUCH_SLOT,indexTouchChains,jointTargets,coveredProjectedLinks,pickProjectedNote,pickLinkStart,chainRelayTargets,touchCanvasPoint,touchLineRescue} from './note-touch.mjs';
 import {drawPauseButton,hitPauseButton,pauseButtonLayout,drawPauseStage,drawResumeCountIn,pauseStageLayout,pauseOptionAt,PAUSE_OPTIONS,countInState} from './pause-stage.mjs';
 import {formatJustPercent,roundJustPercent,createJustPercentTracker,JUST_PERCENT_MISS_MS,readJustDisplayPreference,writeJustDisplayPreference} from './just-percent.mjs';
 import {createNyaitterAccountClient,consumeNyaitterLinkOutcome} from './nyaitter-account.mjs';
@@ -910,11 +910,19 @@ function setFieldTouch({pointerId,clientX,clientY},down=false){
     if(screen&&view){
      const reserved=new Set(exactPresses);
      for(const other of fieldPointers.values())if(other.note!==null)reserved.add(other.note);
-     const id=pickProjectedNote(screen,view,at,wasm.touch_note_window_ms(),wasm.touch_note_candidate,reserved,noteTouchSlot(view,rect),down);
+     let id=pickProjectedNote(screen,view,at,wasm.touch_note_window_ms(),wasm.touch_note_candidate,reserved,noteTouchSlot(view,rect),down);
+     // No face matched: a tap on a link stroke claims the stroke's start
+     // point (head within horizontal range, height ignored) and its relays.
+     let linkPick=false;
+     if(id===null){
+      id=pickLinkStart(screen,view,records,at,wasm.touch_note_window_ms(),wasm.touch_note_candidate,reserved,noteTouchSlot(view,rect));
+      linkPick=id!==null;
+     }
      if(id!==null){
       point.note=id;
       if(records[id].joint)point.jointChain=records[id].chain;
-      point.pending=jointTargets(id,screen,view,records,at,wasm.touch_note_window_ms(),wasm.touch_note_candidate,reserved,noteTouchSlot(view,rect),down);
+      point.pending=linkPick?chainRelayTargets(id,records,wasm.touch_note_candidate,reserved)
+       :jointTargets(id,screen,view,records,at,wasm.touch_note_window_ms(),wasm.touch_note_candidate,reserved,noteTouchSlot(view,rect),down);
       for(const target of point.pending)if(exactPresses.size<MAX_EXACT_TOUCH_IDS)exactPresses.add(target);
      }
     }
@@ -937,11 +945,17 @@ function sampleExactTouch(at=now()){
   if(point.note!==null||notes.length>=MAX_EXACT_TOUCH_IDS)continue;
   const screen=touchCanvasPoint(point,rect,canvas.width,canvas.height);
   if(!screen)continue;
-  const id=pickProjectedNote(screen,view,at,windowMs,wasm.touch_note_candidate,reserved,slot);
+  let id=pickProjectedNote(screen,view,at,windowMs,wasm.touch_note_candidate,reserved,slot);
+  let linkPick=false;
+  if(id===null){
+   id=pickLinkStart(screen,view,records,at,windowMs,wasm.touch_note_candidate,reserved,slot);
+   linkPick=id!==null;
+  }
   if(id!==null){
    point.note=id;
    if(records[id].joint)point.jointChain=records[id].chain;
-   for(const target of jointTargets(id,screen,view,records,at,windowMs,wasm.touch_note_candidate,reserved,slot)){
+   for(const target of linkPick?chainRelayTargets(id,records,wasm.touch_note_candidate,reserved)
+    :jointTargets(id,screen,view,records,at,windowMs,wasm.touch_note_candidate,reserved,slot)){
     if(notes.length>=MAX_EXACT_TOUCH_IDS)break;
     reserved.add(target);notes.push(target);
    }

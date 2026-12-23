@@ -8,8 +8,8 @@
 // runs before and after the fix: the `line` argument to the pick functions
 // is ignored by the old code, so the before/after delta is the fix itself.
 import {readFile} from 'node:fs/promises';
-import {cameraProjection,laneX,authoredNoteDepth,DEFAULT_SCROLL} from '../web/playfield.mjs';
-import {NOTE_TOUCH_SLOT,indexTouchChains,jointTargets,pickProjectedNote,touchLineRescue} from '../web/note-touch.mjs';
+import {cameraProjection,laneX,authoredNoteDepth,DEFAULT_SCROLL,compileDrawableLinks,visitDrawableLinks} from '../web/playfield.mjs';
+import {NOTE_TOUCH_SLOT,indexTouchChains,jointTargets,pickProjectedNote,pickLinkStart,chainRelayTargets,touchLineRescue} from '../web/note-touch.mjs';
 import {loadReplayJudger} from '../web/replay.mjs';
 
 const POSE=[-14,130,-200,0,-15,16];
@@ -25,6 +25,11 @@ const charts={
   branch:{bpm:120,offset:0,notes:[note(0,2,1),note(1,3,2),note(2,4,2),note(3,4,4)],edges:[[0,1],[1,2],[1,3]]},
   reverse:{bpm:120,offset:0,notes:[note(0,4,2),note(1,3,2),note(2,5,2)],edges:[[0,1],[1,2]]},
   dense:{bpm:120,offset:0,notes:[note(0,2,1),note(1,2.2,1)],edges:[]},
+  // Long illustration links: the head is the only start point, the joints
+  // are relay notes along the drawn stroke. A player tapping the stroke
+  // itself (not the head's face) must still claim the head — and its relays.
+  linklong:{bpm:120,offset:0,notes:[note(0,2,1),note(1,4,2),note(2,6,4)],edges:[[0,1],[1,2]]},
+  linkdiag:{bpm:120,offset:0,notes:[note(0,2,1),note(1,6,4)],edges:[[0,1]]},
 };
 // target, pre-roll mode: 'miss-head' (let the head time out first),
 // 'hold-head' (hit the head by lane key and keep holding it), 'plain'.
@@ -53,7 +58,8 @@ function prepareRecords(wasm,chart){
   chart.edges.forEach(([a,b],link)=>{records[a].edges.push([b,link]);records[b].edges.push([a,link]);});
   indexTouchChains(records,chart.edges);
   const drawOrder=records.slice().sort((a,b)=>a.z-b.z);
-  return {records,drawOrder,zValues:drawOrder.map(n=>n.z)};
+  const drawableLinks=compileDrawableLinks(chart.edges,records);
+  return {records,drawOrder,zValues:drawOrder.map(n=>n.z),drawableLinks,edges:chart.edges};
 }
 function depthBound(a,x,inclusive=false){let l=0,r=a.length;while(l<r){const m=(l+r)>>>1;if(a[m]<x||inclusive&&a[m]===x)l=m+1;else r=m;}return l;}
 // Mirror of app.mjs refreshNoteTouchView (same depth bounds, same rescue
@@ -78,7 +84,13 @@ function buildView(wasm,prep,at){
     if(seen.has(n.index)||Math.abs(n.time-at)>WINDOW)continue;
     if(touchLineRescue(n,authoredNoteDepth(zOf(n),n.edges.length!==0),at,WINDOW,wasm.touch_note_candidate))visible.push([n,0]);
   }
-  return {projection:cameraProjection(POSE,GW,GH),unit:Math.min(GW/480,GH/360),visible,spans:[],w:GW,h:GH};
+  // Spans mirror app.mjs refreshNoteTouchView: the drawable link strokes.
+  const spans=[];
+  visitDrawableLinks(wasm,prep.drawableLinks,base,scroll,link=>{
+    const [i,k]=prep.edges[link],first=records[i],second=records[k];
+    spans.push([link,first,zOf(first),second,zOf(second)]);
+  });
+  return {projection:cameraProjection(POSE,GW,GH),unit:Math.min(GW/480,GH/360),visible,spans,w:GW,h:GH};
 }
 const foot=(view,n,z)=>view.projection.point([laneX(n.lane),.75*n.height,z])?.slice(0,2)??null;
 
@@ -139,6 +151,97 @@ async function runCase(c,offset,tapMode){
 }
 
 const rows=[];
+// Link-stroke tap: the tap point is a fraction along the drawn link span
+// (0.5 = mid-link, 0.9 = far end near the joint). The finger lifts at once —
+// no coverage after the tap — so a link only survives the tap if the tap
+// itself claims it. Returns the picked id, the exact set, and every
+// judgement the tap and the following frames produced, plus final states.
+const spanPoint=(view,c)=>{
+  const span=view.spans.find(s=>s[0]===(c.edge??0));
+  if(!span)return null;
+  const [,first,a,second,b]=span,f=c.fraction??0.5;
+  const lane=first.lane+(second.lane-first.lane)*f,height=(first.height??0)+((second.height??0)-(first.height??0))*f;
+  const depth=Math.max(0,Math.min(1000,a+(b-a)*f));
+  return view.projection.point([laneX(lane),.75*height,depth])?.slice(0,2)??null;
+};
+const collectJudgments=wasm=>{
+  const out=[];
+  for(let i=0;i<wasm.judgment_count();i++)out.push([wasm.judgment_note(i),wasm.judgment_kind(i),wasm.judgment_source(i),wasm.judgment_error_ms(i)]);
+  return out;
+};
+async function runLinkCase(c,offset){
+  const chart=charts[c.chart],wasm=await makeWasm(chart),prep=prepareRecords(wasm,chart);
+  const head=prep.records[chart.edges[0][0]],tapT=head.time+offset;
+  const chain=prep.records.filter(n=>n.chain===head.chain);
+  const joints=chain.filter(n=>n.joint);
+  stepTo(wasm,tapT-600,tapT);
+  const view=buildView(wasm,prep,tapT);
+  const point=spanPoint(view,c);
+  let picked=null,expanded=[];
+  if(point){
+    const reserved=new Set(),eligible=i=>wasm.touch_note_candidate(i);
+    picked=pickProjectedNote(point,view,tapT,WINDOW,eligible,reserved,NOTE_TOUCH_SLOT,true);
+    if(picked!==null)expanded=jointTargets(picked,point,view,prep.records,tapT,WINDOW,eligible,reserved,NOTE_TOUCH_SLOT,true);
+    if(picked===null){
+      // Link pickup: a tap on the stroke claims its start point (head in
+      // horizontal range, height ignored) and its relays with it.
+      picked=pickLinkStart(point,view,prep.records,tapT,WINDOW,eligible,reserved,NOTE_TOUCH_SLOT);
+      if(picked!==null)expanded=chainRelayTargets(picked,prep.records,eligible,reserved);
+    }
+  }
+  const judgments=[];
+  for(const id of expanded)wasm.touch_note_press(id);
+  wasm.judge_touch_frame(tapT,0,0);
+  const tapJudgments=collectJudgments(wasm);
+  judgments.push(...tapJudgments);
+  // Finger lifts: step to the end of the chart with no coverage at all.
+  const end=Math.max(...chart.notes.map(n=>n.time))+300;
+  for(let t=tapT+16;t<end;t+=16){wasm.judge_touch_frame(t,0,0);judgments.push(...collectJudgments(wasm));}
+  const headState=wasm.note_state(head.index);
+  const jointStates=joints.map(n=>wasm.note_state(n.index));
+  // The head must be scored BY the tap itself (tap-frame judgments); a
+  // later timeout MISS does not count as the tap claiming it.
+  const headJudged=tapJudgments.find(j=>j[0]===head.index);
+  const jointJudged=joints.map(n=>judgments.find(j=>j[0]===n.index));
+  let hit;
+  if(c.mode==='link-far'){
+    // Negative case: the head is outside horizontal range, so the tap must
+    // NOT claim it — no tap-frame judgement for the head.
+    hit=picked!==head.index&&!headJudged;
+  }else{
+    hit=headState>=1&&headState<=3&&headJudged&&headJudged[1]!==4
+      &&jointStates.every(s=>s===1)
+      &&jointJudged.every(j=>j&&j[1]===1&&j[2]===2)
+      &&!judgments.some(j=>j[1]===4);
+  }
+  return {picked, pickedId:picked, expanded:expanded.length, hit, headState, jointStates,
+    judgments:judgments.map(j=>`${j[0]}:k${j[1]}/s${j[2]}`).join(' ')};
+}
+const linkCases=[
+  // Positive: the tap is on the stroke AND the head is within horizontal
+  // tap range (head lane span at the line + finger slot), so the tap claims
+  // the head and its relays. Negative: the head is outside horizontal
+  // range, so the tap must claim nothing.
+  {chart:'linklong',mode:'link-mid',edge:0,fraction:0.5,label:'linklong mid-link (head+2 relays)'},
+  {chart:'linklong',mode:'link-far',edge:1,fraction:0.5,label:'linklong 2nd edge (head out of range)'},
+  {chart:'linkdiag',mode:'link-mid',edge:0,fraction:0.2,label:'linkdiag near-head stroke'},
+  {chart:'linkdiag',mode:'link-far',edge:0,fraction:0.9,label:'linkdiag far-end (head out of range)'},
+];
+const linkRows=[];
+for(const c of linkCases){
+  const offsets=[-66,0,66];
+  let hits=0,total=0,picks=0;
+  const per=[];
+  for(const offset of offsets){
+    const r=await runLinkCase(c,offset);
+    total++;if(r.hit)hits++;if(r.picked!==null&&r.picked!==undefined)picks++;
+    per.push(`${offset>0?'+':''}${offset}:${r.picked!==null&&r.picked!==undefined?`P${r.picked}`:'-'}${r.hit?'H':'-'}[h${r.headState} j${r.jointStates.join(',')}]`);
+  }
+  linkRows.push({label:c.label,hits,total,picks,per:per.join(' ')});
+}
+for(const r of linkRows)console.log(`${r.label.padEnd(38)} hit ${r.hits}/${r.total} picked ${r.picks}/${r.total}  ${r.per}`);
+console.log(`link-tap hit rate ${linkRows.reduce((a,r)=>a+r.hits,0)}/${linkRows.reduce((a,r)=>a+r.total,0)}`);
+
 for(const c of cases){
   // hold-head: past the joint's time the hold already completed it, so only
   // early / on-time taps measure the tap itself.

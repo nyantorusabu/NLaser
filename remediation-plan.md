@@ -108,6 +108,60 @@
   It is directly the two unchecked Tasks.md top items (long mid/joint-note
   tap acceptance; airborne-note thin display) — see WS6, which WS0
   absorbs and supersedes.
+- Follow-up (user, 2026-12-23 15:21–15:22 JST, voice): WS0's fix was done
+  and measured, but on a real device note mode is STILL very hard to press.
+  The exact behaviour wanted, in the user's own terms: link notes are used
+  to draw illustrations; in normal 4-key play you can just hold all the keys
+  down, so every link start-point note gets hit. In note mode you must tap
+  exactly where a link starts, but the player cannot tell where a link
+  starts, so mid-link taps miss. When the player taps a mid-link note,
+  ignore height — if a link start-point note is within the horizontally
+  tappable range of that tap, count the tap as hitting that start-point note.
+  And the link's relay notes (中継ノート) must register together with it:
+  one tap on the link counts the start point AND its relay/joint notes as
+  hit, not just the start point alone.
+- Measured before (tools/note-touch-measure.mjs, 480x360 and 412x915
+  identical): mid-link taps 0/9 — picked 0/3 per case, head MISS, joints
+  MISS, the whole link lost. Link-tap hit rate 3/12 (only the two
+  out-of-range negative cases behaved correctly). Old cases unchanged at
+  in-rule 78.3%.
+- Root cause, two parts. (1) JS pick: the tap only ever tested the note
+  face at the tap's own depth, so a tap on a drawn stroke away from the
+  head's face picked nothing; `spanDistance` (hold coverage) only tests
+  the 12-unit slice at the line, not the whole visible stroke. (2) Even a
+  head tap broke the link on lift: Rust `update_links` required live
+  coverage after the starting frame, so the relays MISSED; and the JS
+  claim listed only `joint`-flagged notes, leaving the chain end out, so
+  its edge was never held even after the Rust hold existed.
+- Fix: `pickLinkStart` (web/note-touch.mjs) — a tap on the whole visible
+  stroke (`strokeDistance`, the full drawn length, not the 12-unit slice)
+  claims the chain head (`chainHead`, the member no link feeds into) when
+  the tap's lane along the stroke falls inside the head's lane span at the
+  line widened by the finger slot (stage units; one lane is 50). The
+  horizontal check is a LANE check, not a screen-pixel check: perspective
+  compresses a far tap toward the vanishing point, so screen pixels put a
+  far tap on the stroke far from the head even when it is in the next lane;
+  the tap's lane is recovered by projecting the tap onto the screen segment
+  (clamped — a tap past the stroke's far end reads as the end) and solving
+  the projective parameter exactly. `chainRelayTargets` now claims the
+  whole downstream chain — joints AND the chain end (the end is not flagged
+  `joint`, so the filter is `hasPrev`, not `joint`). Rust (`src/lib.rs`):
+  new `tap_held` per edge; a tap-claimed chain holds its edges, so relays
+  complete JUST (source 2) at their times with no finger down, exactly as
+  holding all keys does in 4-key play. A tap claiming only the head keeps
+  the old break-on-lift semantics. Windows (66/100/133 ms) and scoring
+  unchanged. Judge version `ne013-judge-note-v3` → `ne013-judge-note-v4`;
+  v2/v3 stay playable, never submittable.
+- Measured after (same tool, both geometries): mid-link taps 9/9
+  (head JUST source 1, relays JUST source 2, no MISS), out-of-range taps
+  6/6 correct rejection (no false pickup across lanes/links). Link-tap hit
+  rate 12/12, old cases still in-rule 78.3%. Tests: cargo 37/37 on Oracle
+  (2 new Rust tests), node note-touch + ranked-score 13/13 (2 new JS tests),
+  full node suite 690 tests, 452 pass, 3 fail, 235 skipped — the 3 fails
+  are pre-existing (song-audio-grouping ×2, shipped-index 1; identical on
+  the clean d8e8b87 baseline). Published as c6cac23's successor via the NHub
+  pin to game.nyaitter.jp/play/013/. Real-device feel of mid-link taps and
+  camera-event play still to confirm by a real-device playtest.
 - Root-cause review required, cross-checked against the code dive:
   joint pickup is bound by the visible set (`refreshNoteTouchView()` only
   adds `z===null` joints at depth 0) and by Rust's half-frame condition
