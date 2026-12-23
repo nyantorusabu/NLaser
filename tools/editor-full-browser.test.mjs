@@ -9,7 +9,7 @@ import {wav} from './scratch-audio-fixture.mjs';
 import {readRustLaserMap} from '../web/charts.mjs';
 import {editorViewport} from '../web/editor-stage.mjs';
 import {noteLayoutHash} from '../web/play-records.mjs';
-import {tapEditorTool,tapSheetButton,setEditStyle,editorCanvas,editorSliderValue,setEditorSlider,editorMode,editorHitState,waitEditorSaveIdle} from './editor-test-route.mjs';
+import {tapEditorTool,tapSheetButton,setEditStyle,editorCanvas,editorSliderValue,setEditorSlider,editorMode,editorHitState,waitEditorSaveIdle,expandTransportStrip} from './editor-test-route.mjs';
 
 const deps=process.env.RELASER_BROWSER_DEPS,wpe=process.env.RELASER_WEBKIT_PATH;
 for(const engine of ['Chromium','WPE WebKit'])test(engine+' uses every editor feature on a phone: picker metadata, canvas panels, typed events, note inspect/links, preview, save copy, add level/song and export',
@@ -341,6 +341,8 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' uses every editor fe
   await page.locator('#chart-editor-recording-file').setInputFiles({name:'tone.wav',mimeType:'audio/wav',buffer:wav});
   await page.waitForFunction(()=>document.querySelector('#chart-editor-recording-name')?.textContent==='tone.wav');
   // Preview status may be short (the fixture is 1 second); wait on the observable status change.
+  // The transport strip is collapsed by default: open it once first.
+  await expandTransportStrip(page);
   await etap('playHere');
   await page.waitForFunction(()=>/試聴中|試聴を準備中/.test(document.querySelector('#chart-editor > [role=status]').textContent),undefined,{timeout:8000});
   await etap('playHere');

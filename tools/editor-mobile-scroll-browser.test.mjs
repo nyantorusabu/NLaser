@@ -6,7 +6,7 @@ import {pathToFileURL} from 'node:url';
 import {join} from 'node:path';
 import {readFile} from 'node:fs/promises';
 import {wav} from './scratch-audio-fixture.mjs';
-import {tapEditorTool,setEditStyle,editorCanvas,editorToolDisabled,editorTargetPoint,editorHitState,waitEditorSaveIdle} from './editor-test-route.mjs';
+import {tapEditorTool,setEditStyle,editorCanvas,editorToolDisabled,editorTargetPoint,editorHitState,waitEditorSaveIdle,expandTransportStrip} from './editor-test-route.mjs';
 
 const deps=process.env.RELASER_BROWSER_DEPS,wpe=process.env.RELASER_WEBKIT_PATH;
 for(const engine of ['Chromium','WPE WebKit'])test(engine+' scrolls the timeline with a vertical touch swipe on mobile, scrolls editor panels internally and never pulls the page to refresh',{skip:!deps||engine==='WPE WebKit'&&!wpe,timeout:180000},async t=>{
@@ -56,6 +56,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' scrolls the timeline
   re013:['meta','inspect','events','playHere','playStart'],
  };
  const checkTools=async(style,minSize)=>{
+  await expandTransportStrip(page);
   for(const id of toolsByStyle[style]){
    const point=await editorTargetPoint(page,id,editorHitState({style}));
    const box=await grid.boundingBox();

@@ -369,6 +369,7 @@ export const EDITOR_TOOL_LABELS=Object.freeze({
  link:'ノードをリンク',meta:'Map情報',more:'その他',inspect:'ノーツ属性・リンク',guide:'ガイドを置く・消す',
  events:'イベント編集',playHere:'この位置から試聴',playStart:'先頭から試聴',mods:'MapのModを管理',
  export:'書き出し',preview:'試聴とメトロノーム',erase:'消す',metronome:'メトロノーム',loop:'ループ',
+ transportExpand:'試聴コントロールを開く',timingBadge:'タイミング確認',snapMode:'スナップ / ファイン',
  rate05:'0.5倍速',rate075:'0.75倍速',rate1:'等倍速',rate:'再生速度',bpm:'BPM',minimap:'ミニマップ',ruler:'小節ルーラー',
  editStyle:'Edit Style',zoom:'拍の表示間隔',snap:'拍の分割',guideHeight:'ガイドの高さ',
  xGrid:'横方向のグリッド分割',seek:'シーク',bandTempo:'BPM帯',bandSpeed:'Speed帯',bandCamera:'Camera帯',
@@ -434,20 +435,29 @@ export function editorHitTargets(layout,state={}){
  const tool=(id,disabled=false)=>add(id,'tool',dock[id],disabled||busy);
  const slider=(id,disabled=false)=>add(id,'slider',dock[id],disabled||busy);
  if(layout.stanceA){
-  // Stance A: compact top bar (back / title / Saved / more), the
-  // timing strip (BPM, snap, guide) sharing the ruler row, the
-  // bottom thumb dock (transport), the ruler, the inset minimap, the
-  // event rail and the four-tool bottom bar. Meta / inspect / Mods /
-  // export / recording live in the More sheet, not on the canvas.
-  // Note tools stay visibly disabled (not hidden) until timing is
-  // confirmed; Move always works.
+  // Stance A (refined deltas 1/7/8): one compact top bar (back, title,
+  // BPM, timing badge slot, snap, Fine/Snap slot, save status, more),
+  // the ruler row (bar ruler + guide), full-width lanes with a fixed
+  // judgement line, the 48 dp minimap interaction column, the event
+  // rail and the four-tool bottom bar. Transport is a compact strip
+  // above the toolbar, collapsed by default: only the slim expand
+  // affordance is a hit target until it is opened. Meta / inspect /
+  // Mods / export / recording live in the More sheet, not on the
+  // canvas. Note tools stay visibly disabled (not hidden) until timing
+  // is confirmed; Move always works.
   const locked=Boolean(state.timingLocked);
   tool('back');tool('save',state.recordingBusy);tool('more');
   tool('bpm');slider('snap');tool('guide');
-  tool('playHere');tool('playStart');tool('rate');
-  tool('metronome');tool('loop');
+  // The timing badge and the Fine/Snap mode are layout slots the top
+  // bar reserves and paints (delta 6 owns the badge behaviour, delta 9
+  // the snap-mode behaviour), not hit targets yet.
+  add('transportExpand','tool',dock.transportExpand);
+  if(state.transportExpanded){
+   tool('playHere');tool('playStart');tool('rate');
+   tool('metronome');tool('loop');
+  }
   if(layout.ruler)add('ruler','ruler',layout.ruler);
-  if(layout.minimap)add('minimap','minimap',layout.minimap);
+  if(layout.minimapColumn)add('minimap','minimap',layout.minimapColumn);
   if(layout.eventRail)add('events','event-rail',layout.eventRail);
   tool('undo',!state.canUndo);tool('redo',!state.canRedo);
   tool('move');tool('note',locked);tool('selectNotes',locked);tool('erase',locked);
@@ -455,10 +465,13 @@ export function editorHitTargets(layout,state={}){
   add('grid','grid',dock.grid,busy);
   // 44 pt hit areas: visuals stay small, but every hit rect is inflated
   // to at least 44 CSS px (44 / sx layout units), centred on the drawn
-  // rect. The grid keeps its drawn rect.
+  // rect. The grid keeps its drawn rect, and the transport expand strip
+  // keeps its slim 24-unit height: it is a full-width affordance, and
+  // inflating it would swallow the event rail above and the toolbar
+  // below.
   const minU=44/Math.max(layout.sx||1,0.01);
   for(const target of targets){
-   if(target.kind==='grid')continue;
+   if(target.kind==='grid'||target.id==='transportExpand')continue;
    const [x,y,w,h]=target.rect;
    const nw=Math.max(w,minU),nh=Math.max(h,minU);
    const nx=Math.max(0,Math.min(layout.width-nw,x-(nw-w)/2));
@@ -514,7 +527,7 @@ export function hitEditorTarget(targets,x,y){
 // tools in the order they used to appear in the document, then the sliders.
 // Disabled targets are skipped; the list is rebuilt from the live targets
 // on every key press, so it never goes stale.
-export const EDITOR_FOCUS_ORDER=Object.freeze(['grid','back','save','more','meta','bpm','guide','editStyle','mods','export','recording','move','note','selectNotes','erase','earlier','later','undo','redo','copyNotes','pasteNotes','link','inspect','events','playHere','playStart','rate','metronome','loop','preview','zoom','snap','guideHeight','xGrid','seek','ruler','minimap','bandTempo','bandSpeed','bandCamera','bandColors','bandGuides','xMinus','xPlus','yMinus','yPlus','gridFit','gridReset','craftResizeMinus','craftResizePlus','craftRotate','craftBend','craftSubdivide','craftIntersect','craftRandom','craftFlip','invSave','invLoad','invReset','craftParams','thumbnail']);
+export const EDITOR_FOCUS_ORDER=Object.freeze(['grid','back','save','more','meta','bpm','guide','editStyle','mods','export','recording','move','note','selectNotes','erase','earlier','later','undo','redo','copyNotes','pasteNotes','link','inspect','events','playHere','playStart','rate','metronome','loop','transportExpand','preview','zoom','snap','guideHeight','xGrid','seek','ruler','minimap','bandTempo','bandSpeed','bandCamera','bandColors','bandGuides','xMinus','xPlus','yMinus','yPlus','gridFit','gridReset','craftResizeMinus','craftResizePlus','craftRotate','craftBend','craftSubdivide','craftIntersect','craftRandom','craftFlip','invSave','invLoad','invReset','craftParams','thumbnail']);
 export function editorFocusList(targets){
  const byId=new Map(targets.map(t=>[t.id,t]));
  return EDITOR_FOCUS_ORDER.filter(id=>{const t=byId.get(id);return t&&!t.disabled;}).map(id=>byId.get(id));
@@ -546,12 +559,30 @@ export function formatRulerTimecode(ms){
 }
 export const rulerBarLabel=bar=>'m.'+bar;
 
+// Timing badge text (refined delta 1; the badge itself is delta 6's):
+// the top bar reserves the slot and renders this text from the timing
+// state — Verified once BPM + offset are confirmed, Timing Unverified
+// while the chart is unconfirmed or the timing step was skipped.
+export function timingBadgeText(verified){
+ return verified?'Verified':'Timing Unverified';
+}
+
+// Save status text for the top-bar slot (refined delta 1; the failure
+// form with its Retry action is delta 10's): Saving… while a save is in
+// flight, Could not save while the last save failed, Saved otherwise.
+export function editorSaveStatusText({saving=false,saveFailed=false}={}){
+ if(saving)return 'Saving…';
+ if(saveFailed)return 'Could not save';
+ return 'Saved';
+}
+
 // The visible sheet height in CSS px for a bottom inspector dock: the
-// stage reserves only the sheet's current detent (peek by default),
-// never the whole dock, so the lanes keep the rest and the judgement
-// line always sits above the sheet. During a handle drag the
-// provisional override is the height. A right-hand dock is not a
-// sheet height at all (its detent is always full).
+// sheet's current detent (peek by default), never the whole dock.
+// During a handle drag the provisional override is the height. A
+// right-hand dock is not a sheet height at all (its detent is always
+// full). The stage reserves only the PEEK height while a sheet is open
+// (see layout()), so the judgement line stays fixed when the detent
+// changes; detents beyond peek overlay the chart instead of moving it.
 export function editorSheetHeight(w,h,detent,override){
  const dock=editorDockBounds(w,h);
  if(!dock||dock.side!=='bottom')return 0;
@@ -561,23 +592,36 @@ export function editorSheetHeight(w,h,detent,override){
 }
 
 // ---- Stance A "Cascade-faithful" layout (ne013, portrait phones) --------
-// Top → bottom: one compact top bar (back, song — difficulty, Saved,
-// more — the More sheet holds Map info, note attributes, Mods, export
-// and audio), a timing strip sharing the ruler row (BPM, snap divisor,
-// bar numbers with timecode, guide), full-width vertical lanes with the
-// judgement line near the bottom, a slim colour-coded event rail under
-// the lanes, a bottom thumb dock (playtest from playhead / from start,
-// 0.5×/0.75×/1×, metronome, loop) and the bottom toolbar of exactly
-// four tools (Move / Note / Select / Erase) with undo/redo flanking.
-// The minimap strip sits 28 dp in from the right edge, and the toolbar
-// keeps the safe-area inset plus 16 dp of dead margin below it.
+// Top → bottom: one compact top bar (back, song — difficulty on one
+// line, BPM, timing badge slot, snap divisor, Fine/Snap slot, save
+// status, more — the More sheet holds Map info, note attributes, Mods,
+// export and audio), the bar-number ruler row (bar numbers with
+// timecode, guide at the right end), full-width vertical lanes with
+// the judgement line fixed near the bottom, a slim colour-coded event
+// rail under the lanes, ONE persistent bottom control band (the
+// four-tool toolbar: Move / Note / Select / Erase with undo/redo
+// flanking) and, above it, the transport strip — a slim expand
+// affordance while collapsed, the playtest controls above it while
+// expanded. The minimap visual strip sits 28 dp in from the right
+// edge inside a 48 dp interaction column, and the toolbar keeps the
+// safe-area inset plus 16 dp of dead margin below it.
 // Computed in the same 390-unit short-side system as fullWorkspace,
 // so the dock and grid are identical at 2× scale. The dock keeps every
 // legacy key (zero rects for tools the More sheet now owns) so paint()
 // and the hit layer never dereference a missing rect.
+// The judgement line is fixed: judgeY = lanesBottom − 72 (the
+// pre-4704c4e offset), with lanesBottom set by the bottom band (the
+// collapsed transport strip, rail, toolbar, safe margin) — never by
+// the sheet's detent. The inspector overlay begins below the line:
+// with a sheet open the stage reserves only the peek height (see
+// layout()), so the peek and half sheet tops stay below the line;
+// a full-detent sheet is a deliberate overlay the user dragged up.
 // dock.grid spans to the bottom of the layout (the uniform-scaling test
 // pins that); the lanes themselves are geometry.lanesClip, which paint()
 // uses to clip notes so nothing draws over the rail or toolbar.
+// The event column (refined delta 8, next worker) will sit beside
+// Lane 1 on the LEFT; the minimap column on the RIGHT must not steal
+// its space, so the lanes shrink from the right only.
 // options.safeBottomPx is the env(safe-area-inset-bottom) value in CSS
 // px, read by the mount from the --editor-safe-bottom custom property
 // (the settings stage's pattern); the layout adds 16 dp dead margin
@@ -586,26 +630,32 @@ function stanceALayout(stage,zoom,mode='note',options={}){
  const unit=Math.min(stage.width,stage.height)/390;
  const width=stage.width/unit,height=stage.height/unit,sx=stage.sx*unit;
  const W=width,H=height;
- const topH=44,rulerH=44,railH=28,thumbDockH=56,toolbarH=56;
+ const topH=44,rulerH=44,railH=28,toolbarH=56,transportStripH=24,transportExpandedH=80;
  const safeBottomUnits=Math.max(0,Number(options.safeBottomPx)||0)/unit;
  const safeMargin=16+safeBottomUnits;
- const toolbarY=H-safeMargin-toolbarH,thumbDockY=toolbarY-thumbDockH;
- const lanesTop=topH+rulerH,lanesBottom=thumbDockY-railH,lanesH=lanesBottom-lanesTop;
- const minimapInset=28,minimapW=16,lanesW=W-minimapInset-minimapW,pitch=lanesW/4,judgeY=lanesBottom-72;
- // Every tool/slider segment is at least 44 layout units wide, so at
+ const toolbarY=H-safeMargin-toolbarH,transportY=toolbarY-transportExpandedH;
+ const lanesTop=topH+rulerH,lanesBottom=toolbarY-transportStripH-railH,lanesH=lanesBottom-lanesTop;
+ // Minimap (refined delta 8): the visual strip stays 16 dp wide, 28 dp
+ // in from the right edge (safe-area padding inside the column); the
+ // interaction column is 48 dp wide and is the hit target. Lanes end
+ // at the column's left edge.
+ const minimapInset=28,minimapW=16,minimapColumnW=48,lanesW=W-minimapColumnW,pitch=lanesW/4,judgeY=lanesBottom-72;
+ // Every tool/slider segment is at least 42 layout units wide, so at
  // the 412 px portrait width (sx≈1.056) each is a real 44 CSS px hit
  // area with no inflation — inflated neighbours would overlap and the
  // pinned hit-layer test forbids overlapping tool rects. The three
  // rates share one 'rate' target with three tap zones inside it.
  const dock={
-  back:[0,0,44,topH],meta:[44,0,202,topH],save:[246,0,90,topH],more:[336,0,54,topH],
-  bpm:[0,topH,52,rulerH],snap:[52,topH,58,rulerH],guide:[W-48,topH,48,rulerH],
-  playHere:[0,thumbDockY,66,thumbDockH],playStart:[66,thumbDockY,66,thumbDockH],
-  rate:[132,thumbDockY,126,thumbDockH],
-  metronome:[258,thumbDockY,66,thumbDockH],loop:[324,thumbDockY,66,thumbDockH],
+  back:[0,0,42,topH],meta:[42,0,66,topH],bpm:[108,0,44,topH],timingBadge:[152,0,66,topH],
+  snap:[218,0,44,topH],snapMode:[262,0,42,topH],save:[304,0,44,topH],more:[348,0,42,topH],
+  guide:[W-48,topH,48,rulerH],
+  playHere:[0,transportY,66,56],playStart:[66,transportY,66,56],
+  rate:[132,transportY,126,56],
+  metronome:[258,transportY,66,56],loop:[324,transportY,66,56],
+  transportExpand:[0,toolbarY-transportStripH,W,transportStripH],
   undo:[0,toolbarY,44,toolbarH],move:[44,toolbarY,75,toolbarH],note:[119,toolbarY,75,toolbarH],
   selectNotes:[194,toolbarY,75,toolbarH],erase:[269,toolbarY,76,toolbarH],redo:[345,toolbarY,45,toolbarH],
-  guideHeight:[0,lanesBottom-28,lanesW,28],
+  guideHeight:[0,lanesBottom-56,lanesW,28],
   // Copy/paste live in the Select tool's action sheet in Stance A, so
   // their dock anchor is the Select tool's rect (no separate canvas
   // button); xGrid stays absent, as in the other ne013 layouts.
@@ -620,15 +670,18 @@ function stanceALayout(stage,zoom,mode='note',options={}){
  return {
   width,height,px:0,py:0,native:true,sx,sy:sx,dock,stanceA:true,portrait:true,unit,
   grid:{...grid,x:0,y:judgeY,pitch,top:lanesTop,height:lanesH,distance:zoom},
-  title:[44,2,202,topH],difficulty:[44,2,202,topH],status:[246,2,90,topH],
+  title:[42,2,66,topH],difficulty:[42,2,66,topH],status:[304,2,44,topH],
+  timingBadge:[152,0,66,topH],snapMode:[262,0,42,topH],
   recordingLabel:[0,0,0,0],
   tools:[0,0,W,topH],slidersPanel:null,history:null,clipboard:null,
   timingPanel:null,noteBox:null,dialog:dock.dialog,exportBox:dock.export,showInfo:true,
-  ruler:[110,topH,W-110-48,rulerH],minimap:[W-minimapInset-minimapW,lanesTop,minimapW,lanesH],
+  ruler:[0,topH,W-48,rulerH],
+  minimap:[W-minimapInset-minimapW,lanesTop,minimapW,lanesH],
+  minimapColumn:[W-minimapColumnW,lanesTop,minimapColumnW,lanesH],
   eventRail:[0,lanesBottom,W,railH],
   lanesClip:[0,lanesTop,lanesW,lanesH],
-  lanesTop,lanesBottom,lanesH,judgeY,minimapW,minimapInset,topH,rulerH,railH,thumbDockH,toolbarH,
-  toolbarY,thumbDockY,safeMargin,
+  lanesTop,lanesBottom,lanesH,judgeY,minimapW,minimapInset,minimapColumnW,topH,rulerH,railH,toolbarH,
+  toolbarY,transportY,transportStripH,transportExpandedH,safeMargin,
  };
 }
 
@@ -787,9 +840,11 @@ export function mountChartEditor(root){
  let metronomeOn=false;
  try{metronomeOn=globalThis.localStorage?.getItem('rustlaser-editor-metronome')==='1';}catch{}
  let localClipboard=null,selectionDrag=null,selectionRect=null,touchMove=null,linkStart=null,classicLinkStart=null,pan=null,panFrame=0;
- // Stance A state: timing lock, transport rates/loop, drag readout and
- // the minimap / event-rail / ruler gestures.
- let timingConfirmed=false,playRate=1,loopPreview=false,dragReadout=null,minimapDrag=null,eventRailTap=null,rulerTap=null,noteDrag=null,audioCtx=null;
+ // Stance A state: timing lock, transport rates/loop, the collapsed
+ // transport strip, drag readout and the minimap / event-rail / ruler
+ // gestures. snapFine is the Fine/Snap mode the top bar renders; its
+ // toggle is delta 9's (press-and-hold Snap), so it stays Snap here.
+ let timingConfirmed=false,playRate=1,loopPreview=false,transportExpanded=false,snapFine=false,dragReadout=null,minimapDrag=null,eventRailTap=null,rulerTap=null,noteDrag=null,audioCtx=null;
  const fieldPointerTrack=new Map();let pinchGesture=null,longPressTimer=0,suppressTap=false;
  function setGuideHeight(raw,origin=0){
   const height=Math.max(0,Math.min(100,origin+Math.round((raw-origin)/10)*10))||0;
@@ -1262,20 +1317,22 @@ export function mountChartEditor(root){
   const dpr=Math.min(devicePixelRatio||1,2),dw=Math.round(w*dpr),dh=Math.round(h*dpr);
   if(canvas.width!==dw||canvas.height!==dh){canvas.width=dw;canvas.height=dh;}
   const dockBounds=sheetOpen()?editorDockBounds(w,h):null;
-  // The stage sizes the dock from the sheet's detent (see the panels
-  // module's stage contract): only the visible sheet height is taken
-  // out of the chart, so the judgement line stays above the peek sheet
-  // while the lanes keep the rest of the dock. A right-hand dock keeps
-  // its full width. The host bounds carry the full dock height as
-  // dockH so the sheet's detent fractions keep their reference.
-  let sheetH=0;
+  // Refined deltas 1 + 7: the stage reserves only the PEEK height while
+  // a sheet is open — never the current detent — so the judgement line
+  // stays fixed when the sheet moves peek/half/full, and the lanes use
+  // the full height once the sheet closes (deselect). Detents beyond
+  // peek overlay the chart; the sheet host below keeps the visible
+  // height, and detent fractions keep the full dock height (dockH) as
+  // their reference. A right-hand dock keeps its full width.
+  let sheetH=0,peekH=0;
   if(dockBounds?.side==='bottom'){
    sheetH=editorSheetHeight(w,h,panels.state()?.detent,panels.state()?.sheetHOverride);
+   peekH=editorSheetHeight(w,h,'peek');
    panels.setBounds({x:0,y:h-sheetH,w,h:sheetH,side:'bottom',dockH:dockBounds.h});
   }else if(dockBounds)panels.setBounds(dockBounds);
   else panels.setBounds(null);
   const chartW=dockBounds&&dockBounds.side==='right'?Math.max(200,w-dockBounds.w):w;
-  const chartH=dockBounds&&dockBounds.side==='bottom'?Math.max(180,h-sheetH):h;
+  const chartH=dockBounds&&dockBounds.side==='bottom'?Math.max(180,h-peekH):h;
   geometry=editorViewport(chartW,chartH,screenMode,prefs.edit,distance,mode,{safeBottomPx:safeAreaBottomPx()});
   const {px,py,sx,sy,dock}=geometry;
   ctx.setTransform(dw/w,0,0,dh/h,0,0);ctx.fillStyle=palette.graph&&geometry.node?'#f7f9fa':palette.background;ctx.fillRect(0,0,w,h);
@@ -1555,32 +1612,41 @@ export function mountChartEditor(root){
    if(active||(!disabled&&hitHovered(id))){ctx.fillStyle=active?'#dde':'#ecebf6';roundRectPath(ctx,x+2,y+2,w-4,h-4,6);ctx.fill();}
    draw(x+w/2,y+h/2,disabled?disabledInk:active||hitFocused(id)?palette.chosen:ink);
   };
-  // ---- compact top bar: back, song — difficulty, Saved HH:MM, more
+  // ---- compact top bar: back, title on one line, BPM, timing badge,
+  // snap divisor, Fine/Snap mode, save status, more. No second row.
   ctx.fillStyle=palette.panel;ctx.fillRect(0,0,width,geometry.topH);
   ctx.fillStyle='#d8d8e0';ctx.fillRect(0,geometry.topH-1,width,1);
   glyph('back',(cx,cy,tint)=>{ctx.strokeStyle=tint;ctx.lineWidth=2.4;ctx.lineCap='round';ctx.lineJoin='round';
    ctx.beginPath();ctx.moveTo(cx+5,cy-7);ctx.lineTo(cx-5,cy);ctx.lineTo(cx+5,cy+7);ctx.stroke();});
-  uiText(ctx,(meta.title??'')+' — '+(meta.difficulty??''),dock.meta[0]+4,dock.meta[1]+dock.meta[3]/2,12,dock.meta[2]-8,ink,'left',700);
-  {
-   const at=lastSavedAt??autosavedAt,savedText=at?
-    String(new Date(at).getHours()).padStart(2,'0')+':'+String(new Date(at).getMinutes()).padStart(2,'0'):'––:––';
-   const [x,y,w,h]=dock.save;
-   uiText(ctx,savedText,x+w/2,y+h/2,11,w-4,dirty()?palette.accent:ink,'center',700);
-   if(dirty()){ctx.fillStyle=palette.accent;ctx.beginPath();ctx.arc(x+7,y+h/2,3,0,Math.PI*2);ctx.fill();}
-  }
-  glyph('more',(cx,cy,tint)=>{
-   ctx.fillStyle=tint;
-   for(const dx of [-7,0,7]){ctx.beginPath();ctx.arc(cx+dx,cy,2.2,0,Math.PI*2);ctx.fill();}
-  });
-  // ---- timing strip on the ruler row: BPM, snap, bar ruler, guide
-  ctx.fillStyle='#f7f9fa';ctx.fillRect(0,geometry.topH,width,geometry.rulerH);
-  ctx.fillStyle='#d8d8e0';ctx.fillRect(0,geometry.topH+geometry.rulerH-1,width,1);
+  uiText(ctx,(meta.title??'')+' — '+(meta.difficulty??''),dock.meta[0]+4,dock.meta[1]+dock.meta[3]/2,11,dock.meta[2]-8,ink,'left',700);
   {
    const [x,y,w,h]=dock.bpm;
    uiText(ctx,'BPM',x+w/2,y+12,7,w-4,'#666','center',700);
    uiText(ctx,String(bpm),x+w/2,y+30,12,w-4,ink,'center',700);
   }
+  {
+   // Timing badge slot (refined delta 1): the text comes from the
+   // timing state; delta 6 owns the badge itself.
+   const [x,y,w,h]=dock.timingBadge,badgeText=timingBadgeText(timingConfirmed),verified=timingConfirmed;
+   roundRectPath(ctx,x+2,y+8,w-4,h-16,8);
+   ctx.fillStyle=verified?'#e6f4ea':'#fdf0e6';ctx.fill();
+   ctx.strokeStyle=verified?'#2f9e44':'#e8590c';ctx.lineWidth=1;ctx.stroke();
+   uiText(ctx,badgeText,x+w/2,y+h/2,uiFitSize(ctx,badgeText,9,w-10,700),w-10,verified?'#2f9e44':'#e8590c','center',700);
+  }
   seg('snap','1/'+divide);
+  seg('snapMode',snapFine?'Fine':'Snap',snapFine);
+  {
+   const [x,y,w,h]=dock.save;
+   uiText(ctx,editorSaveStatusText({saving}),x+w/2,y+h/2,10,w-4,dirty()?palette.accent:ink,'center',700);
+   if(dirty()){ctx.fillStyle=palette.accent;ctx.beginPath();ctx.arc(x+w-5,y+7,2.5,0,Math.PI*2);ctx.fill();}
+  }
+  glyph('more',(cx,cy,tint)=>{
+   ctx.fillStyle=tint;
+   for(const dx of [-7,0,7]){ctx.beginPath();ctx.arc(cx+dx,cy,2.2,0,Math.PI*2);ctx.fill();}
+  });
+  // ---- ruler row: bar-number ruler + guide
+  ctx.fillStyle='#f7f9fa';ctx.fillRect(0,geometry.topH,width,geometry.rulerH);
+  ctx.fillStyle='#d8d8e0';ctx.fillRect(0,geometry.topH+geometry.rulerH-1,width,1);
   seg('guide','ガイド',mode==='guide');
   // ---- bar-number ruler: bar m.42 big, timecode mm:ss.ms small
   {
@@ -1595,9 +1661,13 @@ export function mountChartEditor(root){
     uiText(ctx,formatRulerTimecode(ms),x+22,ry+30,7,44,'#666','center',600);
    }
   }
-  // ---- bottom thumb dock: playtest, rates, metronome, loop
-  ctx.fillStyle=palette.panel;ctx.fillRect(0,geometry.thumbDockY,width,geometry.thumbDockH);
-  ctx.fillStyle='#d8d8e0';ctx.fillRect(0,geometry.thumbDockY,width,1);
+  // ---- transport: one slim expand strip above the toolbar, always
+  // visible; the playtest controls sit above it only while expanded,
+  // overlaying the bottom of the lanes — the judgement line never
+  // moves for it. Collapsed, the strip steals no lane space.
+  if(transportExpanded){
+  ctx.fillStyle=palette.panel;ctx.fillRect(0,geometry.transportY,width,56);
+  ctx.fillStyle='#d8d8e0';ctx.fillRect(0,geometry.transportY,width,1);
   glyph('playHere',(cx,cy,tint)=>{
    ctx.fillStyle=tint;ctx.strokeStyle=tint;ctx.lineWidth=2;ctx.lineCap='round';
    if(previewing){ctx.fillRect(cx-5,cy-5,10,10);}
@@ -1625,6 +1695,21 @@ export function mountChartEditor(root){
    ctx.beginPath();ctx.arc(cx,cy,6.5,-0.5,Math.PI*1.35);ctx.stroke();
    ctx.fillStyle=tint;ctx.beginPath();ctx.moveTo(cx+6.5,cy-5.5);ctx.lineTo(cx+9.5,cy-1);ctx.lineTo(cx+3.5,cy-1.5);ctx.closePath();ctx.fill();
   },loopPreview);
+  }
+  // ---- transport expand strip: chevron + label, one tap toggles.
+  // Collapsed the chevron points up (expand); expanded it points down.
+  {
+   const [x,y,w,h]=dock.transportExpand;
+   ctx.fillStyle=palette.panel;ctx.fillRect(x,y,w,h);
+   if(hitHovered('transportExpand')){ctx.fillStyle='#ecebf6';ctx.fillRect(x,y,w,h);}
+   ctx.fillStyle='#d8d8e0';ctx.fillRect(x,y,w,1);
+   const cx=x+w/2,cy=y+h/2;
+   ctx.fillStyle=ink;ctx.beginPath();
+   if(transportExpanded){ctx.moveTo(cx-20,cy-3);ctx.lineTo(cx-10,cy-3);ctx.lineTo(cx-15,cy+4);ctx.closePath();}
+   else{ctx.moveTo(cx-20,cy+4);ctx.lineTo(cx-10,cy+4);ctx.lineTo(cx-15,cy-3);ctx.closePath();}
+   ctx.fill();
+   uiText(ctx,'試聴',cx-4,cy,9,48,ink,'left',700);
+  }
   // ---- judgement line, fixed near the bottom of the lanes
   ctx.fillStyle=palette.accent;ctx.fillRect(left,fieldGrid.y-1,pitch*4,3);
   for(let lane=1;lane<=4;lane++){
@@ -1715,7 +1800,7 @@ export function mountChartEditor(root){
   // applied inside editorHitTargets).
   hitTargets=editorHitTargets(geometry,{
    style:prefs.edit,mode,guideActive:mode==='guide'||Boolean(guideMove),
-   previewing,confirming,saving,exportHidden,
+   previewing,confirming,saving,exportHidden,transportExpanded,
    recordingBusy:Boolean(recordingJob),canUndo:working.canUndo,canRedo:working.canRedo,
    selectedCount:working.selected.size,recordingAvailable:!recordingHidden,
    inventoryEmpty:!readEditorInventory(),timingLocked:!timingConfirmed,
@@ -1736,6 +1821,7 @@ export function mountChartEditor(root){
   canvas.dataset.waveform=waveform?'true':'false';
   canvas.dataset.metronome=metronomeOn?'true':'false';
   canvas.dataset.timingConfirmed=timingConfirmed?'true':'false';
+  canvas.dataset.transportExpanded=transportExpanded?'true':'false';
   canvas.dataset.playRate=String(playRate);
   canvas.dataset.loop=loopPreview?'true':'false';
   canvas.dataset.stanceA=geometry.stanceA?'true':'false';
@@ -2450,6 +2536,7 @@ export function mountChartEditor(root){
    case 'erase':selectMode('erase');break;
    case 'metronome':toggleMetronome();break;
    case 'loop':loopPreview=!loopPreview;paint();break;
+   case 'transportExpand':transportExpanded=!transportExpanded;paint();break;
    case 'rate':playRate=playRate===1?0.5:playRate===0.5?0.75:1;paint();break;
    case 'meta':openSheet('meta');break;
    case 'inspect':
@@ -3182,7 +3269,7 @@ export function mountChartEditor(root){
    // confirmed. A chart that already has both is confirmed on open.
    timingConfirmed=(()=>{const bpm=Number(openedChart.bpm),offset=openedChart.offset;
     return Number.isFinite(bpm)&&bpm>0&&offset!==undefined&&offset!==null&&Number.isFinite(Number(offset));})();
-   playRate=1;loopPreview=false;dragReadout=null;minimapDrag=null;eventRailTap=null;rulerTap=null;noteDrag=null;
+   playRate=1;loopPreview=false;transportExpanded=false;snapFine=false;dragReadout=null;minimapDrag=null;eventRailTap=null;rulerTap=null;noteDrag=null;
    cancelGuideMove();setGuideHeight(0);guideHeightGesture=null;lastGuidePointerY=null;
    const style=prefs.edit;palette=stylePalette(style);blue=palette.accent;grey=palette.soft;disabledInk=palette.graph?'#a8b2bc':'#aaa';
    root.dataset.editStyle=style;

@@ -9,7 +9,7 @@ import {pathToFileURL} from 'node:url';
 import {parseProject} from '../web/charts.mjs';
 import {releaseSource} from './original-pack.mjs';
 import {phaseWaiter,routeScratchFixtureAudio} from './scratch-audio-fixture.mjs';
-import {tapEditorTool,setEditStyle,editorCanvas} from './editor-test-route.mjs';
+import {tapEditorTool,setEditStyle,editorCanvas,expandTransportStrip} from './editor-test-route.mjs';
 
 const deps=process.env.RELASER_BROWSER_DEPS,wpe=process.env.RELASER_WEBKIT_PATH,ref=process.env.RELASER_REFERENCE;
 const packedPath=process.env.RELASER_EDITOR_AUDITION_PACKED;
@@ -111,6 +111,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' starts the editor re
  const here='この位置から試聴',start='先頭から試聴';
  const observations={};
  async function play(label,button){
+  await expandTransportStrip(page);
   const cursor=await field.getAttribute('data-scroll-beat');
   const index=await page.evaluate(()=>window.editorAudio.length);
   await etap(button==='この位置から試聴'?'playHere':'playStart');

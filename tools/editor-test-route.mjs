@@ -41,7 +41,10 @@ export async function editorTargetBox(page,id,state={}){
   const rect=root.getBoundingClientRect();
   const style=root.dataset.editStyle||document.querySelector('#chart-editor > canvas').dataset.editStyle||'ne013';
   const layout=editorViewport(rect.width,rect.height,document.body.dataset.screenMode||'scratch',style);
-  const targets=editorHitTargets(layout,{...state,style});
+  // The transport strip is collapsed by default: the live expanded
+  // state decides whether the playtest tools exist as hit targets.
+  const liveExpanded=document.querySelector('#chart-editor > canvas').dataset.transportExpanded==='true';
+  const targets=editorHitTargets(layout,{...state,transportExpanded:state.transportExpanded??liveExpanded,style});
   const target=targets.find(t=>t.id===id);
   if(!target)return null;
   const [x,y,w,h]=target.rect;
@@ -55,6 +58,17 @@ export async function tapEditorTool(page,id,state={}){
  const point=await editorTargetPoint(page,id,state);
  if(point.disabled)throw new Error('editor tool is disabled: '+id);
  await page.mouse.click(point.x,point.y);
+}
+// Open the collapsed transport strip (one tap on the expand affordance
+// above the toolbar); a no-op when it is already expanded or when the
+// style has no strip, so playtest taps can call it unconditionally.
+export async function expandTransportStrip(page){
+ const state=await page.evaluate(()=>{
+  const canvas=document.querySelector('#chart-editor > canvas');
+  return {expanded:canvas.dataset.transportExpanded==='true',
+   hasStrip:(canvas.dataset.visibleTools??'').split(',').includes('transportExpand')};
+ });
+ if(state.hasStrip&&!state.expanded)await tapEditorTool(page,'transportExpand');
 }
 // Tap a button row in the open bottom sheet by its 0-based row index.
 // The sheet opens at half, so drag the handle up to full first, where

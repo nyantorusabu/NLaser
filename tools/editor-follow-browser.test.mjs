@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {createRequire} from 'node:module';
 import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {editorCanvas,tapEditorTool,setEditStyle,editorHitState} from './editor-test-route.mjs';
+import {editorCanvas,tapEditorTool,setEditStyle,editorHitState,expandTransportStrip} from './editor-test-route.mjs';
 const deps=process.env.RELASER_BROWSER_DEPS;
 test('mobile editor follows Web Audio, holds on stop and pans all event tracks',{skip:!deps},async t=>{
  const {chromium}=createRequire(import.meta.url)(join(deps,'playwright'));
@@ -37,6 +37,7 @@ test('mobile editor follows Web Audio, holds on stop and pans all event tracks',
   });
  });
  const grid=editorCanvas(page);
+ await expandTransportStrip(page);
  await tapEditorTool(page,'playHere');
  await page.waitForFunction(()=>Number(document.querySelector('#chart-editor > canvas').dataset.previewBeat)>1.05);
  await tapEditorTool(page,'playHere');

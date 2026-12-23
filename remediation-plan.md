@@ -1696,25 +1696,49 @@ P1: record mode + pattern matrix (C); also minimap + section jumps,
 pattern presets / clipboard history, loop + autoplay playtest, auto-chart
 draft, ghost difficulty, long-press precision + snap bypass, live stats.
 
-Layout (top → bottom, revised 2026-12-23 by editor deltas 1/7/8,
-branch `editor-deltas-1223`): one compact top bar (back, song —
-difficulty, Saved HH:MM, more — the More sheet holds Map info, note
-attributes, Mods, export and audio); a timing strip sharing the ruler
-row (BPM, snap divisor, bar numbers `m.42` with `mm:ss.ms` timecode,
-guide); full-width vertical lanes with judgement line fixed near the
-bottom (the editor IS the playfield); minimap strip 28 dp in from the
-right edge; slim colour-coded event rail under the lanes (BPM red,
-SPEED green, CAM purple, COL amber); bottom thumb dock (playtest from
-playhead / from start, 0.5×/0.75×/1×, metronome, loop); bottom-sheet
-inspector (peek by default, only when something is selected); bottom
-toolbar exactly four tools with undo/redo flanking; safe-area inset
-plus 16 dp dead margin below the toolbar. The stage reserves only the
-sheet's visible detent height (peek 82 of a 329 dock at 412×915), so
-the judgement line always sits above the peek sheet while the lanes
-keep the rest of the dock. This supersedes the earlier thin-top-bar +
-transport-row layout that stood in this paragraph before this revision
-(transport row removed, BPM/snap/guide moved to the ruler row,
-meta/inspect/Mods/export/recording moved to the More sheet).
+Layout (top → bottom, revised 2026-12-23 by editor deltas 1/7/8 as
+refined by the InferHub round, branch `editor-deltas-1223`): one
+compact top bar (back, song — difficulty on one line, BPM, timing
+badge slot showing Verified / Timing Unverified, snap divisor,
+Fine/Snap slot, save status Saving… / Saved / Could not save — retry,
+more — the More sheet holds Map info, note attributes, Mods, export
+and audio); the bar-number ruler row (bar numbers `m.42` with
+`mm:ss.ms` timecode, guide at the right end); full-width vertical
+lanes with judgement line fixed near the bottom (the editor IS the
+playfield); minimap visual strip 16 dp wide, 28 dp in from the right
+edge, inside a 48 dp interaction column that is the hit target;
+slim colour-coded event rail under the lanes (BPM red, SPEED green,
+CAM purple, COL amber); ONE persistent bottom control band (the
+four-tool toolbar: Move / Note / Select / Erase with undo/redo
+flanking); above it the transport strip — collapsed by default to a
+slim expand affordance (one tap opens playtest from playhead / from
+start, 0.5×/0.75×/1×, metronome, loop above it; the same affordance
+or a close control collapses it again), never a second permanent band;
+bottom-sheet inspector (peek by default, only when something is
+selected); safe-area inset plus 16 dp dead margin below the toolbar.
+The judgement line is fixed: judgeY = lanesBottom − 72 (the
+pre-4704c4e offset, adjusted for the new bottom band), and the stage
+reserves only the peek height (82 of a 329 dock at 412×915) while a
+sheet is open, never the current detent — so the line does not move
+when the sheet changes detent, and the lanes use the full height once
+the sheet closes. The peek and half sheet tops stay below the line; a
+full-detent sheet is a deliberate overlay the user dragged up and its
+top passes the line. The event column (refined delta 8, next worker)
+sits beside Lane 1 on the LEFT; the minimap column on the RIGHT does
+not steal its space. This supersedes the 4704c4e layout that stood in
+this paragraph before this revision (permanent bottom thumb dock,
+BPM/snap/guide in the ruler row, judgement line moved by reserving
+the visible sheet height, 16 dp minimap hit area).
+
+Device check (D05/WS3, still open): exact judgement-line height on a
+real phone — the default above (judgeY = lanesBottom − 72) is picked
+from the 707dd36 geometry adjusted for the new bottom band; confirm
+on a 360–412 dp phone that the line reads clearly with the sheet at
+peek and at half, that the full-detent overlay is acceptable, and
+that the collapsed transport affordance is findable without being
+told. No headless-Chromium check was possible in this environment
+(no Chromium/playwright here); the geometry is covered by
+tools/editor-stance-a-layout.test.mjs instead.
 
 P1 (not built): A–B loop handles on the measure/timecode ruler.
 Anchor: the ruler row (`geometry.ruler`, `rulerBarAt` /
