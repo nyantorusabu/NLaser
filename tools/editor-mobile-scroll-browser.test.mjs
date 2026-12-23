@@ -66,43 +66,44 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' scrolls the timeline
  };
  await checkTools('ne013',44);
 
- // A vertical touch swipe over the canvas scrolls the timeline smoothly...
+ // A vertical touch swipe over the canvas scrolls the timeline with the
+ // content following the finger (E1): a downward swipe moves the chart
+ // down, so the base beat grows; an upward swipe shrinks it. The
+ // downward swipe goes first: from base 0 an upward swipe has nowhere
+ // to go, so it cannot show a decrease.
  const box=await grid.boundingBox();
  const x=box.x+box.width/2,fromY=box.y+box.height*.72,toY=box.y+box.height*.32;
  const cdp=engine==='Chromium'?await context.newCDPSession(page):null;
- if(cdp){
-  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y:fromY}]});
-  for(let i=1;i<=8;i++){
-   await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x,y:fromY+(toY-fromY)*i/8}]});
-   await page.waitForTimeout(16);
+ const swipe=async(y0,y1)=>{
+  if(cdp){
+   await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y:y0}]});
+   for(let i=1;i<=8;i++){
+    await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x,y:y0+(y1-y0)*i/8}]});
+    await page.waitForTimeout(16);
+   }
+   await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+  }else{
+   await page.evaluate(async({x,y0,y1})=>{
+    const field=document.querySelector('#chart-editor > canvas');
+    const fire=(type,y)=>field.dispatchEvent(new PointerEvent(type,{bubbles:true,pointerId:21,pointerType:'touch',isPrimary:true,button:0,clientX:x,clientY:y}));
+    field.setPointerCapture=()=>{};
+    fire('pointerdown',y0);
+    for(let i=1;i<=8;i++){fire('pointermove',y0+(y1-y0)*i/8);await new Promise(r=>setTimeout(r,16));}
+    fire('pointerup',y1);
+   },{x,y0,y1});
   }
-  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
- }else{
-  await page.evaluate(async({x,fromY,toY})=>{
-   const field=document.querySelector('#chart-editor > canvas');
-   const fire=(type,y)=>field.dispatchEvent(new PointerEvent(type,{bubbles:true,pointerId:21,pointerType:'touch',isPrimary:true,button:0,clientX:x,clientY:y}));
-   field.setPointerCapture=()=>{};
-   fire('pointerdown',fromY);
-   for(let i=1;i<=8;i++){fire('pointermove',fromY+(toY-fromY)*i/8);await new Promise(r=>setTimeout(r,16));}
-   fire('pointerup',toY);
-  },{x,fromY,toY});
- }
- await page.waitForTimeout(250);
+  await page.waitForTimeout(250);
+ };
+ await swipe(toY,fromY);
  const afterSwipe=await scrollBeat();
- assert.ok(afterSwipe>0.2,`timeline scrolled: ${afterSwipe}`);
+ assert.ok(afterSwipe>0.2,`timeline scrolled down: ${afterSwipe}`);
  // The swipe scrolls instead of toggling a note: no history entry was created.
  assert.equal(await editorToolDisabled(page,'undo'),true);
- if(cdp){
-  await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y:toY}]});
-  for(let i=1;i<=8;i++){
-   await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x,y:toY+(fromY-toY)*i/8}]});
-   await page.waitForTimeout(16);
-  }
-  await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
-  await page.waitForTimeout(250);
-  assert.ok(await scrollBeat()<afterSwipe);
- }
- // A tap still places a note at the tapped cell.
+ await swipe(fromY,toY);
+ assert.ok(await scrollBeat()<afterSwipe,'swipe up scrolls back');
+ // A tap still places a note at the tapped cell — but only in Note mode:
+ // the default tool is Move, which scrolls without editing.
+ await tapEditorTool(page,'note');
  await page.touchscreen.tap(x,box.y+box.height*.6);
  await page.waitForFunction(()=>document.querySelector('#chart-editor > canvas').dataset.undoDisabled==='false',{timeout:5000});
  assert.equal(await editorToolDisabled(page,'undo'),false);

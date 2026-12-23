@@ -1587,3 +1587,268 @@ tip before pushing, never force-pushes.
 - Coordination: the play-HUD agent's uncommitted app.mjs changes (HUD
   hover/focus state) overlap the files this pass touches. Commit
   picker-stage.mjs, tests, plan and Tasks.md first; app.mjs / index.html
+## Voice-call editor pass + Stance A rebuild (2026-12-23 15:26–15:47 JST, user on voice)
+
+The user judged the editor still bad on a real device ("エディターはうんこ
+なんで直してください普通に") and gave, in the same call, the governing
+rules: no separate screens anywhere in the editor (events and everything
+editable in place on the same screen); ALL HTML UI converted to Canvas
+(app-wide — this session owns the editor plus screens no other agent owns);
+ALL bottom toasts/notifications deleted everywhere (not converted); phone
+scroll goes the wrong way (mouse-wheel logic reused for touch). A UX
+research coordinator then gathered design knowledge massively from the
+browser first; the redesign hold is lifted 15:35 JST and the winner to
+build is Stance A "Cascade-faithful" with B's scrub-first value editing
+and keyframe-by-playhead folded in and C's record mode + pattern matrix
+as P1. Judging rule throughout: usability first, not impressiveness.
+
+### Defect list (headless-Chromium audit, 2026-12-23, 412×915 portrait,
+### local web-dist + fixture rustlaser-example.rlmap, before any fix)
+- E1. Touch scroll inverted (user-reported, reproduced): finger drag DOWN
+  200 px → scrollBeat 0 → 0 (clamped; it tries to decrease base); finger
+  drag UP 200 px → scrollBeat 0 → 3.6659. Root cause: `applyPan`
+  (editor-stage.mjs:2129), the two-finger pinch pan (:2152), the
+  event-track drag (:2167) and the momentum glide in `pointerup` all use
+  `base - dy/…` — the wheel sign. Wheel handler (:2409,
+  `shift(Math.sign(e.deltaY))`) and `shift()` (:918, `base + beats`) keep
+  their direction; only touch/pen drags flip to `base + dy/…`.
+  Existing test `tools/editor-mobile-scroll-browser.test.mjs` asserts the
+  OLD (wheel) direction — its direction assertions must be rewritten to
+  "content follows the finger" when the fix lands.
+- E2. Event editing is a separate screen: tapping an event row or
+  "+ BPM を追加" in the events dock opens the `event` detail panel
+  (`openPanel('event', …)` in editor-panels.mjs:725/739), which replaces
+  the list; grid-marker taps (`useEventTrack`, `chartEventHitAt`) open it
+  too. Fix: rows editable in place in the dock list / bottom sheet, no
+  drill-down; grid-marker taps open the sheet at that row.
+- E3. Editor panels are HTML/DOM: `mountEditorPanels` builds a Canvas
+  plus a DOM layer (`createElement` real invisible `<input>`/`<button>`,
+  `.editor-panel-scroll` div + spacer, `syncNodes` overlaying DOM nodes
+  on the drawn controls). DOM audit with the events panel open shows the
+  5 category tabs, "+ BPM を追加" and both "閉じる" buttons as opacity:0
+  DOM buttons. The main editor canvas is already Canvas-only (zero
+  visible DOM UI with no panel open). Fix: Canvas hit-testing, Canvas
+  scroll, Canvas text fields + caret; the only DOM input is one invisible
+  `<textarea>` bridge for the rare text fields (no browser API opens the
+  virtual keyboard without a real input element — research §N5).
+- E4. Toast system: `#status` bottom pill (index.html:237) driven by
+  `change()` in app.mjs (~37 call sites) with `noticeTone()`
+  (error/progress/quiet) and CSS `#status[data-tone=…]` +
+  `@keyframes ui-toast-in`. Delete the element, the function, every call
+  site, the CSS — no Canvas replacement. The editor's own `setStatus`
+  (editor-stage.mjs:611) writes only a sr-only live region and is not a
+  toast; leave it.
+- E5. Import strand (pre-existing at HEAD d8e8b87, blocks the editor
+  path): after a file import completes in Manage Package, `load()` calls
+  `selectDifficulty(null, practice)` → `leavePicker()` → phase `idle`
+  while the nyaddon section collapses to 0×0; nothing calls
+  `beatmapImport.close()`, and Escape does nothing (phase is already
+  `idle`, not `nyaddon`). The user is stranded on an empty playfield
+  with no navigation; only a reload recovers. The pack itself persists
+  (verified: the row appears after reload). Fix: in `load()`'s inManager
+  branch, after `job.finish(…)`, close the manager and refresh the list
+  (`beatmapImport?.close()` + `showAll()`).
+- E6. `Pack一覧` button is gone at HEAD: no route from the ALL list to
+  the packs list (`pickerBack` returns early when `allOpen`); every
+  browser test tapping `Pack一覧` is broken at HEAD. Picker agent's
+  territory — flagged, not fixed here.
+- E7. Editor entry path: row tap → difficulty → (EDIT mode) difficulty
+  row tap → editor (`launchDifficulty` opens the editor when editMode).
+  The `enterEditorFromAll` helper comment ("in EDIT mode a tap opens the
+  editor") is wrong at HEAD — a row tap opens difficulty. Tests relying
+  on it need the second tap.
+- E8. Toolbar labels crushed (screenshot): the second toolbar row wraps
+  and cuts labels ("STYLE NE:013", "マイ" cut off); the third row is
+  tiny. Covered by the Stance A layout below, not patched separately.
+- E9. Grid right side: lanes end ~40 px before the right edge (▲▼ scroll
+  indicators there). Covered by full-width lanes in Stance A.
+- E10. HEI/DIS resolved (2026-12-23, from /tmp/project.json): HEI is the
+  original editor's guide-height slider (dataIndex 5, ×0.75 in main/clc);
+  DIS = zoom (拍の表示間隔), DIV = snap (拍の分割, 1–16). The earlier
+  "HEI/DIS unconfirmed" note in Tasks.md D05 / WS3 is closed.
+
+### Design to build — Stance A "Cascade-faithful" (P0, in order)
+Source: `local-evidence/editor-ux-research.md` (9 angles, sources for
+every claim) + this task's layout. Cascade text-verified 2026-12-23 from
+its docs (first-map guide + BPM finder: timing-first, tap tempo, snap
+1/4 default, playtest with judgements, 50% speed review). The live-browser
+check of Cascade's phone layout (pinch behaviour, sheet detents, exact
+bottom-bar composition) was NOT done — a subagent cannot operate a live
+browser; the parent arranges it.
+1. Timing-first flow: BPM detect, tap tempo, offset by dragging a beat
+   marker onto a waveform peak, nudge 1/5/10 ms; note tools unlock only
+   after BPM + offset confirmed.
+2. Four-tool bar (Move / Note / Select / Erase, default Move), pinch
+   zoom, two-finger scroll.
+3. Tap = place / tap again = delete, drag = hold, snap divisor default
+   1/4, colour-by-snap.
+4. Waveform behind lanes.
+5. Undo/redo + autosave + crash recovery.
+6. Playtest from playhead, 0.5×, placement sound.
+7. 44 px hit areas, drag readout above finger.
+8. Box select + action sheet + quantize.
+9. Checker with jump-to-issue.
+10. Sample chart on first open.
+11. Bottom-sheet inspector for events (peek/half/full detents, follows
+    selection, scrub-to-change values with steppers, keyframe-by-playhead).
+12. Touch scroll = content follows finger.
+P1: record mode + pattern matrix (C); also minimap + section jumps,
+pattern presets / clipboard history, loop + autoplay playtest, auto-chart
+draft, ghost difficulty, long-press precision + snap bypass, live stats.
+
+Layout (top → bottom): thin top bar (back, song — difficulty, Saved
+HH:MM, BPM, snap divisor); transport row (playtest-from-playhead,
+0.5×/0.75×/1×, metronome, loop); bar-number ruler; full-width vertical
+lanes with judgement line fixed near the bottom (the editor IS the
+playfield); minimap strip on right edge; slim colour-coded event rail
+under the lanes (BPM red, SPEED green, CAM purple, COL amber);
+bottom-sheet inspector (peek by default, only when something is
+selected); bottom toolbar exactly four tools with undo/redo flanking.
+
+Hard constraints (unchanged): one screen, portrait phone, Canvas-only,
+no separate screens, no modals, no HTML controls (sole exception: one
+invisible `<textarea>` bridge for the rare text fields); no toasts
+anywhere (deleted, not converted); no confirmation dialogs; no save
+button; hit areas ≥44×44 pt / 48×48 dp.
+
+### Implementation split (files are clean; other agents own the rest)
+- Stage child: `web/editor-stage.mjs` (+ `editor-model.mjs`,
+  `editor-waveform.mjs`, `editor-metronome.mjs`, new
+  `web/editor-checks.mjs`, editor tests) — layout, four tools, gestures
+  incl. E1, transport + playtest, waveform, minimap, ruler, judgement
+  line, event rail visuals, checker logic, sample chart, autosave/crash
+  recovery, 44 px hit areas, drag readout, box select + action-sheet
+  ops, quantize. Keeps the panels API calls as-is.
+- Sheet child (parallel, `web/editor-panels.mjs` only): dock → bottom
+  sheet with peek/half/full detents, Canvas hit-testing + Canvas scroll
+  + Canvas text fields + one invisible `<textarea>` bridge, inline event
+  editing (remove the `event` drill-down kind), timing-first sheet
+  (BPM detect / tap tempo / offset drag-to-peak / nudge; note tools stay
+  locked until confirmed), checker/selection sheets, Mod/export/Hub
+  kept as sheet kinds with identical function. MUST preserve the public
+  API exactly: `{open, close, isOpen, kind, details, state, setBounds,
+  paint, refresh, setMessage, setExportState}` and the existing panel
+  kinds (save/confirm/meta/note/craft/mods/preview/events/export).
+- Parent (this session): E4 toast deletion, E5 import-strand fix,
+  leftover screens (title/nyaddon/account/resources as owned), tests,
+  rebase, commit, push, NHub pin, deploy, live verification.
+- Do NOT touch: title-stage.mjs, title-glitch.mjs, picker-stage.mjs,
+  settings files, play-HUD files (pause-stage, result-stage,
+  scoreboard-result, playfield, note-touch), `web/app.mjs` hunks owned by
+  other agents (their uncommitted changes are in the worktree — check
+  `git diff` before touching app.mjs / index.html / style.css, and stage
+  hunk by hunk). Never merge to main, never touch legacy 013.
+
+### E4/E5 verification (2026-12-23 ~16:00 JST, headless Chromium 412x915)
+- Private verify build only: the shared `web-dist/` is concurrently overwritten
+  by other agents' `build.sh` runs (observed: worktree `app.mjs` reappearing in
+  `web-dist/` after install), so verification used `/tmp/verify/` — HEAD
+  (`8a5950a`) web files + the toast/E5 changes only, packaged with
+  `node tools/package.mjs` (exit 0). Probe scripts: `/tmp/probe-boot-verify.mjs`,
+  `/tmp/probe-toast-e5-verify.mjs`.
+- Result: boot OK (boot-loader hidden, phase `title`, no page errors);
+  `#status` absent from DOM at boot and after import; after a file import the
+  phase is `songs` directly (no reload), rows
+  `LEVEL1Offset GridEASY | + 新しい曲 | Manage Package`, no page errors.
+  E4 and E5 are fixed as built (HEAD + toast/E5 only).
+- Worktree caveat (NOT this session's to fix): the current worktree `web/app.mjs`
+  contains another agent's uncommitted `mountProfileMigration({getSources, ...})`
+  hunk with no `getSources` definition in the file, so the worktree as it stands
+  does not boot (`ReferenceError: getSources is not defined`, seen 16:00 JST).
+  The worktree is also mid-flight on settings (index.html has the settings DOM
+  removed while HEAD's settings-stage expects it) and pause-stage
+  (`backButtonLayout` import in worktree app.mjs vs HEAD pause-stage). Verify
+  and commit only after the owners land their pieces; do not "fix" their hunks
+  from this side.
+- ssh-2.nyaitter.jp retry 2026-12-23 ~16:02 JST: still unreachable via the egress
+  proxy (`Connection timed out during banner exchange`, proxy 198.19.0.1:3128).
+  Oracle cargo/build verification is blocked; cover with the src-diff argument
+  and the node-side evidence above until the tunnel recovers.
+- Children status ~16:02 JST: stage child and sheet child both still running;
+  partial worktree state shows `editor-model/stage/panels.mjs` modified and new
+  `web/editor-checks.mjs`, `tools/editor-stance-a-checks.test.mjs`,
+  `tools/editor-stance-a-model.test.mjs`, `tools/editor-sheet-helpers.test.mjs`,
+  `tools/editor-sheet-mount.test.mjs`.
+
+### Voice-call picker pass, commit 1 — rail move + Pack + 曲情報 removal (2026-12-23, unpushed)
+- FILTER, sort-type/order and the new Pack chip live in the left rail
+  (voice decision 2026-12-23 15:11/15:13 JST, supersedes B3). Roomy
+  stages (stage height ≥ 500, portrait Full): FILTER [4,280,100,32],
+  sort-type [4,324,48,32], sort-order [56,324,48,32], Pack [4,368,100,32]
+  — centres 44 apart so each 44px coarse-pointer target just touches the
+  next. Short stages (360 tall): FILTER [36,60,70,24], Pack [36,88,70,24],
+  sort-type [4,172,48,22], sort-order [56,172,48,22] at visual size (no
+  centred 44px expansion — the gaps are too tight). Both skins share the
+  rects. `place()` expands the four chips to the 44px touch minimum on
+  coarse pointers only when the visual rect is ≥ 28 tall.
+- The old top-right sort chips and the list-footer FILTER chip are gone:
+  no leftover hit regions (probe: elementFromPoint at both old spots
+  returns no button), and their grey backing strokes + corner dot are gone
+  too — which also unblocks the first row's i-mark (the strokes used to
+  cross it; probe pixels: the chip centre was grey #aaaaaa from the stroke,
+  now the capsule is clean blue to the rail). Sort cycles/order and the
+  FILTER overlay + count badge are unchanged. NODENOTE search field now
+  runs the full list width ([111,11,349,28]).
+- Pack chip opens `showPacks(activePack)` via the same `between('packs')`
+  route pickerBack uses, from songs or difficulty. The 曲情報 button is
+  removed entirely (drawing, element, listener; `openPickerInfo` itself
+  stays for the i-mark). The editor-recording browser test now reaches the
+  offset edit through the song row's i-mark (Escape back to songs, tap the
+  i-mark, save, re-enter the song).
+- Evidence: picker node subset 15 pass / 0 fail / 2 skipped; full node
+  regression 690 tests, 451 pass, 4 fail (pre-existing song-audio-grouping
+  ×2; result-scoreboard failure in another agent's uncommitted area;
+  shipped-index failure from the stale local dist), 235 skipped.
+  Headless-Chromium probe (HEAD web + this commit's picker hunks, fixture
+  WAV, synthetic pack): ALL RAIL CHECKS PASSED — 22 checks in portrait
+  540×1170 and landscape 1170×540: four chips visible in the left rail,
+  old spots empty, FILTER tap opens the overlay, sort tap cycles Pack→ID,
+  Pack tap opens packs, difficulty screen has no 曲情報 element while Pack
+  and sort stay in the rail.
+- Blocked at commit time: the working tree's app.mjs does not boot
+  (another agent's in-progress profile-migration work references an
+  undefined `getSources` at mountGame), so the probe ran against HEAD web
+  plus this commit's picker hunks in /tmp/probe-dist, not the working
+  tree. Oracle cargo/build re-verification was also blocked (ssh-2
+  unreachable, egress proxy resetting connections). Both need a retry
+  before the publish lands.
+- Published 2026-12-23 ~16:20 JST: branch pushed as `baac90d` (child of
+  `8a5950a`, no rebase needed — remote was still at `8a5950a`); NHub pin
+  `0f1caac`; deploy runs `51274484030` (push) and `51274499210`
+  (workflow_dispatch) both success; live `ne-build.json` gameCommit
+  `baac90d7298a0d91708fcf76d8aeb80afecb1ec4`, `/play/013/` HTTP 200.
+  Oracle cargo/build re-verification stayed blocked (ssh-2.nyaitter.jp
+  unreachable, egress proxy resetting connections, 2 more attempts) — the
+  deploy workflow itself ran `sh build.sh` + `node tools/package.mjs`
+  successfully, and this commit touches no Rust code.
+
+### Stance A headless verification (2026-12-23 ~16:25 JST, 412x915)
+- Private build `/tmp/verify2/` = HEAD `8a5950a` + toast/E5 + worktree editor
+  files, packaged with `node tools/package.mjs` (exit 0). Probe
+  `/tmp/probe-stance-a.mjs` (+ `/tmp/probe-scroll3.mjs`, `/tmp/probe-notedrag.mjs`).
+  Screenshots `/tmp/stance-a-verify/01-editor.png`, `03-events-sheet.png`.
+- Editor dataset: `stanceA:true`, default mode `move`, snap `4` (1/4),
+  `timingConfirmed:true` (fixture has timing), no page errors (`PROBLEMS: []`).
+  Top bar / transport / ruler / full-width lanes / judgement line / minimap /
+  event rail / four-tool bar all render; toolbar labels legible (E8 fixed).
+- E1 scroll, real CDP touch drags: finger DOWN 0 → 2.9899 (then 3, the chart
+  limit); finger UP from empty grid 3 → 0. Direction is correct both ways.
+  One nuance, verified by design: a drag starting ON a note in Move mode
+  moves the note instead of scrolling (`classifyEditorDrag`, pinned) — a
+  centre-x UP drag at base 3 left scrollBeat at 3 and flipped undo to enabled
+  (the note moved). That is the intended gesture grammar, not a scroll bug.
+- Note tool: tap → mode `note`; lane tap places a note (`undoDisabled` false).
+  Events sheet: tap `events` opens the bottom sheet at peek, inline row
+  "▶ 2拍 BPM 120 −/+" — event editing in place, no separate screen (E2).
+  DOM audit in the editor: no visible DOM UI (only hidden non-editor
+  elements from other screens).
+- **Packaging fix found by this verification (must ship):** the new
+  `web/editor-checks.mjs` was not in `tools/package.mjs`'s asset list, so the
+  packed server 404'd it and the editor never opened (phase stuck at
+  `difficulty` after the difficulty-row tap). Added one entry to the list in
+  this commit; re-verified end to end after the fix. The stage child's
+  standalone harness served `web/` directly and could not catch this.
+- ssh-2.nyaitter.jp retry ~16:25 JST: still unreachable via the egress proxy
+  (banner-exchange timeout, 198.19.0.1:3128). Oracle cargo/build not run;
+  node-side evidence above stands in. Live-browser check of Cascade's phone
+  layout still outstanding (parent to arrange).

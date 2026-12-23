@@ -640,6 +640,28 @@ export function openChartEdit(source){
    if(!additive&&!toggle)selected.clear();
    selected.add(note);return true;
   },
+  // Resnap every selected note to the current divisor, in one undo step.
+  // A resnap that would stack two notes on one cell is refused, like
+  // every other transform.
+  quantizeSelected(divide=EDIT_GRID.divide){
+   const div=Math.max(1,Math.min(16,Math.round(Number(divide)||EDIT_GRID.divide)));
+   return this.transformSelected(note=>({beat:snapBeat(note.beat,div)}));
+  },
+  // Mirror the selection across the lane centre (lane -> 5 - lane).
+  mirrorSelected(){
+   return this.transformSelected(note=>({lane:5-note.lane}));
+  },
+  // Place one hold note (a tap with a stored length) in a single undo
+  // step, for the Note-mode press-drag-release gesture. An occupied cell
+  // refuses, like toggle does for an occupied tap.
+  addHold(beat,lane,height){
+   if(!valid(beat,lane))return false;
+   const length=Number(height);
+   if(!Number.isFinite(length)||length<0||length>1e6)throw Error('ホールドの長さが範囲外です。');
+   if(draft.notes.some(n=>n.beat===beat&&n.lane===lane))return false;
+   if(!Number.isSafeInteger(next+1)||draft.notes.length>=MAX_NOTES)throw Error('ノーツの上限に達しました。');
+   return mutate(()=>{insert({beat,lane,height:length,width:1,id:++next,links:[]});return true;});
+  },
   selectOnly(note){selected=new Set();if(note&&draft.notes.includes(note))selected.add(note);return selected.size;},
   selectAll(){selected=new Set(draft.notes);return selected.size;},
   clearSelection(){selected=new Set();return true;},

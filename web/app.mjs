@@ -383,10 +383,10 @@ canvas.addEventListener('pointerdown',e=>{
 });
 let pressed=0, effects=[];
 let hud={combo:0,points:0,miss:0,far:0};
-// Floating white status toasts are gone: only failures and short progress
-// notes are shown (flat Re:LASER line); other results stay in the DOM for AT.
-const noticeTone=t=>!t?'':/できません|ません|失敗|エラー|ください|見つかり|無効|不正|超え|不足|一致しません|できない|ありません/.test(t)?'error':/読み込み中|試聴を準備中|取り込み中|書き出し中|準備中|検索中/.test(t)?'progress':'quiet';
-const change=(t)=>{const shown=phase==='settings'?'':t;status.textContent=shown;status.dataset.tone=noticeTone(shown);el('settings-status').textContent=phase==='settings'?t:'';};
+// The bottom toast (#status + change()) was deleted 2026-12-23: its content was
+// never correct. Settings-phase feedback still goes to the sr-only
+// #settings-status live region, which the settings Canvas draws (settings-stage).
+const setSettingsStatus=t=>{el('settings-status').textContent=t;};
 const setPhase=(p)=>{phase=p;document.body.dataset.phase=p;if(p==='title'){menuPreview.stop();
  // Every return to the title re-arms the title landing: the original runs
  // senkyoku_init_fromtitle (blue ring + row slide) on each title entry, not
@@ -623,7 +623,7 @@ function retryPlay(){
     const launch={song:previous.song,entry:previous.entry,origin:'player',retry:true,
       audioReady:ensureAudio().then(()=>true,()=>false),recordKey:previous.recordKey,recordFallback:previous.recordFallback,exit:null};
     pendingPickerLaunch=launch;
-    setPhase('starting');change('読み込み中…');
+    setPhase('starting');
     void startPlay(launch);
   }
 }
@@ -1480,7 +1480,7 @@ function activateResultButton(id){
 function replayMessage(text){
  if(phase==='ended'){
   replayNotice=text;el('result-replay-status').textContent=text;draw(drawnTime);
- }else change(text);
+ }
 }
 async function requestReplay(record,download=false){
  if(!record||replayJob||replayExportJob)return;
@@ -1727,14 +1727,14 @@ async function renderReplayHistory(cursor=null){
   }
   if(items.length>12){more.dataset.cursor=items[11].id;more.hidden=false;}
  }catch{
-  if(generation===historyLoad&&historyOpen())change('リプレイの履歴を読み込めませんでした。');
+  if(generation===historyLoad&&historyOpen())setSettingsStatus('リプレイの履歴を読み込めませんでした。');
  }
 }
 el('option-replay-keep').addEventListener('change',async e=>{
  if(!e.target.value||!e.target.checkValidity()){syncReplayRetention();return;}
  const keep=writeReplayRetention(e.target.valueAsNumber);syncReplayRetention();
  try{await trimReplays(keep);if(historyOpen())await renderReplayHistory();}
- catch{if(phase==='settings')change('保存数は変更しましたが、履歴の整理に失敗しました。');}
+ catch{if(phase==='settings')setSettingsStatus('保存数は変更しましたが、履歴の整理に失敗しました。');}
 });
 el('replay-history-toggle').addEventListener('click',()=>{
  if(historyOpen()){clearReplayHistory();return;}
@@ -2128,12 +2128,10 @@ function stopHow2Mod(){
 async function startPlay(launch){
  if(phase==='playing'||phase==='paused'||pendingPickerLaunch!==launch)return;
  const ticket=++startGeneration;setPhase('starting');
- change('読み込み中…');
  try{
    if(!await launch.audioReady)throw Error('Audio could not start');
    if(ticket!==startGeneration||pendingPickerLaunch!==launch)return;
    const track=selectedTrack;
-   change('音源を読み込み中…');
    let buffer;
    try{buffer=chart===practice?meterAudio(audio,(endTime+1000)/1000,chart.bpm):await decodeTrack(track);}
    catch(error){if(ticket===startGeneration)menuPreview.loadFailed(track);throw error;}
@@ -2172,14 +2170,14 @@ async function startPlay(launch){
    playerEpoch=performance.now();
    recordingPlay=auto||chart===practice||practiceMode!=='off'?null:launch.recordKey;
    recordingFallback=recordingPlay?launch.recordFallback??null:null;
-   change('');setPhase('playing');clearHud();lastHUD='';
+   setPhase('playing');clearHud();lastHUD='';
    if(!auto)void beginOnlinePlay(currentPlay,locator,chartDigest);
    // The playing phase exposes the canvas before its ResizeObserver runs.
    await startTutorialMod();
    await startHow2Mod();
    syncCanvasGeometry();
    frame();
- }catch(e){if(ticket===startGeneration){leavePlay();change('再生できません: '+e.message);}}
+ }catch(e){if(ticket===startGeneration)leavePlay();}
 }
 function trackFor(song,packId=activePack,songIndex=songs.indexOf(song)){
   const track=packTrackIdentity(packId,song,songIndex);
@@ -2416,7 +2414,6 @@ async function savePickerInfo(){
   if(phase==='songs'&&allOpen)showAll(null);
   else if(phase==='difficulty'&&browsing)showDifficulties(song,null,false,null);
   else if(phase==='songs')showSongs(song,song.charts[0],null);
-  change('情報を保存しました。');
  }catch(error){pickerInfoMessage.textContent=error.message||'保存できませんでした。';}
 }
 function uniqueLabel(base,used){
@@ -2434,7 +2431,6 @@ async function duplicatePickerInfo(){
    closePickerInfo();
    activePack=next.id;songs=next.songs;
    showSongs(next.songs[0],next.songs[0].charts[0],null);
-   change('曲を複製しました。');
   }else{
    const used=new Set(song.charts.map(c=>c.difficulty));
    const name=uniqueLabel(`${chart.difficulty} コピー`,used);
@@ -2446,7 +2442,6 @@ async function duplicatePickerInfo(){
     closePickerInfo();
     if(phase==='difficulty'&&browsing)showDifficulties(song,null,false,null);
     else if(phase==='songs'){if(allOpen)showAll(null);else showSongs(song,song.charts[0],null);}
-    change('難易度を複製しました。');
    }else{
     const cloned=structuredClone(song);
     const clone={...structuredClone(chart),difficulty:name};delete clone.sortDifficulty;
@@ -2455,7 +2450,6 @@ async function duplicatePickerInfo(){
     closePickerInfo();
     activePack=next.id;songs=next.songs;
     showDifficulties(next.songs[0],null,false,null);
-    change('難易度を複製しました。');
    }
   }
  }catch(error){pickerInfoMessage.textContent=error.message||'複製できませんでした。';}
@@ -2472,7 +2466,6 @@ function showPicker(heading,buttons,step,from=phase,focusTarget=pickTitle,scroll
   // scroll listener covers normal scrolling, this covers an immediate switch.
   rememberPickerScroll();
   if(pickerEdit)pickerEdit.hidden=false;
-  change('');
   pickTitle.textContent=heading;
   pickList.setAttribute('aria-label',({packs:'Package一覧',songs:allOpen?'すべてのMap':'曲一覧',difficulty:'Map一覧'})[step]);
   pickList.replaceChildren(...buttons);
@@ -2612,7 +2605,6 @@ function showAll(from=phase,trigger=null){
  }
  const restored=items.find(button=>button.dataset.mapKey===allKey);
  showPicker('ALL',items,'songs',from,trigger??restored??pickTitle,allFilterKey());
- if(!items.length)change('条件に一致するMapがありません。');
 }
 // ---- Unified FILTER overlay model (Pack / difficulty / level / kind) ----
 const FILTER_PACK_SENTINEL='@unpackaged';
@@ -2768,7 +2760,7 @@ pickerPacks?.addEventListener('click',()=>{
 function leavePicker(){
   ++selectionGeneration;
   clearPickerLoading();
-  change('');el('song-picker').hidden=true;
+  el('song-picker').hidden=true;
   setPhase('idle');
 }
 function pickerBack(){
@@ -2828,8 +2820,6 @@ function choosePack(id){
   allOpen=false;
   if(!activatePack(id))return;
   showSongs();
-  if(id.startsWith('studio:')&&pack.glyphs?.length&&!pack.preparedGlyphs)
-   change('旧形式のフォントデータはPackageを取り込み直すと使えます。');
 }
 function showPacks(restorePack=null,{focusAdd=false,focusAll=false}={}){
   if(phase==='settings')closeSettings(false);
@@ -2913,11 +2903,15 @@ async function load(parsed,label,id=label,file,job,{remoteProject=null,wantedMap
   const warnings=(eventWarnings?' 読み飛ばした未対応または不正なイベント '+eventWarnings+' 件。':'')+(missingGlyphs.size?' 読み込めなかったフォント画像 '+missingGlyphs.size+' 件は代替フォントで表示します。':'');
   if(inManager){
    job.finish((persisted?'':message)+warnings);
+   // The manager never closes itself after a file import (no caller of
+   // beatmapImport.close() exists): without this the app strands the user
+   // on an empty playfield at phase idle. Close it and refresh the list.
+   beatmapImport?.close();
+   showAll();
    return;
   }
   allOpen=true;activatePack(id);
   if(wantedSong)showDifficulties(wantedSong,null,false,'songs');else showAll();
-  change(message+warnings);
 }
 el('project').addEventListener('change',async e=>{
  const file=e.target.files?.[0];e.target.value='';if(!file)return;
@@ -2938,14 +2932,14 @@ el('project').addEventListener('change',async e=>{
   }else throw Error('.rlmap、.rmpack、.rlpack、.zip、.sb3 のいずれかを選んでください。');
   if(isCurrent())await load(parsed,label,'local:'+(globalThis.crypto?.randomUUID?.()??Date.now()+':'+req),file,job,{freshLocal:true});
  }catch(error){
-  if(isCurrent()){if(job)job.fail(error.message);else change(error.message);}
+  if(isCurrent()&&job)job.fail(error.message);
  }
 });
 el('music').addEventListener('change',async e=>{
  const file=e.target.files?.[0],track=settingsOrigin?.track;
  e.target.value='';
  if(!file||!track)return;
- if(!file.size||file.size>64*1024*1024){change('64 MB以下の音源を選んでください。');return;}
+ if(!file.size||file.size>64*1024*1024)return;
  const record={name:file.name,file};
  songAudio.set(track.id,record);
  invalidateRecordingProof(track);
@@ -2953,7 +2947,7 @@ el('music').addEventListener('change',async e=>{
  void renderAudioChoice();
  try{await saveSongAudio(track.id,file);}
  catch{if(phase==='settings'&&settingsOrigin?.track===track&&songAudio.get(track.id)===record)
-  change('端末に保存できず、今回だけ利用できます。');}
+  setSettingsStatus('端末に保存できず、今回だけ利用できます。');}
 });
 el('music-remove').addEventListener('click',async()=>{
  const track=settingsOrigin?.track;
@@ -2968,7 +2962,7 @@ el('music-remove').addEventListener('click',async()=>{
   songAudio.set(track.id,prior??null);
   invalidateRecordingProof(track);
   menuPreview.invalidate(track);
-  if(phase==='settings'&&settingsOrigin?.track===track){void renderAudioChoice();change('音源を外せませんでした。');}
+  if(phase==='settings'&&settingsOrigin?.track===track){void renderAudioChoice();setSettingsStatus('音源を外せませんでした。');}
  }}
 });
 async function getJson(url,limit,timeout=15000,{signal,expectedDigest,...options}={}){
@@ -3099,7 +3093,6 @@ async function launchChartEditor(song,entry,origin,options={}){
  let draftTrack=blankStart?null:trackFor(song);
  const job={generation:selectionGeneration};editorOpening=job;
  pickList.setAttribute('aria-busy','true');
- change('Mapを読み込み中…');
  try{
   const [{mountChartEditor},score,priorRecording]=await Promise.all([
     import('./editor-stage.mjs'),resolvedEditorScore(entry),draftTrack?audioRecord(draftTrack.id):null,
@@ -3130,7 +3123,7 @@ async function launchChartEditor(song,entry,origin,options={}){
   const modRefsKnown=baseId==='original'||basePack.modRefsKnown===true;
   chartEditor??=mountChartEditor(el('chart-editor'));
   if(!source)throw Error('編集できる譜面がありません。');
-  clearInput();menuPreview.stop();change('');
+  clearInput();menuPreview.stop();
   usePackageMapGlyphs(blankStart?null:song);
   el('song-picker').hidden=true;setPhase('editor');
   let saved=blankStart||options.fresh?false:Boolean(basePack.edited),destination=saved?basePack:null,closed=false;
@@ -3335,7 +3328,6 @@ async function launchChartEditor(song,entry,origin,options={}){
    else if(origin==='songs')showSongs(song,entry,null);
    else showDifficulties(song,entry,false,null);
   }
-  if(phase===origin)change(error.message||'エディターを開けませんでした。');
  }finally{
   if(editorOpening===job){editorOpening=null;if(job.generation===selectionGeneration)pickList.removeAttribute('aria-busy');}
  }
@@ -3373,7 +3365,6 @@ async function launchDifficulty(song,entry,chosen,origin='difficulty'){
    if(!stillChosen())return;
    clearPickerLoading();
    if(phase==='starting')restorePickerLaunch(launch);
-   change('Mapを読み込めませんでした。もう一度選んでください。');
  }
 }
 packs.set('original',{id:'original',title:'Re:LASER',songs:groupSongs(originalIndex)});
@@ -3383,7 +3374,6 @@ start.addEventListener('click',async()=>{
  try{
   if(beginTitleExit&&!await beginTitleExit())return;
   if(phase!=='title')return;
-  change('');
   showAll();
  }finally{start.disabled=false;}
 });
@@ -3499,7 +3489,7 @@ function setSettingsArea(tab){
     if(!view.hidden)view.scrollTop=settingsScroll.get(control)??0;
   }
   settingsTab=tab;
-  change('');
+  setSettingsStatus('');
   if(tab==='settings-touch')renderTouchOptions();
   if(tab==='settings-display')renderDisplayOptions();
   if(tab==='settings-system')syncReplayRetention();
@@ -3533,7 +3523,7 @@ function closeSettings(restore=true){
   settingsOrigin=null;accountSettings.close();settings.hidden=true;
   setPhase(from?.phase??'title');
   if(pickerPhaseVisible())restorePickerScroll();
-  change('');
+  setSettingsStatus('');
   refreshRecordLabels();
   if(restore)from?.trigger?.focus({preventScroll:true});
 }
@@ -3548,14 +3538,14 @@ function renderRebind(){
 }
 function cancelRebind(){
  if(pendingRebind<0)return;
- pendingRebind=-1;renderRebind();change('');
+ pendingRebind=-1;renderRebind();setSettingsStatus('');
 }
 function captureRebind(e){
   if(e.repeat||e.altKey||e.metaKey||e.ctrlKey||e.code==='Escape'||e.code==='Tab')return;
   if(!allowedKey(e.code))return;
   e.preventDefault();
   if(keys.some((code,index)=>index!==pendingRebind&&code===e.code)){
-    change('そのキーは別のレーンで使われています。');return;
+    setSettingsStatus('そのキーは別のレーンで使われています。');return;
   }
   keys[pendingRebind]=e.code;
   try{globalThis.localStorage?.setItem('rustlaser-lane-keys',JSON.stringify(keys));}catch{}
@@ -3564,7 +3554,7 @@ function captureRebind(e){
 for(let i=0;i<keys.length;i++){
  el('rebind-'+(i+1)).addEventListener('click',()=>{
   if(i===pendingRebind){cancelRebind();return;}
-  pendingRebind=i;renderRebind();change('割り当てるキーを押してください。');
+  pendingRebind=i;renderRebind();setSettingsStatus('割り当てるキーを押してください。');
  });
 }
 renderRebind();
@@ -3621,7 +3611,7 @@ if(importRoot?.querySelector?.('canvas')?.getContext&&globalThis.MutationObserve
   getWasm:()=>wasm,
   listBeatmaps:()=>[...packs.values()].filter(pack=>isImportedPackId(pack.id)),
   deleteBeatmaps:forgetBeatmaps,
-  show(){++selectionGeneration;change('');setPhase('nyaddon');},
+  show(){++selectionGeneration;setPhase('nyaddon');},
   hide(imported=false){
    if(imported){setPhase('songs');return;}
    // Leaving Manage Package returns to the Map list (no separate Pack list).
@@ -3676,21 +3666,19 @@ try{
  setPhase('title');start.disabled=false;
  if(accountOutcome)openSettings(start,'settings-account');
  const intent=ndntLaunchIntent(globalThis.location);
- if(intent===false)change('NODENOTEの公開版リンクが無効です。');
- else if(intent&&phase==='title')void (async()=>{
+ if(intent&&phase==='title')void (async()=>{
   const controller=new AbortController(),viewer=()=>{
    if(phase!=='title')controller.abort(new DOMException('別の画面に移動しました。','AbortError'));
   };
   const observer=new MutationObserver(viewer);
   observer.observe(document.body,{attributeFilter:['data-phase']});
-  change('公開版のNODENOTEを読み込んでいます…');
   try{
    const {fetchNodenoteRelease}=await import('./ndnt-game.mjs');
    const result=await fetchNodenoteRelease(intent,{signal:controller.signal});
    if(phase==='title')await load(result.parsed,result.parsed.title,result.packId,result.file,{
     signal:controller.signal,current:()=>phase==='title'&&!controller.signal.aborted,progress:()=>{},
    },{wantedMap:{source:'ne',format:'ndnt',mapKey:'ndnt:0',position:0,version:intent.version},ephemeral:true});
-  }catch(error){if(phase==='title')change(error?.message||'公開版のNODENOTEを開けません。');}
+  }catch{}
   finally{observer.disconnect();}
  })();
  readPacks().then(rows=>{
@@ -3700,6 +3688,5 @@ try{
  }).catch(()=>{});
 }catch(e){
  if(onBootStep)throw e;
- change(e.message);
 }
 }

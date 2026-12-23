@@ -1,5 +1,5 @@
 import {setStageTextMode} from './glyph-stage.mjs';
-import {mountEditorPanels} from './editor-panels.mjs';
+import {mountEditorPanels,detectBpmFromPeaks} from './editor-panels.mjs';
 import {readModSource} from './mod-sources.mjs';
 import {openChartEdit,editorCell,EDIT_GRID,EDIT_DIVISIONS,snapBeat,parseNoteClipboard,serializeNoteClipboard,classicEventTracks,parseEventRow} from './editor-model.mjs';
 import {createStylePreferences} from './style-preferences.mjs';
@@ -11,6 +11,7 @@ import {guideLinkIndex,guideLinkTokens} from './guide-links.mjs';
 import {createBeatClock} from './playback-clock.mjs';
 import {beatToMs,waveformBucketAt} from './editor-waveform.mjs';
 import {saveIndicatorLabel,autosaveBackupKey,writeAutosaveBackup,readAutosaveBackup,parseAutosaveBackup} from './editor-autosave.mjs';
+import {checkChart} from './editor-checks.mjs';
 
 const grid=EDIT_GRID;
 // Original left panel (main/apF): distance slider m@ is sqrt(10)..sqrt(1000),
@@ -306,6 +307,50 @@ export function selectionNeeded(id){
   'craftSubdivide','craftRandom','craftFlip','gridFit'].includes(id)?1:0;
 }
 
+// ---- First-open sample chart + crash recovery (Stance A P0 5/10) --------
+// A blank chart opens with a built-in playable pattern (two bars, so the
+// first note is one tap away) — but only once per chart identity, and
+// never over a non-blank chart. A crash backup, when it differs from the
+// chart being opened, is restored automatically with no dialog.
+export const EDITOR_SAMPLE_SEEN_PREFIX='rustlaser-editor-sample-seen:';
+export function buildSampleNotes(){
+ return [
+  {beat:0,lane:2,width:1,height:0,id:1,links:[]},
+  {beat:1,lane:1,width:1,height:0,id:2,links:[]},
+  {beat:2,lane:3,width:1,height:0,id:3,links:[]},
+  {beat:3,lane:2,width:1,height:0,id:4,links:[]},
+  {beat:4,lane:4,width:1,height:0,id:5,links:[]},
+  {beat:5,lane:3,width:1,height:0,id:6,links:[]},
+  {beat:6,lane:2,width:1,height:90,id:7,links:[]},
+  {beat:7,lane:1,width:1,height:0,id:8,links:[]},
+ ];
+}
+const chartDiffers=(a,b)=>{
+ if(JSON.stringify(a.notes??[])!==JSON.stringify(b.notes??[]))return true;
+ for(const key of ['title','difficulty','level','bpm','offset'])
+  if(String(a[key]??'')!==String(b[key]??''))return true;
+ for(const type of ['tempo','speed','camera','colors','guides'])
+  if(JSON.stringify(a[type]??[])!==JSON.stringify(b[type]??[]))return true;
+ return false;
+};
+export function resolveOpenedChart(chart,storage){
+ const key=autosaveBackupKey(chart);
+ const backup=parseAutosaveBackup(readAutosaveBackup(storage,key));
+ if(backup&&chartDiffers(backup,chart))return {chart:backup,restored:true,sampled:false};
+ if(!Array.isArray(chart.notes)||!chart.notes.length){
+  const seenKey=EDITOR_SAMPLE_SEEN_PREFIX+key;
+  let seen=false;
+  try{seen=Boolean(storage?.getItem(seenKey));}catch{}
+  if(!seen){
+   try{storage?.setItem(seenKey,'1');}catch{}
+   return {chart:{...chart,bpm:Number.isFinite(Number(chart.bpm))?chart.bpm:120,
+    offset:Number.isFinite(Number(chart.offset))?chart.offset:0,
+    notes:buildSampleNotes(),edges:[]},restored:false,sampled:true};
+  }
+ }
+ return {chart,restored:false,sampled:false};
+}
+
 // The editor canvas is the one transparent hit layer: every pointer lands
 // on it, and the rects below — the same rects the canvas draws — decide
 // what was hit. No HTML button sits on top of a drawn control anymore.
@@ -323,7 +368,8 @@ export const EDITOR_TOOL_LABELS=Object.freeze({
  undo:'元に戻す',redo:'やり直す',selectNotes:'選択',copyNotes:'コピー',pasteNotes:'貼付',
  link:'ノードをリンク',meta:'Map情報',inspect:'ノーツ属性・リンク',guide:'ガイドを置く・消す',
  events:'イベント編集',playHere:'この位置から試聴',playStart:'先頭から試聴',mods:'MapのModを管理',
- export:'書き出し',preview:'試聴とメトロノーム',
+ export:'書き出し',preview:'試聴とメトロノーム',erase:'消す',metronome:'メトロノーム',loop:'ループ',
+ rate05:'0.5倍速',rate075:'0.75倍速',rate1:'等倍速',rate:'再生速度',bpm:'BPM',minimap:'ミニマップ',ruler:'小節ルーラー',
  editStyle:'Edit Style',zoom:'拍の表示間隔',snap:'拍の分割',guideHeight:'ガイドの高さ',
  xGrid:'横方向のグリッド分割',seek:'シーク',bandTempo:'BPM帯',bandSpeed:'Speed帯',bandCamera:'Camera帯',
  bandColors:'Color帯',bandGuides:'Guide帯',xMinus:'横グリッドを粗く',xPlus:'横グリッドを細かく',
@@ -335,6 +381,19 @@ export const EDITOR_TOOL_LABELS=Object.freeze({
 // Slider geometry in layout units: the drawn track runs 7 units inside the
 // rect on each side (see paint), so a pointer maps to a value across that
 // track, not across the whole rect.
+// Colour notes by snap division (research §C2, Cascade: 1/2 red, 1/4
+// blue, 1/3 purple, off-grid dark grey). The colour comes from the
+// note's own finest subdivision, not from the current divisor: a stray
+// note is visible at a glance. Only the Stance A layout uses it.
+export function snapNoteColour(beat,divide=4){
+ const scaled=beat*divide;
+ if(Math.abs(scaled-Math.round(scaled))>1e-6)return '#9a9a9a';
+ if(Number.isInteger(beat))return '#ff4d55';
+ if(Math.abs(beat*2-Math.round(beat*2))<1e-6)return '#ff8c1a';
+ if(Math.abs(beat*4-Math.round(beat*4))<1e-6)return '#6666ff';
+ if(Math.abs(beat*3-Math.round(beat*3))<1e-6)return '#a600cc';
+ return '#12a594';
+}
 export function sliderFractionAt(rect,x){
  const [rx,,rw]=rect;
  return Math.max(0,Math.min(1,(x-(rx+7))/Math.max(1,rw-14)));
@@ -374,6 +433,38 @@ export function editorHitTargets(layout,state={}){
  };
  const tool=(id,disabled=false)=>add(id,'tool',dock[id],disabled||busy);
  const slider=(id,disabled=false)=>add(id,'slider',dock[id],disabled||busy);
+ if(layout.stanceA){
+  // Stance A: top bar, transport row, ruler, minimap, event rail and the
+  // four-tool bottom bar. Note tools stay visibly disabled (not hidden)
+  // until timing is confirmed; Move always works.
+  const locked=Boolean(state.timingLocked);
+  tool('back');tool('save',state.recordingBusy);tool('meta');tool('bpm');tool('guide');
+  if(state.recordingAvailable)tool('recording');
+  tool('mods');if(!state.exportHidden)add('export','tool',layout.exportBox,busy);
+  slider('snap');
+  tool('playHere');tool('playStart');tool('rate');
+  tool('metronome');tool('loop');tool('inspect');
+  if(layout.ruler)add('ruler','ruler',layout.ruler);
+  if(layout.minimap)add('minimap','minimap',layout.minimap);
+  if(layout.eventRail)add('events','event-rail',layout.eventRail);
+  tool('undo',!state.canUndo);tool('redo',!state.canRedo);
+  tool('move');tool('note',locked);tool('selectNotes',locked);tool('erase',locked);
+  if(state.guideActive)slider('guideHeight',state.previewing);
+  add('grid','grid',dock.grid,busy);
+  // 44 pt hit areas: visuals stay small, but every hit rect is inflated
+  // to at least 44 CSS px (44 / sx layout units), centred on the drawn
+  // rect. The grid keeps its drawn rect.
+  const minU=44/Math.max(layout.sx||1,0.01);
+  for(const target of targets){
+   if(target.kind==='grid')continue;
+   const [x,y,w,h]=target.rect;
+   const nw=Math.max(w,minU),nh=Math.max(h,minU);
+   const nx=Math.max(0,Math.min(layout.width-nw,x-(nw-w)/2));
+   const ny=Math.max(0,Math.min(layout.height-nh,y-(nh-h)/2));
+   target.rect=[nx,ny,nw,nh];
+  }
+  return targets;
+ }
  tool('back');tool('save',state.recordingBusy);tool('move');tool('note');
  if(!graph){tool('earlier');tool('later');}
  tool('undo',!state.canUndo);tool('redo',!state.canRedo);
@@ -421,7 +512,7 @@ export function hitEditorTarget(targets,x,y){
 // tools in the order they used to appear in the document, then the sliders.
 // Disabled targets are skipped; the list is rebuilt from the live targets
 // on every key press, so it never goes stale.
-export const EDITOR_FOCUS_ORDER=Object.freeze(['grid','back','save','recording','move','note','earlier','later','undo','redo','selectNotes','copyNotes','pasteNotes','link','meta','inspect','guide','events','playHere','playStart','mods','export','preview','editStyle','zoom','snap','guideHeight','xGrid','seek','bandTempo','bandSpeed','bandCamera','bandColors','bandGuides','xMinus','xPlus','yMinus','yPlus','gridFit','gridReset','craftResizeMinus','craftResizePlus','craftRotate','craftBend','craftSubdivide','craftIntersect','craftRandom','craftFlip','invSave','invLoad','invReset','craftParams','thumbnail']);
+export const EDITOR_FOCUS_ORDER=Object.freeze(['grid','back','save','meta','bpm','guide','editStyle','mods','export','recording','move','note','selectNotes','erase','earlier','later','undo','redo','copyNotes','pasteNotes','link','inspect','events','playHere','playStart','rate','metronome','loop','preview','zoom','snap','guideHeight','xGrid','seek','ruler','minimap','bandTempo','bandSpeed','bandCamera','bandColors','bandGuides','xMinus','xPlus','yMinus','yPlus','gridFit','gridReset','craftResizeMinus','craftResizePlus','craftRotate','craftBend','craftSubdivide','craftIntersect','craftRandom','craftFlip','invSave','invLoad','invReset','craftParams','thumbnail']);
 export function editorFocusList(targets){
  const byId=new Map(targets.map(t=>[t.id,t]));
  return EDITOR_FOCUS_ORDER.filter(id=>{const t=byId.get(id);return t&&!t.disabled;}).map(id=>byId.get(id));
@@ -443,12 +534,77 @@ export function classifyEditorDrag({pointerType='mouse',mode='note',dx=0,dy=0,fi
  return 'pointer-drag';
 }
 
+// ---- Stance A "Cascade-faithful" layout (ne013, portrait phones) --------
+// Top → bottom: thin top bar (back, song — difficulty, Saved, BPM, snap,
+// guide, style), transport row (playtest from playhead / from start,
+// 0.5×/0.75×/1×, metronome, loop, inspect, Mods, export, recording),
+// bar-number ruler, full-width vertical lanes with the judgement line
+// near the bottom, a slim colour-coded event rail under the lanes, and a
+// bottom toolbar of exactly four tools (Move / Note / Select / Erase)
+// with undo/redo flanking. A minimap strip sits on the right edge of the
+// lanes. Computed in the same 390-unit short-side system as
+// fullWorkspace, so the dock and grid are identical at 2× scale.
+// The dock keeps every legacy key (zero rects for tools the sheet now
+// owns) so paint() and the hit layer never dereference a missing rect.
+// dock.grid spans to the bottom of the layout (the uniform-scaling test
+// pins that); the lanes themselves are geometry.lanesClip, which paint()
+// uses to clip notes so nothing draws over the rail or toolbar.
+function stanceALayout(stage,zoom,mode='note'){
+ const unit=Math.min(stage.width,stage.height)/390;
+ const width=stage.width/unit,height=stage.height/unit,sx=stage.sx*unit;
+ const W=width,H=height;
+ const topH=44,transportH=44,rulerH=30,railH=28,toolbarH=56;
+ const lanesTop=topH+transportH+rulerH,lanesBottom=H-railH-toolbarH,lanesH=lanesBottom-lanesTop;
+ const minimapW=16,pitch=(W-minimapW)/4,judgeY=lanesBottom-72;
+ // Every tool/slider segment is at least 42 layout units wide, so at the
+ // 412 px portrait width (sx≈1.056) each is a real 44 CSS px hit area
+ // with no inflation — inflated neighbours would overlap and the
+ // pinned hit-layer test forbids overlapping tool rects. The three
+ // rates share one 'rate' target with three tap zones inside it; the
+ // recording entry lives in the top bar, where the style cycler (not a
+ // Stance A control) used to sit.
+ const dock={
+  back:[0,0,44,topH],meta:[44,0,116,topH],save:[160,0,54,topH],bpm:[214,0,46,topH],
+  snap:[260,0,42,topH],guide:[302,0,44,topH],recording:[346,0,44,topH],
+  playHere:[0,topH,44,transportH],playStart:[44,topH,44,transportH],
+  rate:[88,topH,90,transportH],
+  metronome:[178,topH,44,transportH],loop:[222,topH,42,transportH],inspect:[264,topH,42,transportH],
+  mods:[306,topH,42,transportH],export:[348,topH,42,transportH],
+  undo:[0,H-toolbarH,44,toolbarH],move:[44,H-toolbarH,75,toolbarH],note:[119,H-toolbarH,75,toolbarH],
+  selectNotes:[194,H-toolbarH,75,toolbarH],erase:[269,H-toolbarH,76,toolbarH],redo:[345,H-toolbarH,45,toolbarH],
+  guideHeight:[0,lanesBottom-28,W-minimapW,28],
+  // Copy/paste live in the Select tool's action sheet in Stance A, so
+  // their dock anchor is the Select tool's rect (no separate canvas
+  // button); xGrid stays absent, as in the other ne013 layouts.
+  copyNotes:[194,H-toolbarH,75,toolbarH],pasteNotes:[194,H-toolbarH,75,toolbarH],
+  link:[0,0,0,0],preview:[0,0,0,0],
+  zoom:[0,0,0,0],earlier:[0,0,0,0],later:[0,0,0,0],seek:[0,0,0,0],
+  grid:[0,lanesTop,W,H-lanesTop],outside:[0,0,W,H],
+  dialog:[W/2-125,H/2-80,250,160],discard:[W/2-84,H/2+52,70,70],confirm:[W/2+14,H/2+52,70,70],
+ };
+ return {
+  width,height,px:0,py:0,native:true,sx,sy:sx,dock,stanceA:true,portrait:true,unit,
+  grid:{...grid,x:0,y:judgeY,pitch,top:lanesTop,height:lanesH,distance:zoom},
+  title:[44,2,116,topH],difficulty:[44,2,116,topH],status:[160,2,54,topH],
+  recordingLabel:[346,2,44,topH],
+  tools:[0,topH,W,transportH],slidersPanel:null,history:null,clipboard:null,
+  timingPanel:null,noteBox:null,dialog:dock.dialog,exportBox:dock.export,showInfo:true,
+  ruler:[0,topH+transportH,W,rulerH],minimap:[W-minimapW,lanesTop,minimapW,lanesH],
+  eventRail:[0,H-railH-toolbarH,W,railH],
+  lanesClip:[0,lanesTop,W-minimapW,lanesH],
+  lanesTop,lanesBottom,lanesH,judgeY,minimapW,topH,transportH,rulerH,railH,toolbarH,
+ };
+}
+
 // One layout drives the canvas, its real controls and pointer coordinates.
 export function editorViewport(w,h,screenMode,editStyle='ne013',distance=grid.distance,mode='note'){
  // The recovered v22 call site passed the distance as the fourth argument.
  if(typeof editStyle==='number'){distance=editStyle;editStyle='ne013';}
  const stage=uiStageViewport(w,h,screenMode),zoom=boundedDistance(distance),graph=editStyle==='nodenote',classic=editStyle==='re013';
  if(graph)return nodenoteLayout(stage,zoom);
+ // Stance A: the portrait-phone layout for the default style. Landscape
+ // and the other styles keep their existing layouts.
+ if(screenMode==='native'&&!classic&&stage.height>stage.width)return stanceALayout(stage,zoom,mode);
  // One extra CSS pixel (or a scrollbar) must not replace the whole toolbar.
  // Change composition only when the aspect supplies a useful new column
  // (two authored lanes) or one full beat; otherwise extend the source plane.
@@ -595,6 +751,9 @@ export function mountChartEditor(root){
  let metronomeOn=false;
  try{metronomeOn=globalThis.localStorage?.getItem('rustlaser-editor-metronome')==='1';}catch{}
  let localClipboard=null,selectionDrag=null,selectionRect=null,touchMove=null,linkStart=null,classicLinkStart=null,pan=null,panFrame=0;
+ // Stance A state: timing lock, transport rates/loop, drag readout and
+ // the minimap / event-rail / ruler gestures.
+ let timingConfirmed=false,playRate=1,loopPreview=false,dragReadout=null,minimapDrag=null,eventRailTap=null,rulerTap=null,noteDrag=null,audioCtx=null;
  const fieldPointerTrack=new Map();let pinchGesture=null,longPressTimer=0,suppressTap=false;
  function setGuideHeight(raw,origin=0){
   const height=Math.max(0,Math.min(100,origin+Math.round((raw-origin)/10)*10))||0;
@@ -689,7 +848,7 @@ export function mountChartEditor(root){
    const d=Math.abs(Number(row[0])-beat);
    if(d<=best){nearest=index;best=d;}
   }
-  if(nearest>=0)openSheet('event',{type,index:nearest});
+  if(nearest>=0)openSheet('events',{type,index:nearest});
  }
  const openSheet=(kind,details={})=>{
   if(!working||saving||exportOpen())return;
@@ -765,6 +924,19 @@ export function mountChartEditor(root){
   jumpToBeat(value){jumpToBeat(value);},
   isMetronomeOn:()=>metronomeOn,
   toggleMetronome(){toggleMetronome();},
+  // Stance A sheet contract: timing-first lock, waveform/BPM detect,
+  // checker jump + resnap, selection copy/paste/quantize/mirror.
+  timingState(){return timingState();},
+  confirmTiming(payload){return confirmTiming(payload);},
+  getWaveform(){return getWaveform();},
+  detectBpm(){return detectBpm();},
+  copySelection(){return copySelectionSync();},
+  pasteSelection(clip){return pasteSelectionSync(clip);},
+  resnapNote(finding){return resnapNote(finding);},
+  quantizeSelection(){return quantizeSelection();},
+  mirrorSelection(){return mirrorSelection();},
+  deleteSelection(){deleteSelection();},
+  runChecks(){return runChecks();},
   // Save panel: the autosave backup, for restore.
   getAutosaveState(){
    if(!working)return {hasBackup:false};
@@ -814,11 +986,13 @@ export function mountChartEditor(root){
   base=Math.max(0,beat);
   canvas.dataset.previewBeat=String(Number(beat.toFixed(5)));
  }
- function stopPreview(){
+ function stopPreview(restore=false){
   if(!preview)return;
   cancelAnimationFrame(preview.frame);
-  syncPreview(preview);
-  const control=preview.control;preview=null;previewing=false;
+  const control=preview.control,startBeat=preview.startBeat;preview=null;previewing=false;
+  // A finished playtest returns to the spot it started from; a manual
+  // stop keeps the playhead where it is, so the user can edit there.
+  if(restore&&Number.isFinite(startBeat))base=Math.min(limit(),Math.max(0,startBeat));
   try{control?.stop?.();}catch{}
   setStatus('');paint();
  }
@@ -830,13 +1004,18 @@ export function mountChartEditor(root){
   const ticket={clock:createBeatClock(chart.bpm,chart.tempo),offset:Number(chart.offset)||0};
   preview=ticket;previewing=true;
   const beat=fromStart?0:snapBeat(Math.min(limit(),Math.max(0,base)),divide);
+  ticket.startBeat=beat;
   // Re:LASER's EDITOR.setupPlayer starts the recording at zero for either
   // PLAY control when its selected beat is zero, independently of Map offset.
   const fromRecordingStart=fromStart||(prefs.edit==='re013'&&beat===0);
   setStatus(fromStart?'先頭から試聴を準備中…':'この位置から試聴を準備中…');paint();
   try{
-   const control=await settings.preview({beat,fromRecordingStart,chart,recording:selectedRecording,metronome:metronomeOn},{
-    onEnd(){if(preview===ticket)stopPreview();},
+   const control=await settings.preview({beat,fromRecordingStart,chart,recording:selectedRecording,metronome:metronomeOn,rate:playRate},{
+    onEnd(){
+     if(preview!==ticket)return;
+     if(loopPreview){stopPreview(true);void startPreview(false);}
+     else stopPreview(true);
+    },
    });
    if(preview!==ticket){try{control?.stop?.();}catch{}
     return;}
@@ -868,7 +1047,76 @@ export function mountChartEditor(root){
   const parsed=Number(value);
   if(!Number.isFinite(parsed))return;
   base=Math.min(limit(),Math.max(0,snapBeat(parsed,divide)));
-  current=null;paint();
+  current=null;
+  // The checker jumps to an issue: select the notes on that beat so the
+  // sheet and the playfield agree on what is being fixed.
+  working.clearSelection();
+  for(const note of working.notes)
+   if(Math.abs(note.beat-parsed)<0.5/divide)working.select(note,{additive:true});
+  paint();
+ }
+ // Placing a note plays a short click (Stance A P0 6).
+ function placementClick(){
+  try{
+   const AC=globalThis.AudioContext??globalThis.webkitAudioContext;
+   if(!AC)return;
+   audioCtx??=new AC();
+   if(audioCtx.state==='suspended')void audioCtx.resume();
+   const t=audioCtx.currentTime,osc=audioCtx.createOscillator(),gain=audioCtx.createGain();
+   osc.frequency.value=880;gain.gain.setValueAtTime(0.12,t);
+   gain.gain.exponentialRampToValueAtTime(0.001,t+0.07);
+   osc.connect(gain);gain.connect(audioCtx.destination);
+   osc.start(t);osc.stop(t+0.08);
+  }catch{}
+ }
+ // ---- Sheet api: timing, checker, selection (the sheet agent's contract)
+ function timingState(){
+  const meta=working?.meta()??{};
+  return {confirmed:timingConfirmed,bpm:Number(meta.bpm)||120,offset:Number(meta.offset)||0};
+ }
+ function confirmTiming(payload){
+  if(!working)throw Error('編集できるMapがありません。');
+  const result=edit(()=>working.updateMeta({bpm:Number(payload?.bpm),offset:Number(payload?.offset)}));
+  timingConfirmed=true;
+  if(panels?.kind()==='timing')closeSheet();
+  paint();
+  return result;
+ }
+ function getWaveform(){return waveform;}
+ function detectBpm(){
+  if(!waveform?.peaks?.length||!(waveform.duration>0))return null;
+  const found=detectBpmFromPeaks(waveform.peaks,waveform.duration);
+  return found?{bpm:found.bpm,confidence:found.confidence}:null;
+ }
+ function copySelectionSync(){
+  if(!working||!working.selected.size)return null;
+  const copy=working.copyNotes();if(!copy)return null;
+  localClipboard=copy;return copy;
+ }
+ function pasteSelectionSync(clip){
+  const notes=pasteClip(clip);
+  return notes||false;
+ }
+ // Resnap the note a checker finding points at, to the current divisor.
+ function resnapNote(finding){
+  if(!working||!finding)return false;
+  const note=working.at(finding.beat,finding.lane)??working.notes.find(n=>Math.abs(n.beat-finding.beat)<1e-9&&n.lane===finding.lane);
+  if(!note)return false;
+  return edit(()=>working.updateNote(note,{beat:snapBeat(note.beat,divide)}))??false;
+ }
+ function quantizeSelection(){
+  if(!working)return false;
+  return edit(()=>working.quantizeSelected(divide))??false;
+ }
+ function mirrorSelection(){
+  if(!working)return false;
+  return edit(()=>working.mirrorSelected())??false;
+ }
+ function runChecks(){
+  if(!working)return [];
+  const findings=checkChart(working.value(),{durationSec:waveform?.duration??null},divide);
+  openSheet('check',{findings});
+  return findings;
  }
  async function refreshWaveform(){
   if(typeof settings?.waveform!=='function'){waveform=null;paint();return;}
@@ -1186,6 +1434,197 @@ export function mountChartEditor(root){
   }
  }
 
+ // ---- Stance A chrome -----------------------------------------------------
+ const stanceTotalBeats=()=>Math.max(16,limit());
+ const stanceVisibleBeats=()=>geometry?Math.max(1,geometry.lanesH/geometry.grid.distance):8;
+ function minimapBeatAt(clientY){
+  if(!geometry?.minimap)return null;
+  const r=root.getBoundingClientRect(),y=(clientY-r.top-geometry.py)/geometry.sy;
+  const [mx,my,mw,mh]=geometry.minimap;
+  const frac=Math.max(0,Math.min(1,(y-my)/mh));
+  return Math.min(limit(),Math.max(0,frac*stanceTotalBeats()-stanceVisibleBeats()/2));
+ }
+ function eventTickAt(clientX){
+  if(!geometry?.eventRail||!working)return null;
+  const r=root.getBoundingClientRect(),x=(clientX-r.left-geometry.px)/geometry.sx;
+  const [rx,ry,rw,rh]=geometry.eventRail,total=stanceTotalBeats();
+  const beat=x/rw*total,tolerance=12/rw*total;
+  let best=null,bestD=tolerance;
+  for(const type of ['tempo','speed','camera','colors']){
+   for(const [index,row] of (working.events()[type]??[]).entries()){
+    const d=Math.abs(Number(row[0])-beat);
+    if(d<bestD){bestD=d;best={type,index};}
+   }
+  }
+  return best;
+ }
+ function rulerBarAt(clientX){
+  if(!geometry?.ruler)return null;
+  const r=root.getBoundingClientRect(),x=(clientX-r.left-geometry.px)/geometry.sx;
+  const firstBar=Math.floor(base/4),lastBar=Math.floor((base+stanceVisibleBeats())/4);
+  const i=Math.floor((x-8)/48);
+  if(i<0||i>=8)return null;
+  const bar=firstBar+i;
+  return bar<=lastBar?bar:null;
+ }
+ function paintStanceA(){
+  if(!geometry?.stanceA||!working)return;
+  const {dock,width,height,grid:fieldGrid}=geometry;
+  const {x:left,top,pitch}=fieldGrid;
+  const meta=working.meta(),bpm=Number(meta.bpm)||120,offset=Number(meta.offset)||0;
+  const tempo=working.events().tempo??[];
+  const ink='#232064',locked=!timingConfirmed;
+  const seg=(id,label,active=false,disabled=false)=>{
+   const rect=dock[id];if(!rect||!rect[2])return;
+   const [x,y,w,h]=rect;
+   if(active||(!disabled&&hitHovered(id))){ctx.fillStyle=active?'#dde':'#ecebf6';roundRectPath(ctx,x+2,y+2,w-4,h-4,6);ctx.fill();}
+   const tint=disabled?disabledInk:active||hitFocused(id)?palette.chosen:ink;
+   uiText(ctx,label,x+w/2,y+h/2,Math.min(11,w/4.4),w-4,tint,'center',700);
+  };
+  const glyph=(id,draw,active=false,disabled=false)=>{
+   const rect=dock[id];if(!rect||!rect[2])return;
+   const [x,y,w,h]=rect;
+   if(active||(!disabled&&hitHovered(id))){ctx.fillStyle=active?'#dde':'#ecebf6';roundRectPath(ctx,x+2,y+2,w-4,h-4,6);ctx.fill();}
+   draw(x+w/2,y+h/2,disabled?disabledInk:active||hitFocused(id)?palette.chosen:ink);
+  };
+  // ---- thin top bar: back, song — difficulty, Saved HH:MM, BPM, snap
+  ctx.fillStyle=palette.panel;ctx.fillRect(0,0,width,geometry.topH);
+  ctx.fillStyle='#d8d8e0';ctx.fillRect(0,geometry.topH-1,width,1);
+  glyph('back',(cx,cy,tint)=>{ctx.strokeStyle=tint;ctx.lineWidth=2.4;ctx.lineCap='round';ctx.lineJoin='round';
+   ctx.beginPath();ctx.moveTo(cx+5,cy-7);ctx.lineTo(cx-5,cy);ctx.lineTo(cx+5,cy+7);ctx.stroke();});
+  uiText(ctx,(meta.title??'')+' — '+(meta.difficulty??''),dock.meta[0]+4,dock.meta[1]+dock.meta[3]/2,12,dock.meta[2]-8,ink,'left',700);
+  {
+   const at=lastSavedAt??autosavedAt,savedText=at?
+    String(new Date(at).getHours()).padStart(2,'0')+':'+String(new Date(at).getMinutes()).padStart(2,'0'):'––:––';
+   const [x,y,w,h]=dock.save;
+   uiText(ctx,savedText,x+w/2,y+h/2,11,w-4,dirty()?palette.accent:ink,'center',700);
+   if(dirty()){ctx.fillStyle=palette.accent;ctx.beginPath();ctx.arc(x+7,y+h/2,3,0,Math.PI*2);ctx.fill();}
+  }
+  {
+   const [x,y,w,h]=dock.bpm;
+   uiText(ctx,'BPM',x+w/2,y+11,7,w-4,'#666','center',700);
+   uiText(ctx,String(bpm),x+w/2,y+29,12,w-4,ink,'center',700);
+  }
+  seg('snap','1/'+divide);
+  seg('guide','ガイド',mode==='guide');
+  if(!recordingHidden)seg('recording','音源');
+  // ---- transport row: playtest, rates, metronome, loop, inspect, Mods, export
+  ctx.fillStyle=palette.panel;ctx.fillRect(0,geometry.topH,width,geometry.transportH);
+  ctx.fillStyle='#d8d8e0';ctx.fillRect(0,geometry.topH+geometry.transportH-1,width,1);
+  glyph('playHere',(cx,cy,tint)=>{
+   ctx.fillStyle=tint;ctx.strokeStyle=tint;ctx.lineWidth=2;ctx.lineCap='round';
+   if(previewing){ctx.fillRect(cx-5,cy-5,10,10);}
+   else{ctx.beginPath();ctx.moveTo(cx-4,cy-6);ctx.lineTo(cx+6,cy);ctx.lineTo(cx-4,cy+6);ctx.closePath();ctx.fill();}
+  },previewing);
+  glyph('playStart',(cx,cy,tint)=>{
+   ctx.fillStyle=tint;ctx.strokeStyle=tint;ctx.lineWidth=2;ctx.lineCap='round';
+   ctx.beginPath();ctx.moveTo(cx-7,cy-5);ctx.lineTo(cx-7,cy+5);ctx.stroke();
+   ctx.beginPath();ctx.moveTo(cx-2,cy-6);ctx.lineTo(cx+6,cy);ctx.lineTo(cx-2,cy+6);ctx.closePath();ctx.fill();
+  },previewing);
+  // The three rates share one 'rate' hit target; the tap's x position
+  // picks the zone (pointerdown resolves it, keyboard cycles it).
+  {
+   const [x,y,w,h]=dock.rate,zone=w/3,rates=[0.5,0.75,1],labels=['0.5×','0.75×','1×'];
+   rates.forEach((rate,i)=>{
+    if(playRate===rate){ctx.fillStyle='#dde';roundRectPath(ctx,x+i*zone+2,y+2,zone-4,h-4,6);ctx.fill();}
+    const tint=playRate===rate?palette.chosen:ink;
+    uiText(ctx,labels[i],x+i*zone+zone/2,y+h/2,9.5,zone-2,tint,'center',700);
+   });
+  }
+  seg('metronome','M',metronomeOn);
+  if(metronomeOn){const [x,y]=dock.metronome;ctx.fillStyle=palette.accent;ctx.beginPath();ctx.arc(x+34,y+8,3,0,Math.PI*2);ctx.fill();}
+  glyph('loop',(cx,cy,tint)=>{
+   ctx.strokeStyle=tint;ctx.lineWidth=2;ctx.lineCap='round';
+   ctx.beginPath();ctx.arc(cx,cy,6.5,-0.5,Math.PI*1.35);ctx.stroke();
+   ctx.fillStyle=tint;ctx.beginPath();ctx.moveTo(cx+6.5,cy-5.5);ctx.lineTo(cx+9.5,cy-1);ctx.lineTo(cx+3.5,cy-1.5);ctx.closePath();ctx.fill();
+  },loopPreview);
+  seg('inspect','属性');
+  seg('mods','Mod');
+  if(settings?.export)seg('export','書出');
+  // ---- bar-number ruler: visible bars, bar number big, ms small
+  {
+   const [rx,ry,rw,rh]=geometry.ruler;
+   ctx.fillStyle='#f7f9fa';ctx.fillRect(rx,ry,rw,rh);
+   ctx.fillStyle='#d8d8e0';ctx.fillRect(rx,ry+rh-1,rw,1);
+   const firstBar=Math.floor(base/4),lastBar=Math.floor((base+stanceVisibleBeats())/4),currentBar=Math.floor(base/4);
+   for(let i=0;i<8&&firstBar+i<=lastBar;i++){
+    const bar=firstBar+i,x=rx+8+i*48;
+    const ms=Math.round(beatToMs(bpm,tempo,bar*4)+offset);
+    if(bar===currentBar){ctx.fillStyle=palette.accent;ctx.fillRect(x,ry+rh-3,44,3);}
+    uiText(ctx,String(bar),x+22,ry+11,13,44,ink,'center',800);
+    uiText(ctx,ms+'ms',x+22,ry+23,7,44,'#666','center',600);
+   }
+  }
+  // ---- judgement line, fixed near the bottom of the lanes
+  ctx.fillStyle=palette.accent;ctx.fillRect(left,fieldGrid.y-1,pitch*4,3);
+  for(let lane=1;lane<=4;lane++){
+   const x=left+(lane-.5)*pitch;
+   ctx.fillStyle=palette.accent;ctx.beginPath();
+   ctx.moveTo(x-5,fieldGrid.y-9);ctx.lineTo(x+5,fieldGrid.y-9);ctx.lineTo(x,fieldGrid.y-2);ctx.closePath();ctx.fill();
+  }
+  // ---- minimap strip on the right edge: density + viewport rect
+  {
+   const [mx,my,mw,mh]=geometry.minimap,total=stanceTotalBeats();
+   ctx.fillStyle='rgba(0,0,0,0.07)';ctx.fillRect(mx,my,mw,mh);
+   const rows=48,counts=new Array(rows).fill(0);
+   for(const n of working.notes){const row=Math.floor(n.beat/total*rows);if(row>=0&&row<rows)counts[row]++;}
+   ctx.fillStyle='rgba(35,32,100,0.55)';
+   for(let i=0;i<rows;i++)if(counts[i])ctx.fillRect(mx+2,my+i/rows*mh,mw-4,Math.max(1,mh/rows-1));
+   const y0=my+base/total*mh,y1=my+Math.min(1,(base+stanceVisibleBeats())/total)*mh;
+   ctx.strokeStyle=palette.accent;ctx.lineWidth=1.5;ctx.strokeRect(mx+0.5,y0+0.5,mw-1,Math.max(2,y1-y0));
+  }
+  // ---- slim colour-coded event rail under the lanes
+  {
+   const [rx,ry,rw,rh]=geometry.eventRail,total=stanceTotalBeats();
+   ctx.fillStyle='#f2f2f6';ctx.fillRect(rx,ry,rw,rh);
+   const rows=[['tempo','#e5484d'],['speed','#2f9e44'],['camera','#a600cc'],['colors','#f08c00']];
+   const data=working.events();
+   rows.forEach(([type,tint],i)=>{
+    const rowY=ry+i*(rh/4);
+    for(const row of data[type]??[]){
+     const beat=Number(row[0]);if(!Number.isFinite(beat))continue;
+     const x=rx+beat/total*rw;
+     if(x<rx||x>rx+rw)continue;
+     ctx.fillStyle=tint;ctx.fillRect(x-1,rowY+1,2,rh/4-2);
+    }
+   });
+  }
+  // ---- bottom toolbar: undo | Move Note Select Erase | redo
+  ctx.fillStyle=palette.panel;ctx.fillRect(0,height-geometry.toolbarH,width,geometry.toolbarH);
+  ctx.fillStyle='#d8d8e0';ctx.fillRect(0,height-geometry.toolbarH,width,1);
+  for(const id of ['undo','redo']){
+   const [x,y,w,h]=dock[id],disabled=hitDisabled(id);
+   glyph(id,(cx,cy,tint)=>{
+    ctx.save();ctx.translate(cx,cy);if(id==='redo')ctx.scale(-1,1);
+    ctx.strokeStyle=tint;ctx.lineWidth=2;ctx.beginPath();
+    ctx.moveTo(-9,0);ctx.lineTo(-3,-6);ctx.moveTo(-9,0);ctx.lineTo(-3,6);
+    ctx.moveTo(-8,0);ctx.lineTo(1,0);ctx.quadraticCurveTo(9,0,9,8);ctx.stroke();ctx.restore();
+   },false,disabled);
+  }
+  seg('move','移動',mode==='move');
+  seg('note','ノーツ',mode==='note',locked);
+  seg('selectNotes','選択',mode==='select',locked);
+  seg('erase','消去',mode==='erase',locked);
+  // ---- guide-height gauge while placing guides
+  if(mode==='guide'||guideMove){
+   const [x,y,w,h]=dock.guideHeight,value=guideMove?.height??guideHeight;
+   uiText(ctx,'HEIGHT '+value,x+4,y+h/2,9,70,ink,'left',700);
+   const trackL=x+78,trackR=x+w-7,cy=y+h/2;
+   ctx.fillStyle='#aaa';ctx.fillRect(trackL,cy-1,trackR-trackL,2);
+   ctx.fillStyle=ink;ctx.beginPath();ctx.arc(trackL+value/100*(trackR-trackL),cy,4,0,Math.PI*2);ctx.fill();
+  }
+  // ---- drag readout bubble above the finger
+  if(dragReadout){
+   const text=dragReadout.text;
+   ctx.save();ctx.font='700 11px system-ui,-apple-system,"Noto Sans JP",sans-serif';
+   const tw=ctx.measureText(text).width,bw=tw+20,bh=26;
+   const bx=Math.max(4,Math.min(width-bw-4,dragReadout.x-bw/2)),by=Math.max(geometry.topH+4,dragReadout.y-56);
+   ctx.fillStyle='#232064';roundRectPath(ctx,bx,by,bw,bh,8);ctx.fill();
+   ctx.fillStyle='#fff';ctx.textAlign='center';ctx.textBaseline='middle';
+   ctx.fillText(text,bx+bw/2,by+bh/2+0.5);ctx.restore();
+  }
+ }
+
  function paint(){
   if(!working||root.hidden||!ctx)return;
   layout();if(!geometry)return;
@@ -1207,7 +1646,7 @@ export function mountChartEditor(root){
    previewing,confirming,saving,exportHidden,
    recordingBusy:Boolean(recordingJob),canUndo:working.canUndo,canRedo:working.canRedo,
    selectedCount:working.selected.size,recordingAvailable:!recordingHidden,
-   inventoryEmpty:!readEditorInventory(),
+   inventoryEmpty:!readEditorInventory(),timingLocked:!timingConfirmed,
    eventCounts:Object.fromEntries(classicEventTracks.map(t=>[t.type,working.events()[t.type].length])),
   });
   // Test and assistive-technology observables on the hit layer itself.
@@ -1224,6 +1663,10 @@ export function mountChartEditor(root){
   canvas.dataset.visibleTools=hitTargets.filter(t=>t.kind!=='grid').map(t=>t.id).join(',');
   canvas.dataset.waveform=waveform?'true':'false';
   canvas.dataset.metronome=metronomeOn?'true':'false';
+  canvas.dataset.timingConfirmed=timingConfirmed?'true':'false';
+  canvas.dataset.playRate=String(playRate);
+  canvas.dataset.loop=loopPreview?'true':'false';
+  canvas.dataset.stanceA=geometry.stanceA?'true':'false';
   syncCanvasLabel();
   const styleNow=prefs.edit,classic=styleNow==='re013';
   const guideHeightVisible=mode==='guide'||Boolean(guideMove);
@@ -1237,7 +1680,7 @@ export function mountChartEditor(root){
   const canvasInk=palette.graph?'#f7f9fa':blue,canvasSoft=palette.graph?palette.soft:grey;
   ctx.save();
   ctx.beginPath();ctx.rect(0,0,width,height);ctx.clip();
-  if(!geometry.node){fillPanel(tools);fillPanel(geometry.slidersPanel);fillPanel(history);fillPanel(clipboard);fillPanel(timingPanel);fillPanel(noteBox);}
+  if(!geometry.node&&!geometry.stanceA){fillPanel(tools);fillPanel(geometry.slidersPanel);fillPanel(history);fillPanel(clipboard);fillPanel(timingPanel);fillPanel(noteBox);}
   if(palette.graph){
    if(geometry.node)drawNodeBands(ctx,yAt);
    ctx.fillStyle=palette.subgrid;
@@ -1304,7 +1747,7 @@ export function mountChartEditor(root){
     }
    }
   }
-  const eventLanes=!palette.graph&&styleNow==='ne013';
+  const eventLanes=!palette.graph&&styleNow==='ne013'&&!geometry.stanceA;
   if(eventLanes){
    const data=editorEvents;
    for(const [type,label,tint] of [['tempo','B','#6666ff'],['speed','S','#ff8c1a'],['camera','C','#12a594'],['colors','K','#d63384']]){
@@ -1339,7 +1782,10 @@ export function mountChartEditor(root){
    ctx.strokeStyle=palette.graph?palette.accent:palette.accent;ctx.lineWidth=1.5;ctx.setLineDash([3,2]);ctx.stroke();
    ctx.restore();
   };
-  ctx.save();ctx.beginPath();ctx.rect(...dock.grid);ctx.clip();
+  // The waveform sits behind the lanes; notes clip to the lanes only, so
+  // in Stance A nothing draws over the event rail or the toolbar.
+  drawWaveform();
+  ctx.save();ctx.beginPath();ctx.rect(...(geometry.lanesClip??dock.grid));ctx.clip();
   if(palette.graph){
    if(mode==='note'&&current)drawGhost(current.beat,current.lane);
    else if(mode==='move'){
@@ -1390,7 +1836,7 @@ export function mountChartEditor(root){
     }
     if(y<top-12||y>height+12)continue;
     const half=plateHalf(n),ph=plateHeight(n),active=keyboardMove===n||Boolean(touchMove?.notes.includes(n));
-    ctx.fillStyle=classicLinkStart?.note===n?'#ff0000':active||selected.has(n)?palette.chosen:working.protectedNote(n)?palette.head:blue;
+    ctx.fillStyle=classicLinkStart?.note===n?'#ff0000':active||selected.has(n)?palette.chosen:working.protectedNote(n)?palette.head:geometry.stanceA?snapNoteColour(n.beat,divide):blue;
     ctx.fillRect(xAt(n)-half,y-ph/2,half*2,ph);
    }
   }
@@ -1486,7 +1932,9 @@ export function mountChartEditor(root){
    ctx.strokeStyle=palette.graph?palette.accent:blue;ctx.lineWidth=2;ctx.strokeRect(left+1,top+1,pitch*4-2,fieldGrid.height-2);
   }
   ctx.restore();
-  if(geometry.node){paintNodeControls();}else{
+  if(geometry.node){paintNodeControls();}
+  else if(geometry.stanceA){paintStanceA();}
+  else{
   ico('back','back');ico('save','editor-save');ico('move','editor-move',mode==='move');ico('note','editor-note',mode==='note');
   if(!recordingHidden){
    const [x,y,w,h]=dock.recording;
@@ -1606,7 +2054,6 @@ export function mountChartEditor(root){
    color(ctx,saveLabel,title[0]+title[2],title[1],9,132,canvasInk,'right');
   }
   if(live.textContent&&geometry.showInfo!==false)color(ctx,live.textContent,status[0]+status[2],status[1],9,status[2],canvasInk,'right');  }
-  drawWaveform();
   ctx.restore();
  }
  if(sheetOpen())panels.refresh();
@@ -1637,7 +2084,7 @@ export function mountChartEditor(root){
   cancelGuideMove();
   if(mode!==value&&[mode,value].some(v=>v==='guide'||v==='classic-link'))current=null;
   guideHeightGesture=null;lastGuidePointerY=null;
-  mode=value;dragging=null;keyboardMove=null;touchMove=null;selectionDrag=null;selectionRect=null;linkStart=null;classicLinkStart=null;eventHover=null;setStatus('');paint();
+  mode=value;dragging=null;keyboardMove=null;touchMove=null;selectionDrag=null;selectionRect=null;linkStart=null;classicLinkStart=null;eventHover=null;noteDrag=null;dragReadout=null;setStatus('');paint();
  }
  function askBack(){
   cancelGuideMove();
@@ -1837,8 +2284,8 @@ export function mountChartEditor(root){
   cancelGuideMove();if(sheetOpen())closeSheet();
   palette=stylePalette(value);blue=palette.accent;grey=palette.soft;disabledInk=palette.graph?'#a8b2bc':'#aaa';
   root.dataset.editStyle=value;
-  const validModes=value==='re013'?['note','move','select','guide','classic-link','addevent','event-edit']
-   :value==='nodenote'?['note','move','select','link','guide']:['note','move','select','link','guide'];
+  const validModes=value==='re013'?['note','move','select','erase','guide','classic-link','addevent','event-edit']
+   :value==='nodenote'?['note','move','select','erase','link','guide']:['note','move','select','erase','link','guide'];
   if(!validModes.includes(mode))mode='note';
   eventHover=null;classicLinkStart=null;guideHeightGesture=null;lastGuidePointerY=null;
   if(!palette.graph)linkStart=null;
@@ -1916,10 +2363,21 @@ export function mountChartEditor(root){
   return hitEditorTarget(hitTargets,x,y);
  }
  function activateTool(id){
-  if(!working||hitDisabled(id))return;
+  if(!working)return;
+  if(hitDisabled(id)){
+   // A locked note tool opens the timing sheet instead of doing
+   // nothing: timing comes first, then the tools unlock.
+   if((id==='note'||id==='selectNotes'||id==='erase')&&!timingConfirmed)openSheet('timing');
+   return;
+  }
   switch(id){
    case 'back':askBack();break;
    case 'save':openSheet('save');break;
+   case 'bpm':openSheet('timing');break;
+   case 'erase':selectMode('erase');break;
+   case 'metronome':toggleMetronome();break;
+   case 'loop':loopPreview=!loopPreview;paint();break;
+   case 'rate':playRate=playRate===1?0.5:playRate===0.5?0.75:1;paint();break;
    case 'meta':openSheet('meta');break;
    case 'inspect':
     if(prefs.edit!=='re013'){openSheet('inspect');break;}
@@ -2000,6 +2458,7 @@ export function mountChartEditor(root){
 
  function editAtCursor(){
   const cell=current??{beat:base,lane:1};current=cell;
+  if((mode==='note'||mode==='select'||mode==='erase')&&!timingConfirmed)return;
   if(mode==='addevent')return;
   if(guideMove){dropGuide(cell);return;}
   if(pickGuide({...cell,inField:true})){paint();return;}
@@ -2012,6 +2471,7 @@ export function mountChartEditor(root){
   }
   if(mode==='link'){linkWith(noteNearPoint({beat:cell.beat,lane:cell.lane}));return;}
   if(mode==='select'){const note=working.at(cell.beat,cell.lane);if(note)working.select(note,{toggle:true});paint();return;}
+  if(mode==='erase'){const note=working.at(cell.beat,cell.lane);if(note)edit(()=>working.toggleNote(note));return;}
   edit(()=>{
    if(mode!=='move')return working.toggle(cell.beat,cell.lane);
    if(keyboardMove){const selected=keyboardMove;keyboardMove=null;return working.move(selected,cell.beat,cell.lane);}
@@ -2050,6 +2510,38 @@ export function mountChartEditor(root){
   }
   return best;
  }
+ // Pointer position in layout units, for the drag readout bubble.
+ function layoutXY(clientX,clientY){
+  if(!geometry)return null;
+  const r=root.getBoundingClientRect(),{px,py,sx,sy}=geometry;
+  return {x:(clientX-r.left-px)/sx,y:(clientY-r.top-py)/sy};
+ }
+ // Note-mode drag tracking (Stance A P0 3): press-drag-release on an
+ // empty cell draws a hold; dragging a hold's tail resizes it (the tail
+ // is above the head in beat terms); dragging a note's body moves it.
+ // A vertical touch drag on an empty cell still scrolls (the pinned
+ // gesture rule); the tail drag starts on the note, so it never scrolls.
+ function updateNoteDrag(e){
+  if(!dragging||!geometry)return;
+  const point=pointAt(e);if(!point)return;
+  const startBeat=dragging.start.beat,spacing=geometry.grid.distance;
+  const p=layoutXY(e.clientX,e.clientY);
+  if(dragging.hit){
+   const note=dragging.hit;
+   if(note.height>0&&point.beat>note.beat+0.05){
+    const height=Math.max(0,Math.round((note.height+(point.beat-startBeat)*spacing)*1000)/1000);
+    noteDrag={kind:'resize',note,height};
+    if(p)dragReadout={...p,text:`ホールド ${Math.round(height)}`};
+   }else{
+    noteDrag={kind:'move',note};
+    if(p)dragReadout={...p,text:`${point.beat.toFixed(2)}拍 · ${point.lane}レーン`};
+   }
+  }else{
+   const height=Math.max(0,Math.round((point.beat-startBeat)*spacing*1000)/1000);
+   noteDrag={kind:'hold',cell:dragging.start,height};
+   if(p)dragReadout={...p,text:height>0?`ホールド ${Math.round(height)}`:`${point.beat.toFixed(2)}拍 · ${point.lane}レーン`};
+  }
+ }
  field.addEventListener('pointerdown',e=>{
   if(e.pointerType==='touch'){
    fieldPointerTrack.set(e.pointerId,{x:e.clientX,y:e.clientY});
@@ -2058,8 +2550,9 @@ export function mountChartEditor(root){
     const pts=[...fieldPointerTrack.values()];
     const cx=(pts[0].x+pts[1].x)/2,cy=(pts[0].y+pts[1].y)/2;
     pinchGesture={startDist:Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y)||1,startDistance:distance,startBase:base,
-     startCenterY:cy,lastCenterY:cy,moved:false,started:performance.now(),center:{x:cx,y:cy}};
-    clearTimeout(longPressTimer);longPressTimer=0;dragging=null;selectionDrag=null;selectionRect=null;pan=null;touchMove=null;
+     startCenterY:cy,lastCenterY:cy,moved:false,started:performance.now(),center:{x:cx,y:cy},
+     startCenterYL:geometry?((cy-root.getBoundingClientRect().top-geometry.py)/geometry.sy):0};
+    clearTimeout(longPressTimer);longPressTimer=0;dragging=null;selectionDrag=null;selectionRect=null;pan=null;touchMove=null;noteDrag=null;
     stopPanMomentum();
     try{field.releasePointerCapture(e.pointerId);}catch{}
     paint();return;
@@ -2078,12 +2571,35 @@ export function mountChartEditor(root){
   }
   if(target?.kind==='tool'){
    if(hitDisabled(target.id))return;
+   if(target.id==='rate'){
+    // One target, three tap zones: the x position picks the rate.
+    const p=layoutXY(e.clientX,e.clientY),[rx,,rw]=target.rect;
+    const zone=p?Math.max(0,Math.min(2,Math.floor((p.x-rx)/(rw/3)))):2;
+    playRate=[0.5,0.75,1][zone];focusId='rate';
+    field.focus({preventScroll:true});paint();return;
+   }
    pressedId=target.id;focusId=target.id;keyboardFocus=false;
    field.focus({preventScroll:true});try{field.setPointerCapture(e.pointerId);}catch{}paint();return;
   }
   if(target?.kind==='event-track'){
    stopPanMomentum();
    eventDrag={id:e.pointerId,type:target.id,y:e.clientY,base,suppressClick:false};
+   field.focus({preventScroll:true});try{field.setPointerCapture(e.pointerId);}catch{}paint();return;
+  }
+  if(target?.kind==='minimap'){
+   stopPanMomentum();
+   minimapDrag={id:e.pointerId};
+   const beat=minimapBeatAt(e.clientY);
+   if(beat!=null)base=Math.min(limit(),Math.max(0,beat));
+   const p=layoutXY(e.clientX,e.clientY);if(p)dragReadout={...p,text:`${base.toFixed(2)}拍`};
+   field.focus({preventScroll:true});try{field.setPointerCapture(e.pointerId);}catch{}paint();return;
+  }
+  if(target?.kind==='event-rail'){
+   eventRailTap={id:e.pointerId,x:e.clientX,y:e.clientY,moved:false};
+   field.focus({preventScroll:true});try{field.setPointerCapture(e.pointerId);}catch{}paint();return;
+  }
+  if(target?.kind==='ruler'){
+   rulerTap={id:e.pointerId,x:e.clientX,y:e.clientY};
    field.focus({preventScroll:true});try{field.setPointerCapture(e.pointerId);}catch{}paint();return;
   }
   if(!target||target.kind!=='grid')return;
@@ -2129,7 +2645,10 @@ export function mountChartEditor(root){
  const applyPan=dyClient=>{
   if(!pan||!geometry)return;
   const dy=dyClient/geometry.sy;
-  base=Math.min(limit(),Math.max(0,pan.startBase-dy/geometry.grid.distance));
+  // Touch scroll: the content follows the finger (E1). A finger drag
+  // down moves the chart down, so the base beat grows; the mouse wheel
+  // keeps its own direction (see shift() and the wheel handler).
+  base=Math.min(limit(),Math.max(0,pan.startBase+dy/geometry.grid.distance));
   paint();
  };
  const stopPanMomentum=()=>{if(panFrame){cancelAnimationFrame(panFrame);panFrame=0;}};
@@ -2148,13 +2667,29 @@ export function mountChartEditor(root){
      distance=boundedDistance(pinchGesture.startDistance*dist/pinchGesture.startDist);
     }
     if(geometry){
-     const dy=(cy-pinchGesture.startCenterY)/geometry.sy;
-     base=Math.min(limit(),Math.max(0,pinchGesture.startBase-dy/geometry.grid.distance));
+     // Pinch zoom anchors at the pinch midpoint: the beat under the
+     // midpoint stays under it, and a two-finger drag pans with the
+     // content following the fingers (E1 direction).
+     const r=root.getBoundingClientRect();
+     const cyL=(cy-r.top-geometry.py)/geometry.sy;
+     const beatAt=pinchGesture.startBase+(geometry.grid.y-pinchGesture.startCenterYL)/pinchGesture.startDistance;
+     base=Math.min(limit(),Math.max(0,beatAt-(geometry.grid.y-cyL)/distance));
     }
     paint();
    }
    return;
   }
+  if(minimapDrag?.id===e.pointerId){
+   const beat=minimapBeatAt(e.clientY);
+   if(beat!=null)base=Math.min(limit(),Math.max(0,beat));
+   const p=layoutXY(e.clientX,e.clientY);if(p)dragReadout={...p,text:`${base.toFixed(2)}拍`};
+   paint();return;
+  }
+  if(eventRailTap?.id===e.pointerId){
+   if(Math.hypot(e.clientX-eventRailTap.x,e.clientY-eventRailTap.y)>8)eventRailTap.moved=true;
+   return;
+  }
+  if(rulerTap?.id===e.pointerId)return;
   if(sliderDrag?.id===e.pointerId){
    const target=hitTargets.find(t=>t.id===sliderDrag.slider);
    if(target)applySliderFromPointer(target,e);
@@ -2164,7 +2699,7 @@ export function mountChartEditor(root){
    const dy=e.clientY-eventDrag.y;
    if(!eventDrag.suppressClick&&Math.abs(dy)<6)return;
    eventDrag.suppressClick=true;eventHover=null;
-   base=Math.min(limit(),Math.max(0,eventDrag.base-dy/geometry.sy/geometry.grid.distance));
+   base=Math.min(limit(),Math.max(0,eventDrag.base+dy/geometry.sy/geometry.grid.distance));
    paint();return;
   }
   if(e.pointerType==='mouse'&&!dragging&&!selectionDrag&&!pan){
@@ -2207,11 +2742,13 @@ export function mountChartEditor(root){
    for(const note of selectionDrag.base)working.select(note,{additive:true});
    working.selectInRect({beatMin:selectionRect.start.beat,beatMax:selectionRect.end.beat,
     laneMin:selectionRect.start.lane,laneMax:selectionRect.end.lane},{additive:true});
+   const p=layoutXY(e.clientX,e.clientY);if(p)dragReadout={...p,text:`選択 ${working.selected.size}件`};
    paint();return;
   }
   if(pan?.id===e.pointerId){
    const now=e.timeStamp||performance.now(),dt=Math.max(1,now-pan.lastTime);
    pan.velocity=(e.clientY-pan.lastY)/dt;pan.lastY=e.clientY;pan.lastTime=now;
+   const p=layoutXY(e.clientX,e.clientY);if(p)dragReadout={...p,text:`${base.toFixed(2)}拍`};
    applyPan(e.clientY-pan.startY);
    return;
   }
@@ -2221,13 +2758,19 @@ export function mountChartEditor(root){
    if(movedDistance>10&&longPressTimer){clearTimeout(longPressTimer);longPressTimer=0;}
    // Touch/pen vertical drags scroll the timeline; taps still toggle or move notes.
    // A drag that started on a note in move mode moves the note instead.
-   if(classifyEditorDrag({pointerType:e.pointerType,mode,dx,dy,fingers:1,onNote:Boolean(dragging.hit),graph:palette.graph})==='timeline-pan'){
+   // A drag that started on a note in Note mode resizes/moves it instead
+   // of scrolling (the pinned gesture rule still scrolls an empty-cell
+   // drag in Note mode).
+   const scrollsTimeline=classifyEditorDrag({pointerType:e.pointerType,mode,dx,dy,fingers:1,onNote:Boolean(dragging.hit),graph:palette.graph})==='timeline-pan'
+    &&!(mode==='note'&&dragging.hit);
+   if(scrollsTimeline){
     stopPanMomentum();
     pan={id:e.pointerId,startBase:base,startY:dragging.startClient.y,lastY:e.clientY,
      lastTime:e.timeStamp||performance.now(),velocity:0};
-    dragging=null;current=null;applyPan(e.clientY-pan.startY);
+    dragging=null;current=null;noteDrag=null;applyPan(e.clientY-pan.startY);
     return;
    }
+   if(mode==='note')updateNoteDrag(e);
    if(e.pointerType==='mouse'||dragging?.id===e.pointerId){current=xy(e);paint();}
   }else if(e.pointerType==='mouse'){
    guideHover=mode==='move'&&prefs.edit==='re013'?pointAt(e):null;
@@ -2253,11 +2796,27 @@ export function mountChartEditor(root){
    if(fieldPointerTrack.size>0)return;
    suppressTap=false;clearTimeout(longPressTimer);longPressTimer=0;return;
   }
-  clearTimeout(longPressTimer);longPressTimer=0;
+  clearTimeout(longPressTimer);longPressTimer=0;dragReadout=null;
   if(sliderDrag?.id===e.pointerId){sliderDrag=null;paint();return;}
   if(eventDrag?.id===e.pointerId){
    const drag=eventDrag;eventDrag=null;
    if(!drag.suppressClick)useEventTrack(drag.type,eventBeatAt(e.clientY));
+   paint();return;
+  }
+  if(minimapDrag?.id===e.pointerId){minimapDrag=null;paint();return;}
+  if(eventRailTap?.id===e.pointerId){
+   const tap=eventRailTap;eventRailTap=null;
+   if(!tap.moved){
+    const tick=eventTickAt(e.clientX);
+    if(tick)openSheet('events',{type:tick.type,index:tick.index});
+    else openSheet('events',{});
+   }
+   paint();return;
+  }
+  if(rulerTap?.id===e.pointerId){
+   rulerTap=null;
+   const bar=rulerBarAt(e.clientX);
+   if(bar!=null)jumpToBeat(bar*4);
    paint();return;
   }
   if(pressedId){
@@ -2276,7 +2835,7 @@ export function mountChartEditor(root){
     const glide=()=>{
      if(velocity===0||!geometry){panFrame=0;return;}
      const step=velocity*16.7;
-     const next=Math.min(limit(),Math.max(0,base-step/geometry.grid.distance));
+     const next=Math.min(limit(),Math.max(0,base+step/geometry.grid.distance));
      if(next===base){panFrame=0;return;}
      base=next;velocity*=.9;paint();
      if(Math.abs(velocity)>.02)panFrame=requestAnimationFrame(glide);else{panFrame=0;base=snapBeat(base,divide);paint();}
@@ -2292,6 +2851,9 @@ export function mountChartEditor(root){
     working.clearSelection();
     for(const note of drag.base)working.select(note,{additive:true});
     working.selectInRect({beatMin:drag.start.beat,beatMax:drag.last.beat,laneMin:drag.start.lane,laneMax:drag.last.lane},{additive:true});
+    // A finished box select opens the selection sheet: copy / paste /
+    // delete / mirror / quantize live there.
+    if(working.selected.size)openSheet('selection',{count:working.selected.size});
    }else{
     const note=noteNearPoint(point??drag.start);
     if(note){if(drag.additive)working.select(note,{toggle:true});else working.selectOnly(note);}
@@ -2301,6 +2863,7 @@ export function mountChartEditor(root){
   }
   if(dragging?.id!==e.pointerId)return;
   const event=dragging,cell=placementCell(e);dragging=null;
+  const held=noteDrag;noteDrag=null;
   const tapDistance=Math.hypot(e.clientX-event.startClient.x,e.clientY-event.startClient.y);
   if(event.guide){
    if(!pointAt(e)?.inField){cancelGuideMove();paint();return;}
@@ -2331,11 +2894,16 @@ export function mountChartEditor(root){
   }
   if(tapDistance<8){
    const ev=chartEventHitAt(e.clientX,e.clientY);
-   if(ev){openSheet('event',{type:ev.type,index:ev.index});return;}
+   if(ev){openSheet('events',{type:ev.type,index:ev.index});return;}
   }
   edit(()=>{
+   if((mode==='note'||mode==='select'||mode==='erase')&&!timingConfirmed)return false;
    if(mode==='select')return false;
    if(mode==='addevent')return false;
+   if(mode==='erase'){
+    if(tapDistance<8){const note=event.hit??working.at(cell.beat,cell.lane);if(note)return working.toggleNote(note);}
+    return false;
+   }
    if(mode==='event-edit'){
     if(tapDistance<8){
      const note=event.hit??working.at(cell.beat,cell.lane);
@@ -2343,19 +2911,27 @@ export function mountChartEditor(root){
     }
     return false;
    }
+   const upPoint=pointAt(e),pointerMoved=event.startPoint&&upPoint?
+    Math.hypot((upPoint.lane-event.startPoint.lane)*geometry.grid.pitch,(upPoint.beat-event.startPoint.beat)*geometry.grid.distance)>8:false;
    if(mode==='note'){
+    if(held?.kind==='hold'){
+     if(held.height>0){const ok=working.addHold(held.cell.beat,held.cell.lane,held.height);if(ok)placementClick();return ok;}
+     return working.toggle(held.cell.beat,held.cell.lane);
+    }
+    if(held?.kind==='resize')return working.updateNote(held.note,{height:held.height});
+    if(held?.kind==='move'&&pointerMoved)return working.move(held.note,cell.beat,cell.lane);
     if(palette.graph&&event.hit){
-     const upPoint=pointAt(e),moved=event.startPoint&&upPoint?
-      Math.hypot((upPoint.lane-event.startPoint.lane)*geometry.grid.pitch,(upPoint.beat-event.startPoint.beat)*geometry.grid.distance)>8:false;
-     if(prefs.edit==='nodenote'&&moved)return working.move(event.hit,cell.beat,cell.lane);
+     if(prefs.edit==='nodenote'&&pointerMoved)return working.move(event.hit,cell.beat,cell.lane);
      return working.toggleNote(event.hit);
     }
-    return working.toggle(cell.beat,cell.lane);
+    const placed=!working.at(cell.beat,cell.lane);
+    const result=working.toggle(cell.beat,cell.lane);
+    if(result&&placed)placementClick();
+    return result;
    }
    if(mode!=='move')return false;
-   const upPoint=pointAt(e),cellChanged=cell.beat!==event.start.beat||cell.lane!==event.start.lane;
-   const pointerMoved=event.startPoint&&upPoint?
-    Math.hypot((upPoint.lane-event.startPoint.lane)*geometry.grid.pitch,(upPoint.beat-event.startPoint.beat)*geometry.grid.distance)>8:false;
+   if(held?.kind==='resize')return working.updateNote(held.note,{height:held.height});
+   const cellChanged=cell.beat!==event.start.beat||cell.lane!==event.start.lane;
    const moved=cellChanged||pointerMoved;
    if(e.pointerType==='touch'&&!moved){
     if(touchMove){
@@ -2379,7 +2955,10 @@ export function mountChartEditor(root){
  for(const type of ['pointercancel','lostpointercapture'])field.addEventListener(type,e=>{
   if(e.pointerType==='touch')fieldPointerTrack.delete(e.pointerId);
   if(pinchGesture&&fieldPointerTrack.size<2)pinchGesture=null;
-  clearTimeout(longPressTimer);longPressTimer=0;
+  clearTimeout(longPressTimer);longPressTimer=0;dragReadout=null;noteDrag=null;
+  if(minimapDrag?.id===e.pointerId)minimapDrag=null;
+  if(eventRailTap?.id===e.pointerId)eventRailTap=null;
+  if(rulerTap?.id===e.pointerId)rulerTap=null;
   if(sliderDrag?.id===e.pointerId)sliderDrag=null;
   if(eventDrag?.id===e.pointerId)eventDrag=null;
   if(pressedId){pressedId=null;paint();}
@@ -2519,8 +3098,18 @@ export function mountChartEditor(root){
    stopPreview();closeSheet();
    delete canvas.dataset.previewBeat;
    exportGeneration++;exportClearUpload();exportBusy=false;templateInput.value='';exportTemplateApproved=false;
-   working=openChartEdit(chart);view=chart;settings=callbacks;changed=false;
-   base=0;divide=grid.divide;distance=grid.distance;xDivision=4;mode='note';
+   // Crash recovery first (a backup that differs wins, no dialog), then
+   // the first-open sample chart for a blank chart — never over a
+   // non-blank chart, and only once per chart identity.
+   const resolved=resolveOpenedChart(chart,globalThis.localStorage);
+   const openedChart=resolved.chart;
+   working=openChartEdit(openedChart);view=openedChart;settings=callbacks;changed=false;
+   base=0;divide=grid.divide;distance=grid.distance;xDivision=4;mode='move';
+   // Timing-first: note tools unlock only after BPM + offset are
+   // confirmed. A chart that already has both is confirmed on open.
+   timingConfirmed=(()=>{const bpm=Number(openedChart.bpm),offset=openedChart.offset;
+    return Number.isFinite(bpm)&&bpm>0&&offset!==undefined&&offset!==null&&Number.isFinite(Number(offset));})();
+   playRate=1;loopPreview=false;dragReadout=null;minimapDrag=null;eventRailTap=null;rulerTap=null;noteDrag=null;
    cancelGuideMove();setGuideHeight(0);guideHeightGesture=null;lastGuidePointerY=null;
    const style=prefs.edit;palette=stylePalette(style);blue=palette.accent;grey=palette.soft;disabledInk=palette.graph?'#a8b2bc':'#aaa';
    root.dataset.editStyle=style;
@@ -2530,12 +3119,20 @@ export function mountChartEditor(root){
    selectedRecording=null;recordingJob=null;activeRecordingName=settings.recordingName??'';
    modGeneration++;modBusy=false;pendingModLanguage=null;modInput.value='';
    globalThis.clearTimeout?.(autosaveTimer);lastSavedAt=null;autosavedAt=null;
+   if(resolved.restored){autosavedAt=Date.now();changed=true;}
    waveform=null;void refreshWaveform();
    recordingName.textContent=activeRecordingName;recordingHidden=!settings.validateRecording;
-   heading.textContent=chart.title+' / '+chart.difficulty;root.hidden=false;
+   heading.textContent=openedChart.title+' / '+openedChart.difficulty;root.hidden=false;
    loadEditorArt().then(paint);
    if(!recordingHidden)loadOptionArt().then(paint);
    paint();heading.focus({preventScroll:true});
+   // An unconfirmed chart opens on the timing sheet; a confirmed chart
+   // with issues opens on the checker instead.
+   if(!timingConfirmed)openSheet('timing');
+   else{
+    const findings=checkChart(working.value(),{durationSec:waveform?.duration??null},divide);
+    if(findings.length)openSheet('check',{findings});
+   }
   },
   hide(){stopPreview();closeSheet();exportGeneration++;exportClearUpload();exportBusy=false;working=null;settings=null;selectedRecording=null;recordingJob=null;root.hidden=true;},
  };
