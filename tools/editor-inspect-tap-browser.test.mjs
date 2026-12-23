@@ -5,16 +5,16 @@ import {once} from 'node:events';
 import {pathToFileURL} from 'node:url';
 import {join} from 'node:path';
 import {readFile} from 'node:fs/promises';
-import {tapEditorTool,tapSheetButton} from './editor-test-route.mjs';
+import {tapEditorTool,tapSheetButton,stubBootAudio} from './editor-test-route.mjs';
 
 // Tap-to-select opens the inspector at peek (Stance A + refined delta 4):
 // tapping a note in Select, Note or Move tool opens its inspector at
 // peek, a selection change while the sheet is open keeps the detent,
 // a slide-bar tap selects the slide, and the "•••" path still works.
-// Note points are re-computed from the live layout before every tap:
-// opening the sheet pushes the stack up by the peek height, so a point
-// computed while the sheet is closed lands on a fractional beat once
-// it opens. Headless shell is used directly because this VM has no
+// Note points come from the full-height live layout: the sheet
+// overlays above the toolbar instead of reserving space, so a point
+// computed while the sheet is closed hits the same beat once it opens.
+// Headless shell is used directly because this VM has no
 // @sparticuz/chromium.
 const deps=process.env.RELASER_BROWSER_DEPS;
 const shell=process.env.CHROME_HEADLESS_SHELL
@@ -36,6 +36,7 @@ test('editor tap-to-select opens the inspector at peek',{skip:!deps,timeout:2400
  page.on('pageerror',e=>{problems.push(e.message);t.diagnostic(e.message);});
  page.on('console',m=>{if(m.type()==='error')t.diagnostic(m.text());});
  await page.route('**/*',r=>{const url=r.request().url();if(url.startsWith(address+'/'))return r.continue();return r.abort();});
+ await stubBootAudio(page);
  await page.addInitScript(()=>localStorage.setItem('rustlaser-screen-mode','native'));
  const phase=value=>page.waitForFunction(x=>document.body.dataset.phase===x,value,{polling:60,timeout:22000});
  const button=name=>page.getByRole('button',{name,exact:true});
@@ -47,15 +48,15 @@ test('editor tap-to-select opens the inspector at peek',{skip:!deps,timeout:2400
   const box=canvas?.getBoundingClientRect();
   return {hidden:host.hidden,height:box?Math.round(box.height):null,top:box?Math.round(box.top):null};
  });
- // Current screen point for (beat, lane), from the live layout: when
- // the sheet is open the chart height is h-peekH.
+ // Current screen point for (beat, lane), from the live layout. The
+ // live layout always uses the full height: the sheet overlays above
+ // the toolbar instead of reserving space, so the same point hits the
+ // same beat whether the sheet is open or closed.
  const cellPoint=(beat,lane)=>page.evaluate(async({beat,lane})=>{
-  const {editorViewport,editorSheetHeight}=await import('./editor-stage.mjs');
+  const {editorViewport}=await import('./editor-stage.mjs');
   const root=document.querySelector('#chart-editor');
   const rect=root.getBoundingClientRect();
-  const open=!document.querySelector('[data-editor-panels]').hidden;
-  const peekH=open?editorSheetHeight(rect.width,rect.height,'peek'):0;
-  const layout=editorViewport(rect.width,rect.height-peekH,document.body.dataset.screenMode||'native','ne013');
+  const layout=editorViewport(rect.width,rect.height,document.body.dataset.screenMode||'native','ne013');
   const {grid}=layout,{px,py,sx,sy}=layout;
   const lx=grid.x+(lane-.5)*grid.pitch,ly=grid.y-beat*grid.distance;
   return {x:Math.round(rect.left+px+lx*sx),y:Math.round(rect.top+py+ly*sy)};

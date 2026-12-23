@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {editorViewport,editorViewportCell,editorHitTargets,hitEditorTarget,snapNoteColour,resolveOpenedChart,buildSampleNotes,editorSheetHeight,formatRulerTimecode,rulerBarLabel,timingBadgeText,editorSaveStatusText,editorNotePillRects,editorPanEdgeRect,editorHoldTailHit,editorSlideBarHit,editorCellFromPoint,editorFinePoint} from '../web/editor-stage.mjs';
+import {editorViewport,editorViewportCell,editorHitTargets,hitEditorTarget,snapNoteColour,resolveOpenedChart,buildSampleNotes,editorSheetHeight,editorSheetOverlayBounds,formatRulerTimecode,rulerBarLabel,timingBadgeText,editorSaveStatusText,editorNotePillRects,editorPanEdgeRect,editorHoldTailHit,editorSlideBarHit,editorCellFromPoint,editorFinePoint} from '../web/editor-stage.mjs';
 
 const phone=(w=412,h=915)=>editorViewport(w,h,'native','ne013');
 const state=(over={})=>({style:'ne013',mode:'move',guideActive:false,previewing:false,
@@ -467,4 +467,48 @@ test('stance A: slide-bar hit test',()=>{
  assert.equal(editorSlideBarHit(null,{lane:1.5,beat:5.5},85.5,90),null);
  assert.equal(editorSlideBarHit(conns,null,85.5,90),null);
  assert.equal(editorSlideBarHit(conns,{lane:1.5,beat:5.5},0,90),null);
+});
+
+test('stance A: the sheet overlays above the toolbar, never moving the judgement line',()=>{
+ // The overlay anchor (see layout()): the sheet host's bottom edge is
+ // the toolbar top in screen px, so the stage keeps its full height
+ // and the judgement line never moves when the sheet opens, closes or
+ // changes detent. At peek the sheet top stays below the line, so the
+ // line stays visible; the toolbar keeps its full-height rect.
+ for(const [w,h] of [[412,915],[540,1170],[393,851],[360,800]]){
+  const v=editorViewport(w,h,'native','ne013');
+  assert.equal(v.stanceA,true,[w,h].join('x'));
+  const peekH=editorSheetHeight(w,h,'peek');
+  assert.ok(peekH>0,[w,h].join('x'));
+  const b=editorSheetOverlayBounds(v,w,peekH);
+  assert.ok(b,[w,h].join('x'));
+  assert.equal(b.x,0);
+  assert.equal(b.w,w);
+  assert.equal(b.h,peekH);
+  const toolbarTopPx=v.toolbarY*v.sy;
+  assert.ok(Math.abs((b.y+b.h)-toolbarTopPx)<1e-9,[w,h].join('x'));
+  // Peek top stays below the judgement line (screen px).
+  const lineY=v.grid.y*v.sy;
+  assert.ok(b.y>lineY,`peek sheet top ${b.y} below line ${lineY} at ${w}x${h}`);
+  // The toolbar rect is the full-height one: opening the sheet moves
+  // no tool, so a tap at a toolbar point lands on the same tool.
+  assert.deepEqual(v.dock.move,[44,v.toolbarY,75,56]);
+  assert.deepEqual(v.dock.erase,[269,v.toolbarY,76,56]);
+  assert.deepEqual(v.dock.transportExpand,[0,v.toolbarY-24,v.width,24]);
+  // A half-detent sheet is a deliberate overlay: its top passes the
+  // line, but its bottom is still the toolbar top — the layout itself
+  // never moves.
+  const half=editorSheetOverlayBounds(v,w,editorSheetHeight(w,h,'half'));
+  assert.ok(Math.abs((half.y+half.h)-toolbarTopPx)<1e-9,[w,h].join('x'));
+  assert.ok(half.y<lineY,`half sheet covers the line at ${w}x${h}`);
+ }
+ // Outside Stance A there is no overlay anchor: those layouts keep the
+ // reserved layout (their stage shrinks by the peek height instead).
+ assert.equal(editorSheetOverlayBounds(editorViewport(412,915,'native','re013'),412,82),null);
+ assert.equal(editorSheetOverlayBounds(editorViewport(412,915,'native','nodenote'),412,82),null);
+ assert.equal(editorSheetOverlayBounds(editorViewport(915,412,'native','ne013'),915,82),null);
+ assert.equal(editorSheetOverlayBounds(editorViewport(412,915,'scratch','ne013'),412,82),null);
+ assert.equal(editorSheetOverlayBounds(null,412,82),null);
+ assert.equal(editorSheetOverlayBounds(phone(),412,0),null);
+ assert.equal(editorSheetOverlayBounds(phone(),0,82),null);
 });

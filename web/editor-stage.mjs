@@ -770,9 +770,22 @@ export function editorSaveStatusText({saving=false,saveFailed=false}={}){
 // sheet's current detent (peek by default), never the whole dock.
 // During a handle drag the provisional override is the height. A
 // right-hand dock is not a sheet height at all (its detent is always
-// full). The stage reserves only the PEEK height while a sheet is open
-// (see layout()), so the judgement line stays fixed when the detent
-// changes; detents beyond peek overlay the chart instead of moving it.
+// full). In Stance A the stage never reserves sheet space (see
+// layout()): the judgement line stays fixed when the sheet opens,
+// closes or changes detent, and the sheet overlays above the toolbar
+// instead of moving the layout.
+// Sheet overlay anchor (Stance A): the sheet host sits directly above
+// the persistent bottom toolbar — its bottom edge is the toolbar top
+// in screen px — so opening, closing or dragging the sheet never moves
+// the judgement line or any note. The stage keeps its full height at
+// every detent; only the sheet's own height changes. Returns null
+// outside Stance A (those layouts keep the reserved layout instead).
+export function editorSheetOverlayBounds(layout,w,sheetH){
+ if(!layout?.stanceA||!(sheetH>0)||!(w>0))return null;
+ const toolbarTopPx=(layout.py??0)+layout.toolbarY*layout.sy;
+ return {x:0,y:Math.max(0,toolbarTopPx-sheetH),w,h:sheetH};
+}
+
 export function editorSheetHeight(w,h,detent,override){
  const dock=editorDockBounds(w,h);
  if(!dock||dock.side!=='bottom')return 0;
@@ -802,11 +815,12 @@ export function editorSheetHeight(w,h,detent,override){
 // and the hit layer never dereference a missing rect.
 // The judgement line is fixed: judgeY = lanesBottom − 72 (the
 // pre-4704c4e offset), with lanesBottom set by the bottom band (the
-// collapsed transport strip, toolbar, safe margin) — never by
-// the sheet's detent. The inspector overlay begins below the line:
-// with a sheet open the stage reserves only the peek height (see
-// layout()), so the peek and half sheet tops stay below the line;
-// a full-detent sheet is a deliberate overlay the user dragged up.
+// collapsed transport strip, toolbar, safe margin) — never by the
+// sheet. The stage always keeps its full height (see layout()), so
+// the line never moves when the sheet opens, closes or changes
+// detent; the inspector overlays above the toolbar instead. At peek
+// its top stays below the line; a drag to half/full is a deliberate
+// overlay that may cover the line.
 // dock.grid spans to the bottom of the layout (the uniform-scaling test
 // pins that); the lanes themselves are geometry.lanesClip, which paint()
 // uses to clip notes so nothing draws over the toolbar.
@@ -1641,23 +1655,34 @@ export function mountChartEditor(root){
   const dpr=Math.min(devicePixelRatio||1,2),dw=Math.round(w*dpr),dh=Math.round(h*dpr);
   if(canvas.width!==dw||canvas.height!==dh){canvas.width=dw;canvas.height=dh;}
   const dockBounds=sheetOpen()?editorDockBounds(w,h):null;
-  // Refined deltas 1 + 7: the stage reserves only the PEEK height while
-  // a sheet is open — never the current detent — so the judgement line
-  // stays fixed when the sheet moves peek/half/full, and the lanes use
-  // the full height once the sheet closes (deselect). Detents beyond
-  // peek overlay the chart; the sheet host below keeps the visible
-  // height, and detent fractions keep the full dock height (dockH) as
-  // their reference. A right-hand dock keeps its full width.
+  // The sheet overlays the lanes in Stance A: the stage always keeps
+  // the full height, so the judgement line and every note stay exactly
+  // where they are whether the sheet is open or closed, at any detent.
+  // The sheet host sits directly above the persistent bottom toolbar
+  // (see editorSheetOverlayBounds), so the toolbar stays usable while
+  // the sheet is open; at peek the sheet top stays below the judgement
+  // line, and only a deliberate drag to half/full covers the line.
+  // Other layouts keep the reserved layout: their stage shrinks by the
+  // peek height while a bottom sheet is open, so their bottom controls
+  // stay above the sheet. Detent fractions keep the full dock height
+  // (dockH) as their reference. A right-hand dock keeps its full width.
   let sheetH=0,peekH=0;
   if(dockBounds?.side==='bottom'){
    sheetH=editorSheetHeight(w,h,panels.state()?.detent,panels.state()?.sheetHOverride);
    peekH=editorSheetHeight(w,h,'peek');
-   panels.setBounds({x:0,y:h-sheetH,w,h:sheetH,side:'bottom',dockH:dockBounds.h});
+  }
+  const chartW=dockBounds&&dockBounds.side==='right'?Math.max(200,w-dockBounds.w):w;
+  geometry=editorViewport(chartW,h,screenMode,prefs.edit,distance,mode,{safeBottomPx:safeAreaBottomPx()});
+  if(dockBounds?.side==='bottom'){
+   if(geometry?.stanceA){
+    const anchor=editorSheetOverlayBounds(geometry,w,sheetH);
+    panels.setBounds({x:0,y:anchor.y,w,h:sheetH,side:'bottom',dockH:dockBounds.h});
+   }else{
+    geometry=editorViewport(chartW,Math.max(180,h-peekH),screenMode,prefs.edit,distance,mode,{safeBottomPx:safeAreaBottomPx()});
+    panels.setBounds({x:0,y:h-sheetH,w,h:sheetH,side:'bottom',dockH:dockBounds.h});
+   }
   }else if(dockBounds)panels.setBounds(dockBounds);
   else panels.setBounds(null);
-  const chartW=dockBounds&&dockBounds.side==='right'?Math.max(200,w-dockBounds.w):w;
-  const chartH=dockBounds&&dockBounds.side==='bottom'?Math.max(180,h-peekH):h;
-  geometry=editorViewport(chartW,chartH,screenMode,prefs.edit,distance,mode,{safeBottomPx:safeAreaBottomPx()});
   const {px,py,sx,sy,dock}=geometry;
   ctx.setTransform(dw/w,0,0,dh/h,0,0);ctx.fillStyle=palette.graph&&geometry.node?'#f7f9fa':palette.background;ctx.fillRect(0,0,w,h);
   ctx.translate(px,py);ctx.scale(sx,sy);
@@ -2713,8 +2738,13 @@ export function mountChartEditor(root){
   }
   if(live.textContent&&geometry.showInfo!==false)color(ctx,live.textContent,status[0]+status[2],status[1],9,status[2],canvasInk,'right');  }
   ctx.restore();
+  // Deselect collapses (§D6): every paint re-validates the open sheet
+  // against the live selection, so erasing, undoing or deleting the
+  // inspected note closes its inspector instead of leaving a stale
+  // one open. This line used to sit one brace too far out, at factory
+  // top level, where it ran once at setup with the sheet closed.
+  if(sheetOpen())panels.refresh();
  }
- if(sheetOpen())panels.refresh();
  function pointAt(e){
   if(!geometry)return null;
   const r=root.getBoundingClientRect(),{px,py,sx,sy}=geometry;

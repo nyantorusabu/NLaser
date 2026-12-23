@@ -1,5 +1,66 @@
-// ALL now presents one row per Map/difficulty/source; in EDIT mode a tap opens the editor.
-// Drive the user-visible selection directly.
+// The boot fetches built-in catalogue audio from the relay
+// (ne-api.nyaitter.jp/api/relay/scratch/projects/**) and Scratch asset
+// URLs, which the sandbox egress proxy blocks; without an answer the
+// boot fails fatally ("あそびかた／howto の音源を読み込めません") and
+// the boot loader never hides. Answer those two patterns with locally
+// generated sine audio (same approach as scratch-freeze/ndnt-e2e.mjs,
+// but generated at test time so nothing depends on /tmp fixtures).
+// The MP3 is transcoded with ffmpeg when one is on PATH or in the
+// Playwright cache; otherwise the WAV bytes are served for .mp3 too —
+// decodeAudioData sniffs the RIFF header, so it still decodes.
+// Call this AFTER any catch-all abort route: Playwright tries the
+// most recently registered matching route first, so the specific stub
+// patterns must be registered after the generic `**/*` handler —
+// registered before it, they are shadowed and the boot still fails
+// (verified: boot hangs with stubs-first, completes with stubs-last).
+import {execFile} from 'node:child_process';
+import {mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {promisify} from 'node:util';
+import {glob} from 'node:fs';
+const execFileAsync=promisify(execFile);
+const globAsync=promisify(glob);
+function sineWav(seconds=1,freq=440,rate=16000){
+ const n=Math.floor(seconds*rate),data=new Int16Array(n);
+ for(let i=0;i<n;i++)data[i]=Math.round(12000*Math.sin(2*Math.PI*freq*i/rate));
+ const buf=Buffer.alloc(44+n*2);
+ buf.write('RIFF',0);buf.writeUInt32LE(36+n*2,4);buf.write('WAVE',8);
+ buf.write('fmt ',12);buf.writeUInt32LE(16,16);buf.writeUInt16LE(1,20);
+ buf.writeUInt16LE(1,22);buf.writeUInt32LE(rate,24);buf.writeUInt32LE(rate*2,28);
+ buf.writeUInt16LE(2,32);buf.writeUInt16LE(16,34);buf.write('data',36);
+ buf.writeUInt32LE(n*2,40);
+ Buffer.from(data.buffer).copy(buf,44);
+ return buf;
+}
+async function findFfmpeg(){
+ try{await execFileAsync('ffmpeg',['-version']);return 'ffmpeg';}catch{}
+ const home=process.env.HOME??'/home/hatch';
+ const hits=await globAsync(join(home,'.cache/ms-playwright/ffmpeg-*/ffmpeg-linux*/ffmpeg'));
+ return hits[0]??null;
+}
+export async function stubBootAudio(page){
+ const wav=sineWav();
+ let mp3=wav;
+ const ffmpeg=await findFfmpeg();
+ if(ffmpeg){
+  const dir=await mkdtemp(join(tmpdir(),'nelaser-stub-'));
+  try{
+   await writeFile(join(dir,'sine.wav'),wav);
+   await execFileAsync(ffmpeg,['-y','-i',join(dir,'sine.wav'),'-codec:a','libmp3lame','-q:a','5',join(dir,'sine.mp3')]);
+   mp3=await readFile(join(dir,'sine.mp3'));
+  }catch{/* WAV fallback above */}
+  await rm(dir,{recursive:true,force:true});
+ }
+ await page.route('**/api/relay/scratch/projects/**',async route=>{
+  const url=new URL(route.request().url());
+  const isMp3=url.pathname.endsWith('.mp3');
+  return route.fulfill({status:200,contentType:isMp3?'audio/mpeg':'audio/wav',body:isMp3?mp3:wav});
+ });
+ await page.route('**/assets.scratch.mit.edu/**',async route=>
+  route.fulfill({status:200,contentType:'audio/wav',body:wav}));
+}
+
 export async function enterEditorFromAll(page,{title,level,copy=false}){
  const candidates=page.locator('#pick-list button').filter({has:page.getByText(title,{exact:true})});
  await candidates.first().waitFor({state:'visible'});
