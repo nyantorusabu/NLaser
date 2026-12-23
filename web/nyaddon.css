@@ -1,15 +1,12 @@
 #nyaddon{position:relative;width:100%;height:100dvh;overflow:hidden;background:#fff;color:#232064}
-#nyaddon canvas{position:absolute;inset:0;width:100%;height:100%;aspect-ratio:auto;pointer-events:none}
+#nyaddon canvas{position:absolute;inset:0;width:100%;height:100%;aspect-ratio:auto;pointer-events:auto}
+#nyaddon canvas:focus{outline:none}
 body[data-screen-mode=scratch] #nyaddon{height:min(100dvh,calc(100vw * 3 / 4))}
 body[data-phase=nyaddon] :is(.field,.song-picker,.entry),
 body:not([data-phase=nyaddon]) #nyaddon{display:none}
 #nyaddon .nya-scroll{position:absolute;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none}
 #nyaddon .nya-scroll::-webkit-scrollbar{display:none}
-#nyaddon :is(.nya-lane,.nya-top,.nya-controls){position:relative;width:100%}
-#nyaddon .nya-top{position:absolute;inset:0 auto auto 0;z-index:1;pointer-events:none}
-#nyaddon .nya-top button{pointer-events:auto}
-#nyaddon .nya-controls{position:absolute;inset:0}
-#nyaddon button{position:absolute;opacity:0;margin:0;padding:0;border:none;-webkit-tap-highlight-color:transparent}
+#nyaddon .nya-lane{position:relative;width:100%}
 #nyaddon .nya-id{position:absolute;padding:calc(6 * var(--nya-unit,1px)) calc(12 * var(--nya-unit,1px));border:0;margin:0;background:transparent;color:inherit;
  outline:0;font:calc(16 * var(--nya-unit,1px)) MenuJapanese,monospace;color-scheme:light}
 #nyaddon .nya-id.is-studio-search{padding-left:calc(36 * var(--nya-unit,1px))}

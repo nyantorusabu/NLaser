@@ -15,18 +15,11 @@
   </div>
  </section>
  <section class="entry" aria-labelledby="game-title">
-  <canvas id="title-canvas" aria-hidden="true"></canvas>
+  <!-- The title canvas owns every hit region (PRESS START, MUSIC/SFX);
+       it is one tab stop with a dynamic label, role=button. -->
+  <canvas id="title-canvas" tabindex="0" role="button" aria-label="PRESS START"></canvas>
   <div class="entry-content">
    <h1 id="game-title">Ne:Laser</h1>
-   <button id="start" disabled>PRESS START</button>
-  </div>
-  <div class="title-volume" data-title-volume="music" hidden>
-   <button type="button" aria-expanded="false" aria-controls="title-music-volume">MUSIC</button>
-   <input id="title-music-volume" data-channel="music" type="range" min="0" max="100" step="1" value="20" aria-label="MUSIC 音量" hidden>
-  </div>
-  <div class="title-volume" data-title-volume="sfx" hidden>
-   <button type="button" aria-expanded="false" aria-controls="title-sfx-volume">SFX</button>
-   <input id="title-sfx-volume" data-channel="sfx" type="range" min="0" max="100" step="1" value="20" aria-label="SFX 音量" hidden>
   </div>
   <p id="title-version" class="sr-only" hidden></p>
  </section>
@@ -217,9 +210,10 @@
   <input id="offset" type="hidden" value="0">
  </section>
  <section id="nyaddon" aria-labelledby="nyaddon-title" hidden>
-  <canvas aria-hidden="true"></canvas><h2 id="nyaddon-title" class="sr-only" tabindex="-1">Manage Package</h2>
-  <div class="nya-top"></div>
-  <div class="nya-scroll"><div class="nya-lane"><div class="nya-controls"></div>
+  <!-- The canvas owns every hit region; the scroller is native scroll
+       infrastructure and the .nya-id input is the keyboard bridge. -->
+  <canvas tabindex="0" aria-label="Manage Package"></canvas><h2 id="nyaddon-title" class="sr-only" tabindex="-1">Manage Package</h2>
+  <div class="nya-scroll"><div class="nya-lane">
    <input class="nya-id" aria-label="Scratchの作品IDまたはURL" type="text" maxlength="160" autocomplete="off" autocapitalize="off" spellcheck="false" hidden>
   </div></div>
   <input id="project" class="sr-only" type="file" accept=".rlmap,.rmpack,.rlpack,.zip,.sb3" tabindex="-1" aria-label="PackageまたはMapファイル">

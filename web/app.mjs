@@ -103,9 +103,22 @@ if(el('picker-canvas')?.getContext&&globalThis.MutationObserver){
  });
 }
 let beginTitleExit, initTitleStage;
+let titleStarting=false;
+// The title canvas owns the PRESS START hit region now (no #start button):
+// the canvas calls this on a tap or Enter/Space. The guard replaces the
+// old start.disabled flag, which no longer has an element to live on.
+async function onTitleStart(){
+ if(phase!=='title'||titleStarting)return;
+ titleStarting=true;
+ try{
+  if(beginTitleExit&&!await beginTitleExit())return;
+  if(phase!=='title')return;
+  showAll();
+ }finally{titleStarting=false;}
+}
 if(el('title-canvas')?.getContext&&globalThis.MutationObserver){
  const {mountTitleStage}=await import('./title-stage.mjs');
- initTitleStage=wasm=>mountTitleStage(el('title-canvas').parentElement,el('title-canvas'),wasm,titleMusic.frame);
+ initTitleStage=wasm=>mountTitleStage(el('title-canvas').parentElement,el('title-canvas'),wasm,titleMusic.frame,onTitleStart);
 }
 if(el('settings-canvas')?.getContext&&globalThis.MutationObserver){
  const {mountSettingsStage}=await import('./settings-stage.mjs');
@@ -125,7 +138,7 @@ try{
  if(Array.isArray(saved)&&saved.length===4&&new Set(saved).size===4&&saved.every(allowedKey))keys.splice(0,4,...saved);
 }catch{}
 const labels=keys.map(shortKey);
-const pauseStatus=el('pause-status'), settings=el('settings'), start=el('start'), pickTitle=el('pick-title'), pickList=el('pick-list');
+const pauseStatus=el('pause-status'), settings=el('settings'), pickTitle=el('pick-title'), pickList=el('pick-list');
 const practice=demo();
 const pickerSort={all:{type:'pack',order:'min'},songs:{type:'ID',order:'min'},difficulty:{type:'ID',order:'min'}};
 // WS4: the NODENOTE search query (songs/packs only; the difficulty screen
@@ -490,7 +503,7 @@ function leavePlay(){
   if(launch)restorePickerLaunch(launch);
   else if(allOpen)showAll(null);
   else if(selectedSong)showDifficulties(selectedSong,chart);
-  else {setPhase('title');start.focus({preventScroll:true});}
+  else {setPhase('title');el('title-canvas').focus({preventScroll:true});}
 }
 function contextTimeNow(){
   if(!audio)return 0;
@@ -1379,7 +1392,7 @@ function leaveResult(){
   stops();
   if(allOpen)showAll('result');
   else if(selectedSong)showDifficulties(selectedSong,chart,true,'result');
-  else {setPhase('title');start.focus({preventScroll:true});}
+  else {setPhase('title');el('title-canvas').focus({preventScroll:true});}
 }
 // One audio epoch for the recording, hit-sound cues and judgement clock.
 // Normal starts schedule the recording from audio zero for the original
@@ -3368,15 +3381,6 @@ async function launchDifficulty(song,entry,chosen,origin='difficulty'){
  }
 }
 packs.set('original',{id:'original',title:'Re:LASER',songs:groupSongs(originalIndex)});
-start.addEventListener('click',async()=>{
- if(phase!=='title'||start.disabled)return;
- start.disabled=true;
- try{
-  if(beginTitleExit&&!await beginTitleExit())return;
-  if(phase!=='title')return;
-  showAll();
- }finally{start.disabled=false;}
-});
 const settingsAreas=[...settings.querySelectorAll('.settings-nav button[aria-controls]')]
  .map(button=>[button.id,button.getAttribute('aria-controls')]);
 const uiStyleControls=[...settings.querySelectorAll('[data-ui-style-choice]')];
@@ -3663,8 +3667,8 @@ try{
  beginTitleExit=initTitleStage?.(wasm);
  routeChart(practice);
  new ResizeObserver(resize).observe(canvas);resize();
- setPhase('title');start.disabled=false;
- if(accountOutcome)openSettings(start,'settings-account');
+ setPhase('title');
+ if(accountOutcome)openSettings(el('title-canvas'),'settings-account');
  const intent=ndntLaunchIntent(globalThis.location);
  if(intent&&phase==='title')void (async()=>{
   const controller=new AbortController(),viewer=()=>{

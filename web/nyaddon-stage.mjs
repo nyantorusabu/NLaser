@@ -138,10 +138,28 @@ function scene(L,S,callbacks){
  return {surface,content,contentHeight,fieldBox};
 }
 
+// Pure hit test over a scene (layout coordinates, content already offset by
+// the scroll position): the surface row first, then the visible content band.
+export function nyaddonHit(L,segments,scrollTop,x,y){
+ const offset=L.head-scrollTop/L.scale;
+ for(const item of segments.surface){
+  if(!item.act||item.disabled)continue;
+  const [ix,iy,iw,ih]=item.rect;
+  if(x>=ix&&x<=ix+iw&&y>=iy&&y<=iy+ih)return item;
+ }
+ if(y<L.head||y>L.h-L.status)return null;
+ for(const item of segments.content){
+  if(!item.act||item.disabled||!item.rect)continue;
+  const [ix,iy,iw,ih]=item.rect;
+  if(x>=ix&&x<=ix+iw&&y>=iy+offset&&y<=iy+offset+ih)return item;
+ }
+ return null;
+}
+export {scene as nyaddonScene};
+
 export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,chooseFile,getWasm,listBeatmaps=()=>[],deleteBeatmaps}){
  const canvas=root.querySelector('canvas'), scroller=root.querySelector('.nya-scroll');
- const top=root.querySelector('.nya-top'), lane=root.querySelector('.nya-lane'), input=root.querySelector('.nya-id');
- const controls=root.querySelector('.nya-controls');
+ const lane=root.querySelector('.nya-lane'), input=root.querySelector('.nya-id');
  const heading=root.querySelector('h2'), live=root.querySelector('[role="status"]');
  const progress=root.querySelector('#beatmap-import-progress');
  const ctx=canvas.getContext('2d',{alpha:false});
@@ -149,6 +167,7 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
  let selection=new Set(),deletion=null,deleting=false;
  let page='import',typing='',query='',source='all',game='all',sort='relevance',order='latest',panel=null,projects=[],next;
  let message='',error=false,loading=false,importing=false,generation=0,hover=null,waiting=false,contentMotion=0;
+ let focusId=null,down=null;
  let L,S,segments,formFault=false,exhausted=false,emptyPages=0,searchTimer,importJob=null;
  let request=null,coverage={},debouncing=false,composing=false,retriedExpiry=false;
  const cardImages=new Map();
@@ -330,31 +349,7 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
  const positioned=(node,[x,y,w,h],px=0,py=0)=>Object.assign(node.style,{
   left:x*L.scale+px+'px',top:y*L.scale+py+'px',width:cssPx(w),height:cssPx(h),
  });
- const ariaName=item=>item.id==='back'?(page==='import'?'Package一覧に戻る':page==='confirm'?'削除の確認を閉じる':'Manage Packageに戻る'):item.name;
- function sync(node,items){
-  const keys=new Set(),old=new Map([...node.children].map(btn=>[btn.dataset.nya,btn]));
-  for(const item of items){
-   if(item.section){
-    keys.add(item.id);
-    let h=old.get(item.id);
-    if(!h){h=document.createElement('h3');h.className='sr-only';h.dataset.nya=item.id;node.append(h);}
-    h.textContent=item.section;
-    continue;
-   }
-   if(!item.act)continue;keys.add(item.id);
-   let btn=old.get(item.id);
-   if(!btn){
-    btn=document.createElement('button');btn.type='button';btn.dataset.nya=item.id;
-    btn.onclick=()=>btn.activate();node.append(btn);
-   }
-   btn.setAttribute('aria-label',ariaName(item));
-   if(item.detail)btn.setAttribute('aria-description',item.detail);else btn.removeAttribute('aria-description');
-   if(typeof item.selected==='boolean')btn.setAttribute('aria-pressed',String(item.selected));
-   btn.disabled=item.disabled;btn.activate=item.act;positioned(btn,item.rect);
-  }
-  for(const [id,btn] of old)if(!keys.has(id))btn.remove();
- }
- function render(focusId){
+ function render(nextFocus){
   if(root.hidden)return;
   const {width,height}=root.getBoundingClientRect();
   if(!width||!height)return;
@@ -367,11 +362,9 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
    exhausted&&!error?(!projects.length?S.emptyMessage:S.completeMessage):'';
   const announcement=message||(page==='store'?[studioStatus,...S.notices].filter(Boolean).join('。'):'');
   if(live.textContent!==announcement)live.textContent=announcement;
-  positioned(top,[0,0,L.w,L.head],L.px,L.py);
   positioned(scroller,[0,L.head,L.w,Math.max(0,L.h-L.head-L.status)],L.px,L.py);
   lane.style.height=cssPx(segments.contentHeight);
   if(scroll!==null)scroller.scrollTop=scroll*L.scale;
-  sync(top,segments.surface);sync(controls,segments.content);
   progress.hidden=!importing;
   if(importJob?.value){
    progress.max=importJob.value.total;progress.value=importJob.value.done;
@@ -386,8 +379,8 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
   if(segments.fieldBox)positioned(input,segments.fieldBox);
   if(input.value!==typing)input.value=typing;
   input.disabled=importing;input.setAttribute('aria-invalid',String(formFault));
-  if(focusId==='heading')heading.focus({preventScroll:true});
-  else if(focusId)root.querySelector('[data-nya="'+CSS.escape(focusId)+'"]')?.focus({preventScroll:true});
+  if(nextFocus==='heading'){focusId=null;heading.focus({preventScroll:true});}
+  else if(nextFocus)focusId=nextFocus;
   queue();
  }
  function drawItem(obj,offset){
@@ -404,7 +397,7 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
    return;
   }
   let [x,y,w,h]=obj.rect;y+=offset;
-  const highlighted=hover===obj.id||document.activeElement?.matches(':focus-visible')&&document.activeElement.dataset.nya===obj.id;
+  const highlighted=hover===obj.id||focusId===obj.id&&canvas.matches(':focus-visible');
   ctx.globalAlpha=obj.disabled ? .58 : 1;
   if(obj.fill){ctx.fillStyle=obj.fill;ctx.fillRect(x,y,w,h);}
   const header=obj.id==='back';
@@ -460,7 +453,6 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
    sampleMenuRoute(wasm,true,elapsed,true):null;
   if(move)queue();
   const headerY=move?.top??0,rowsX=move?.rows??0;
-  top.style.translate='0 '+cssPx(headerY);lane.style.translate=cssPx(rowsX)+' 0';
   ctx.save();ctx.translate(0,headerY);
   for(const item of segments.surface)drawItem(item,0);
   ctx.restore();
@@ -496,12 +488,66 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
     if(S.progress){ctx.fillStyle=palette.purple;ctx.fillRect(L.margin,y,width*S.progress.done/S.progress.total,3);}
    }
   }
+  // Painted item rects for the test fixture: layout coordinates with the
+  // scroll offset already applied, so a tap point is px + x*scale.
+  const items=[];
+  for(const item of segments.surface){
+   if(!item.act)continue;
+   const [x,y,w,h]=item.rect;items.push({id:item.id,x,y,w,h,disabled:!!item.disabled});
+  }
+  for(const item of segments.content){
+   if(!item.act||!item.rect)continue;
+   const [x,y,w,h]=item.rect;items.push({id:item.id,x,y:y+offset,w,h,disabled:!!item.disabled});
+  }
+  canvas.dataset.nyaScene=JSON.stringify({px,py,scale,items});
  }
  function queue(){if(waiting)return;waiting=true;requestAnimationFrame(()=>{waiting=false;paint();});}
+ function hitAt(clientX,clientY){
+  if(!L||!segments)return null;
+  const r=canvas.getBoundingClientRect();
+  return nyaddonHit(L,segments,scroller.scrollTop,(clientX-r.left-L.px)/L.scale,(clientY-r.top-L.py)/L.scale);
+ }
+ const actionable=()=>[...segments.surface,...segments.content].filter(i=>i.act&&!i.disabled);
  scroller.addEventListener('scroll',()=>{queue();maybeLoad();},{passive:true});
  root.addEventListener('focusin',queue);root.addEventListener('focusout',queue);
- root.addEventListener('pointermove',e=>{if(e.pointerType==='mouse'){const id=e.target.dataset.nya;if(id!==hover){hover=id;queue();}}});
+ // Canvas-owned input: the scroller keeps native scrolling (a drag is a
+ // scroll, pointercancel clears the pending tap); a tap on a painted row
+ // activates it. The input keeps its own taps. Keyboard: the canvas is one
+ // tab stop; arrows move the virtual focus, Enter/Space activates it.
+ root.addEventListener('pointerdown',e=>{
+  if(root.hidden||e.target===input||input.contains(e.target))return;
+  down={x:e.clientX,y:e.clientY,at:performance.now(),id:e.pointerId};
+ });
+ root.addEventListener('pointermove',e=>{
+  if(e.pointerType!=='mouse')return;
+  const hit=hitAt(e.clientX,e.clientY),id=hit?.id??null;
+  if(id!==hover){hover=id;queue();}
+ });
+ root.addEventListener('pointerup',e=>{
+  if(!down||down.id!==e.pointerId)return;
+  const was=down;down=null;
+  if(Math.hypot(e.clientX-was.x,e.clientY-was.y)>12||performance.now()-was.at>600)return;
+  const hit=hitAt(e.clientX,e.clientY);
+  if(hit)hit.act();
+ });
+ root.addEventListener('pointercancel',()=>{down=null;});
  root.addEventListener('pointerleave',()=>{hover=null;queue();});
+ canvas.addEventListener('keydown',e=>{
+  if(root.hidden||!segments)return;
+  if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+   const items=actionable();
+   if(!items.length)return;
+   e.preventDefault();
+   const at=items.findIndex(i=>i.id===focusId);
+   focusId=items[(at+(e.key==='ArrowDown'?1:-1)+items.length)%items.length].id;
+   queue();
+  }else if((e.key==='Enter'||e.key===' ')&&focusId){
+   const item=actionable().find(i=>i.id===focusId);
+   if(item){e.preventDefault();item.act();}
+  }
+ });
+ canvas.addEventListener('focusin',()=>{if(!focusId){focusId=actionable()[0]?.id??null;queue();}});
+ canvas.addEventListener('focusout',()=>{focusId=null;queue();});
  reduce.addEventListener('change',queue);
  input.addEventListener('compositionstart',()=>{if(page==='store'){composing=true;clearTimeout(searchTimer);searchTimer=undefined;}});
  input.addEventListener('compositionend',()=>{if(page==='store'){composing=false;typing=input.value;queueSearch();}});

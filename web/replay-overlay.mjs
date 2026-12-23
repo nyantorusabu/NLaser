@@ -2,9 +2,10 @@ import {drawStageText,setStageTextMode} from './glyph-stage.mjs';
 import {uiStageViewport} from './picker-stage.mjs';
 
 // Replay history / replay export / export progress are drawn entirely on a
-// single Canvas overlay. The DOM holds only transparent native controls
-// (same pattern as the picker rows and settings panels) for taps, focus and
-// assistive technology; no visible HTML card, header or button is used.
+// single Canvas overlay. The DOM holds only the native scroll container
+// (the list scrolls with the OS, never with custom physics) and sr-only
+// text; every button, row, chip and footer action is painted on Canvas and
+// hit-tested there. No visible HTML card, header or button is used.
 const C={scrim:'#17153b8f',white:'#ffffff',blue:'#aaccff',active:'#6666ff',ink:'#25324d',side:'#aaaaaa',pale:'#e6efff',hover:'#dfeaff',inkSoft:'#25324db0'};
 const HEAD=40,FOOT=50,PAD=12;
 const txtWidth=(label,size)=>Array.from(String(label)).reduce((sum,ch)=>sum+(ch.charCodeAt(0)>0x2e7f?size:size*0.75),0);
@@ -73,6 +74,42 @@ export function overlayScene(L,model,scroll=0){
   return {...item,drawRect:[viewport[0]+item.rect[0],viewport[1]+item.rect[1]-scroll,item.rect[2],item.rect[3]]};
  });
  return {panel:[panelX,panelY,panelW,panelH],header,close,viewport,content,items,footer,contentHeight,panelW,bodyH,scroll};
+}
+
+// Pure hit test over a scene (layout coordinates, as drawOverlay paints
+// them): the close button first, then the footer, then the viewport items.
+// Returns the same key drawOverlay highlights ('close', 'play|<id>',
+// 'download|<id>', 'more', '<group>|<option>', 'footer|<id>'), or null.
+export function overlayHit(scene,x,y){
+ const inRect=([rx,ry,rw,rh])=>x>=rx&&x<=rx+rw&&y>=ry&&y<=ry+rh;
+ if(scene.close&&inRect(scene.close))return 'close';
+ for(const button of scene.footer)if(inRect(button.rect))return 'footer|'+button.id;
+ const [vx,vy,vw,vh]=scene.viewport;
+ if(y<vy||y>vy+vh)return null;
+ for(const item of scene.items){
+  if(item.kind==='historyRow'){
+   if(item.drawDownload&&inRect(item.drawDownload))return 'download|'+item.row.id;
+   if(inRect(item.drawPlay))return 'play|'+item.row.id;
+  }else if(item.kind==='more'){
+   if(inRect(item.drawRect))return 'more';
+  }else if(item.kind==='chip'){
+   if(inRect(item.drawRect))return item.group+'|'+item.option.id;
+  }
+ }
+ return null;
+}
+export function overlayFocusKeys(scene){
+ const keys=[];
+ if(scene.close)keys.push('close');
+ for(const item of scene.items){
+  if(item.kind==='historyRow'){
+   keys.push('play|'+item.row.id);
+   if(item.drawDownload)keys.push('download|'+item.row.id);
+  }else if(item.kind==='more')keys.push('more');
+  else if(item.kind==='chip')keys.push(item.group+'|'+item.option.id);
+ }
+ for(const button of scene.footer)keys.push('footer|'+button.id);
+ return keys;
 }
 
 function pill(ctx,x,y,w,h,r,fill){ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fillStyle=fill;ctx.fill();}
@@ -169,16 +206,17 @@ export function mountReplayOverlay(){
  Object.assign(layer.style,{position:'fixed',inset:'0',pointerEvents:'none',zIndex:'71',display:'none'});
  document.body.append(layer);
  const ctx=canvas.getContext('2d');
- let model=null,scene=null,L=null,hover=null,raf=0;
+ let model=null,scene=null,L=null,hover=null,focus=null,raf=0,down=null;
  const scrolls=new Map();
  const containers={};
- const hoverable=new WeakMap();
  function defineOpen(el){Object.defineProperty(el,'open',{configurable:true,get(){return !layer.hidden&&layer.dataset.dialog===el.dataset.dialog;}});}
  function container(kind,id){
   if(containers[kind])return containers[kind];
   const el=document.createElement('div');
   el.id=id;el.dataset.dialog=kind;el.className='canvas-dialog';
-  el.style.cssText='position:absolute;inset:0;pointer-events:none;';
+  // The container covers the screen so taps on the panel and the scrim
+  // reach the layer handlers; the canvas itself stays pointer-transparent.
+  el.style.cssText='position:absolute;inset:0;pointer-events:auto;';
   if(kind!=='progress')el.setAttribute('role','dialog');
   el.setAttribute('aria-modal','true');
   defineOpen(el);
@@ -204,11 +242,21 @@ export function mountReplayOverlay(){
   ctx.fillStyle='#00000000';ctx.clearRect(0,0,window.innerWidth,window.innerHeight);
   ctx.save();ctx.translate(L.px,L.py);ctx.scale(L.sx,L.sy);
   setStageTextMode(ctx,document.body.dataset.screenMode||'native');
-  const focusId=focusKey();
-  drawOverlay(ctx,L,{...model,uiStyle:document.body.dataset.uiStyle},scene,{hover,focus:focusId});
+  drawOverlay(ctx,L,{...model,uiStyle:document.body.dataset.uiStyle},scene,{hover,focus});
   ctx.restore();
+  // Painted hit rects for the test fixture (layout coordinates, scroll
+  // already applied): a tap point is px + x*sx, py + y*sy.
+  const items=[];
+  for(const item of scene.items){
+   if(item.kind==='historyRow'){
+    items.push({key:'play|'+item.row.id,rect:item.drawPlay});
+    if(item.drawDownload)items.push({key:'download|'+item.row.id,rect:item.drawDownload});
+   }else if(item.kind==='more')items.push({key:'more',rect:item.drawRect});
+   else if(item.kind==='chip')items.push({key:item.group+'|'+item.option.id,rect:item.drawRect});
+  }
+  canvas.dataset.overlayScene=JSON.stringify({px:L.px,py:L.py,sx:L.sx,sy:L.sy,
+   close:scene.close,footer:scene.footer.map(b=>({key:'footer|'+b.id,rect:b.rect})),items});
  }
- function focusKey(){const a=document.activeElement;if(!a||!layer.contains(a))return null;return a.dataset.hover||a.id||null;}
  function queue(){if(!raf)raf=requestAnimationFrame(draw);}
  function currentScroll(){
   if(!model)return 0;
@@ -217,37 +265,15 @@ export function mountReplayOverlay(){
   return sc?sc.scrollTop:0;
  }
  function clearHover(){if(hover){hover=null;queue();}}
- function makeButton(dataset,ariaLabel,onClick){
-  const b=document.createElement('button');b.type='button';
-  for(const [k,v] of Object.entries(dataset))b.dataset[k]=v;
-  b.setAttribute('aria-label',ariaLabel);
-  b.style.cssText='position:absolute;opacity:0;padding:0;margin:0;min-width:0;min-height:0;border:0;background:transparent;pointer-events:auto;z-index:1';
-  b.addEventListener('click',onClick);
-  b.addEventListener('pointerenter',e=>{if(e.pointerType==='mouse'){hover=b.dataset.hover;queue();}});
-  b.addEventListener('pointerleave',()=>{if(hover===b.dataset.hover){hover=null;queue();}});
-  b.addEventListener('focus',()=>{queue();});
-  b.addEventListener('blur',()=>{queue();});
-  hoverable.set(b,b.dataset.hover);return b;
- }
+
  function syncDom(){
   const el=containers[model.kind];
   layer.dataset.dialog=model.kind;layer.hidden=false;
   for(const [kind,node] of Object.entries(containers))if(kind!==model.kind)node.style.display='none';
   el.style.display='block';el.setAttribute('aria-label',model.title??'');
-  // Close button. Keep the historic ids so existing hooks and tests can
-  // find the overlay's close button the same way they found the dialog's.
-  let close=el.querySelector('.replay-overlay-close');
-  if(scene.close){
-   if(!close){
-    close=makeButton({hover:'close'},'閉じる',()=>model.onClose?.());
-    close.className='replay-overlay-close';
-    if(model.kind==='history')close.id='replay-history-dialog-close';
-    else if(model.kind==='export')close.id='replay-export-close';
-    el.append(close);
-   }
-   place(close,scene.close);close.style.display='';
-  }else if(close)close.style.display='none';
-  // Scroll body.
+  // Scroll body: an empty lane whose height is the content height, so the
+  // list scrolls natively. Rows, chips and footer actions are painted on
+  // Canvas and hit-tested in the layer handlers, not DOM buttons.
   let sc=el.querySelector('.replay-overlay-scroll'),lane=sc?.querySelector('.replay-overlay-lane');
   if(!sc){
    sc=document.createElement('div');sc.className='replay-overlay-scroll';
@@ -259,64 +285,21 @@ export function mountReplayOverlay(){
   }
   place(sc,scene.viewport);
   lane.style.height=scene.contentHeight*L.sy+'px';
-  // Build lane children for the current scene (lists are small; rebuild keeps DOM simple).
-  const keepScroll=scrolls.get(model.kind)??0;
-  lane.replaceChildren();
-  const [vx,vy]=scene.viewport;
-  const placeLocal=(node,[x,y,w,h])=>{Object.assign(node.style,{left:x*L.sx+'px',top:y*L.sy+'px',width:w*L.sx+'px',height:h*L.sy+'px'});};
-  for(const item of scene.content){
-   if(item.kind==='historyRow'){
-    const id=item.row.id;
-    const play=makeButton({hover:'play|'+id,replayId:id},item.row.ariaPlay??('リプレイ '+(item.row.main??'')),()=>model.onAction?.('play',id));
-    play.className='replay-history-play';
-    placeLocal(play,item.play);lane.append(play);
-    if(item.download){
-     const dl=makeButton({hover:'download|'+id,replayId:id},item.row.ariaDownload??'リプレイを書き出す',()=>model.onAction?.('download',id));
-     dl.className='replay-download-icon';dl.innerHTML='';
-     placeLocal(dl,item.download);lane.append(dl);
-    }
-   }else if(item.kind==='more'){
-    const more=makeButton({hover:'more'},'さらに表示',()=>model.onAction?.('more'));
-    more.className='replay-history-more';more.id='replay-history-dialog-more';
-    placeLocal(more,item.rect);lane.append(more);
-   }else if(item.kind==='chip'){
-    const key=item.group+'|'+item.option.id;
-    const chip=makeButton({hover:key,exportGroup:item.group,exportValue:item.option.id},item.option.aria??item.option.label,()=>model.onAction?.('toggle',key));
-    chip.className='replay-export-option';
-    const attr=item.group==='aspect'?'data-export-aspect':item.group==='hud'?'data-export-hud':'data-export-quality';
-    chip.setAttribute(attr,item.option.id);
-    chip.setAttribute('aria-pressed',String(Boolean(item.option.selected)));
-    placeLocal(chip,item.rect);lane.append(chip);
-   }
-  }
-  // Footer buttons.
-  let foot=el.querySelector('.replay-overlay-foot');
-  if(scene.footer.length){
-   if(!foot){foot=document.createElement('div');foot.className='replay-overlay-foot';foot.style.cssText='position:absolute;inset:0;pointer-events:none';el.append(foot);}
-   foot.replaceChildren();
-   for(const button of scene.footer){
-    const b=makeButton({hover:'footer|'+button.id,action:button.id},button.aria??button.label,()=>model.onAction?.(button.id));
-    if(button.id==='start')b.id='replay-export-start';else if(button.id==='cancel')b.id='replay-export-cancel';else if(button.id==='abort')b.id='replay-export-abort';
-    b.className='replay-overlay-action'+(button.primary?' primary':'');b.dataset.hover='footer|'+button.id;
-    place(b,button.rect);foot.append(b);
-   }
-  }else if(foot)foot.remove();
   // Keep/restore scroll position per dialog.
   if(model.kind==='history'&&model.resetScroll){sc.scrollTop=0;model.resetScroll=false;scrolls.set(model.kind,0);}
   else{sc.scrollTop=scrolls.get(model.kind)??0;}
   if(!el._scrollBound){el._scrollBound=true;sc.addEventListener('scroll',()=>{scrolls.set(model.kind,sc.scrollTop);}, {passive:true});}
-  // Hidden a11y text mirrors for tests/reader state.
+  // Hidden a11y text mirror for reader state.
   let detail=el.querySelector('#replay-export-detail');
   if(model.kind==='export'){
    if(!detail){detail=document.createElement('p');detail.id='replay-export-detail';detail.className='sr-only';el.append(detail);}
    detail.textContent=model.detail??'';
-   if(model.buttons?.some(b=>b.id==='start')){const start=el.querySelector('#replay-export-start');if(start)start.classList.add('primary');}
   }
  }
  function show(nextModel){
   model=nextModel;
-  if(!model){layer.hidden=true;layer.dataset.dialog='';canvas.style.display='none';return;}
-  layer.hidden=false;canvas.style.display='block';
+  if(!model){layer.hidden=true;layer.dataset.dialog='';canvas.style.display='none';focus=null;hover=null;return;}
+  layer.hidden=false;canvas.style.display='block';focus=null;hover=null;
   if(model.kind&&!containers[model.kind]){
    container(model.kind,model.kind==='history'?'replay-history-dialog':model.kind==='export'?'replay-export-dialog':'replay-export-progress');
   }
@@ -325,11 +308,59 @@ export function mountReplayOverlay(){
   draw();
  }
  function close(){show(null);}
+ function activate(key){
+  if(!key||!model)return;
+  if(key==='close'){model.onClose?.();return;}
+  if(key.startsWith('footer|')){model.onAction?.(key.slice(7));return;}
+  if(key==='more'){model.onAction?.('more');return;}
+  if(key.startsWith('play|')){model.onAction?.('play',key.slice(5));return;}
+  if(key.startsWith('download|')){model.onAction?.('download',key.slice(9));return;}
+  model.onAction?.('toggle',key);
+ }
+ function hitAt(clientX,clientY){
+  if(!model||!scene||!L)return null;
+  return overlayHit(scene,(clientX-L.px)/L.sx,(clientY-L.py)/L.sy);
+ }
+ // Canvas-owned input on the layer (events bubble up from the container
+ // and the scroll div): a tap activates the painted control, a drag scrolls
+ // natively and cancels the tap. Tab cycles the virtual focus while the
+ // overlay is open; Enter/Space activates it.
+ layer.addEventListener('pointerdown',e=>{
+  if(!model)return;
+  down={x:e.clientX,y:e.clientY,at:performance.now(),id:e.pointerId};
+ });
+ layer.addEventListener('pointermove',e=>{
+  if(!model||e.pointerType!=='mouse')return;
+  const key=hitAt(e.clientX,e.clientY);
+  if(key!==hover){hover=key;queue();}
+ });
+ layer.addEventListener('pointerup',e=>{
+  if(!down||down.id!==e.pointerId)return;
+  const was=down;down=null;
+  if(!model)return;
+  if(Math.hypot(e.clientX-was.x,e.clientY-was.y)>12||performance.now()-was.at>600)return;
+  activate(hitAt(e.clientX,e.clientY));
+ });
+ layer.addEventListener('pointercancel',()=>{down=null;});
+ layer.addEventListener('pointerleave',()=>{if(hover){hover=null;queue();}});
  window.addEventListener('resize',()=>{if(!model)return;L=layout();if(!L)return;scene=overlayScene(L,model,currentScroll()/L.sy);syncDom();queue();});
  document.addEventListener('keydown',e=>{
-  if(e.key!=='Escape'||!model||e.defaultPrevented)return;
-  if(model.kind==='progress'){e.preventDefault();model.onAction?.('abort');return;}
-  e.preventDefault();model.onClose?.();
+  if(!model||e.defaultPrevented)return;
+  if(e.key==='Escape'){
+   if(model.kind==='progress'){e.preventDefault();model.onAction?.('abort');return;}
+   e.preventDefault();model.onClose?.();return;
+  }
+  if(e.key==='Tab'&&scene){
+   e.preventDefault();
+   const keys=overlayFocusKeys(scene);
+   if(!keys.length)return;
+   const at=keys.indexOf(focus);
+   focus=keys[(at+(e.shiftKey?-1:1)+keys.length)%keys.length];
+   queue();return;
+  }
+  if((e.key==='Enter'||e.key===' ')&&focus){
+   e.preventDefault();activate(focus);
+  }
  },true);
  return {show,close,render:show,get open(){return Boolean(model);},get kind(){return model?.kind??null;}};
 }

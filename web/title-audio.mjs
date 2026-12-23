@@ -1,103 +1,137 @@
 import {audioPreferences} from './audio-preferences.mjs';
 import {drawStageText} from './glyph-stage.mjs';
+import {uiStageViewport} from './picker-stage.mjs';
 
 // TITLE.draw.sub and UI.slider. Canvas has positive Y down; Scratch has it up.
 const rows={music:126,sfx:160};
 const track={left:-90,right:60,pad:10};
 const trackWidth=track.right-track.left, hitWidth=trackWidth+track.pad*2;
-export function mountTitleAudio(root,queue){
- const controls=[...root.querySelectorAll('[data-title-volume]')].map(area=>({
-  area,channel:area.dataset.titleVolume,
-  button:area.querySelector('button'),slider:area.querySelector('input'),
- }));
- let enabled=false,expanded=null,grasp=null,touch=null,hover=null;
- function show(channel){
-  expanded=channel;
-  for(const {channel:kind,button,slider} of controls){
-   const open=enabled&&channel===kind;
-   button.setAttribute('aria-expanded',String(open));
-   slider.hidden=!open;
-  }
-  queue();
+// Hit rects in the stage coordinates audioPanel.draw uses. The pill is the
+// whole UI.easyButton(-80,Y,320,30) rectangle; the slider hit region is 20
+// units high and wider than its track.
+const pillRect=channel=>{const y=rows[channel];return [-240,y-15,320,30];};
+const sliderRect=channel=>{const y=rows[channel];return [-100,y-14,170,20];};
+const inRect=([x,y,w,h],px,py)=>px>=x&&px<=x+w&&py>=y&&py<=y+h;
+export function titleVolumeValueAt(stageX){
+ return Math.min(100,Math.max(0,Math.round((stageX-track.left)/trackWidth*100)));
+}
+// Canvas CSS-pixel rects for the volume pills and sliders, for the test
+// fixture (same mapping the title stage uses to paint them).
+export function titleVolumeLayout(w,h,mode='scratch'){
+ const {width,height,sx,sy}=uiStageViewport(w,h,mode);
+ const cornerX=(width-480)/2,cornerY=(height-360)/2;
+ const toCss=(x,y)=>({x:w/2+(x-cornerX)*sx,y:h/2+(y+cornerY)*sy});
+ const out={};
+ for(const channel of Object.keys(rows)){
+  const [px,py,pw,ph]=pillRect(channel),[sx_,sy_,sw,sh]=sliderRect(channel);
+  const p0=toCss(px,py),p1=toCss(px+pw,py+ph),s0=toCss(sx_,sy_),s1=toCss(sx_+sw,sy_+sh);
+  out[channel]={pill:{x:p0.x,y:p0.y,w:p1.x-p0.x,h:p1.y-p0.y},
+   slider:{x:s0.x,y:s0.y,w:s1.x-s0.x,h:s1.y-s0.y}};
  }
- function pointSlider(slider,event){
-  const {left,width}=slider.getBoundingClientRect();
-  if(width)audioPreferences.set(slider.dataset.channel,(((event.clientX-left)/width)*hitWidth-track.pad)/trackWidth*100);
- }
- for(const {channel,area,button,slider} of controls){
-  slider.value=audioPreferences.get(channel);
-  area.addEventListener('pointerenter',event=>{
-   if((event.pointerType==='mouse'||event.pointerType==='pen')&&!grasp){touch=null;hover=channel;show(channel);}
-  });
-  area.addEventListener('pointerleave',event=>{
-   if((event.pointerType==='mouse'||event.pointerType==='pen')&&!grasp){
-    hover=null;
-    if(!area.contains(document.activeElement)||!document.activeElement.matches(':focus-visible'))show(touch);
-   }
-  });
-  button.addEventListener('pointerdown',event=>{
-   if(event.pointerType==='touch')touch=expanded===channel?null:channel;
-  });
-  button.addEventListener('click',event=>{
-   if(event.detail===0){touch=expanded===channel?null:channel;show(touch);}
-   else if(event.pointerType==='touch'||!hover)show(touch);
-  });
-  area.addEventListener('focusout',event=>{
-   if(!area.contains(event.relatedTarget)&&expanded===channel&&hover!==channel&&touch!==channel)show(null);
-  });
-  slider.addEventListener('pointerdown',event=>{
-   if(event.button!==0||grasp)return;
-   event.preventDefault();
-   grasp={id:event.pointerId,slider};
-   slider.setPointerCapture(event.pointerId);
-   pointSlider(slider,event);
-  });
-  slider.addEventListener('pointermove',event=>{
-   if(grasp?.id===event.pointerId&&grasp.slider===slider)pointSlider(slider,event);
-  });
-  for(const type of ['pointerup','pointercancel','lostpointercapture'])slider.addEventListener(type,event=>{
-   if(grasp?.id!==event.pointerId||grasp.slider!==slider)return;
-   grasp=null;
-   if(event.pointerType==='mouse'||event.pointerType==='pen'){
-    const over=controls.find(({area:element})=>element.contains(document.elementFromPoint(event.clientX,event.clientY)));
-    hover=over?.channel??null;show(hover);
-   }
-  });
-  slider.addEventListener('wheel',event=>{
-   if(expanded!==channel||!event.deltaY)return;
-   event.preventDefault();
-   audioPreferences.set(channel,audioPreferences.get(channel)-Math.sign(event.deltaY));
-  },{passive:false});
-  slider.addEventListener('input',()=>audioPreferences.set(channel,Number(slider.value)));
-  audioPreferences.subscribe((kind,value)=>{if(kind===channel){slider.value=value;queue();}});
- }
- const position=(el,left,top,width,height)=>{
-  for(const [name,value] of Object.entries({left,top,width,height})){
-   const px=value+'px';if(el.style[name]!==px)el.style[name]=px;
-  }
- };
+ return out;
+}
+
+export function mountTitleAudio(queue){
+ let enabled=false,expanded=null,grasp=null,touch=null,hover=null,focused=null;
+ function show(channel){expanded=channel;queue();}
+ // The DOM version had no focusin handler: focusing a pill never opens it.
+ // Focus only blocks the collapse on pointer-leave, and Enter toggles the
+ // touch state and shows it outright, focus or not.
+ const focusHolds=()=>focused!==null;
  return {
-  layout(x,y,sx,sy,showControls){
-   if(enabled!==showControls){enabled=showControls;touch=null;hover=null;grasp=null;show(null);}
-   for(const {channel,area,button,slider} of controls){
-    area.hidden=!enabled;
-    if(!enabled)continue;
-    // UI.easyButton(-80,Y,320,30): original whole rectangle, even when collapsed.
-    position(area,x-240*sx,y+(rows[channel]-15)*sy,320*sx,30*sy);
-    position(button,0,0,320*sx,30*sy);
-    // UI.slider's hit region is 20 units high and wider than its track.
-    position(slider,(240+track.left-track.pad)*sx,sy,hitWidth*sx,20*sy);
+  get expanded(){return expanded;},
+  layout(showControls){
+   if(enabled!==showControls){enabled=showControls;touch=null;hover=null;grasp=null;focused=null;show(null);}
+  },
+  // Stage-coordinate hit test: the slider first (it sits inside the pill's
+  // rectangle), then the pill.
+  hit(x,y){
+   if(!enabled)return null;
+   for(const channel of Object.keys(rows)){
+    if(expanded===channel&&inRect(sliderRect(channel),x,y))return {channel,part:'slider'};
+    if(inRect(pillRect(channel),x,y))return {channel,part:'pill'};
+   }
+   return null;
+  },
+  pointerMove(x,y,pointerType){
+   if(grasp){audioPreferences.set(grasp,titleVolumeValueAt(x));queue();return;}
+   if(pointerType!=='mouse')return;
+   const hit=this.hit(x,y),next=hit?.channel??null;
+   if(next===hover)return;
+   hover=next;
+   if(hover)show(hover);
+   else if(!focusHolds())show(touch);
+  },
+  pointerDown(x,y,pointerType){
+   const hit=this.hit(x,y);
+   if(!hit)return false;
+   if(hit.part==='slider'){
+    grasp=hit.channel;
+    audioPreferences.set(hit.channel,titleVolumeValueAt(x));
+    queue();
+    return true;
+   }
+   // A touch tap toggles the pill (the DOM button's pointerdown + click);
+   // a mouse tap is already open through hover, so it needs no toggle.
+   if(pointerType==='touch')touch=expanded===hit.channel?null:hit.channel;
+   return true;
+  },
+  pointerUp(x,y,pointerType){
+   if(grasp){
+    grasp=null;
+    if(pointerType==='mouse'||pointerType==='pen'){
+     const hit=this.hit(x,y);hover=hit?.channel??null;show(hover);
+    }else queue();
+    return;
+   }
+   if(pointerType==='touch'){
+    const hit=this.hit(x,y);
+    if(hit?.part==='pill')show(touch);
    }
   },
-  draw(ctx){
-   for(const {channel,button,slider} of controls){
+  pointerCancel(){grasp=null;queue();},
+  pointerLeave(){
+   if(hover===null)return;
+   hover=null;
+   if(!focusHolds())show(touch);
+  },
+  wheel(x,y,deltaY){
+   const hit=this.hit(x,y);
+   if(!hit||hit.part!=='slider'||!deltaY)return false;
+   audioPreferences.set(hit.channel,audioPreferences.get(hit.channel)-Math.sign(deltaY));
+   return true;
+  },
+  // Keyboard focus on the title canvas: focusing a pill keeps its channel
+  // open on pointer-leave (the DOM version's focusout guard); Enter/Space
+  // on a pill toggles it, arrows on a slider step it by one.
+  focus(focusId){
+   focused=focusId==='music'||focusId==='music-slider'?'music':
+    focusId==='sfx'||focusId==='sfx-slider'?'sfx':null;
+  },
+  blur(){
+   const channel=focused;focused=null;
+   if(channel&&expanded===channel&&hover!==channel&&touch!==channel)show(null);
+  },
+  activate(focusId){
+   if(focusId!=='music'&&focusId!=='sfx')return false;
+   touch=expanded===focusId?null:focusId;
+   show(touch);
+   return true;
+  },
+  adjust(focusId,delta){
+   const channel=focusId==='music-slider'?'music':focusId==='sfx-slider'?'sfx':null;
+   if(!channel||expanded!==channel)return false;
+   audioPreferences.set(channel,audioPreferences.get(channel)+delta);
+   return true;
+  },
+  draw(ctx,focusId){
+   for(const channel of Object.keys(rows)){
     const y=rows[channel],open=expanded===channel;
     ctx.save();
     ctx.lineCap='round';ctx.lineWidth=30;ctx.strokeStyle='#aaccff';
     ctx.beginPath();ctx.moveTo(-220,y);ctx.lineTo(open?70:-120,y);ctx.stroke();
     drawStageText(ctx,channel.toUpperCase(),-140,y,14,105,'right');
-    const focus=element=>document.activeElement===element&&element.matches(':focus-visible');
-    if(focus(button)){
+    if(focusId===channel){
      ctx.strokeStyle='#4a48ae';ctx.lineWidth=1.5;ctx.strokeRect(-234,y-14,108,28);
     }
     if(open){
@@ -107,7 +141,7 @@ export function mountTitleAudio(root,queue){
      ctx.fillStyle='#6666ff';ctx.beginPath();ctx.arc(sliderX,y-4,6,0,Math.PI*2);ctx.fill();
      ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(sliderX,y-4,4,0,Math.PI*2);ctx.fill();
      drawStageText(ctx,String(value),-15,y+6,8,40,'center');
-     if(focus(slider)){
+     if(focusId===channel+'-slider'){
       ctx.strokeStyle='#4a48ae';ctx.lineWidth=1.5;ctx.strokeRect(-100,y-14,170,20);
      }
     }
