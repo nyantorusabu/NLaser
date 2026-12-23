@@ -68,6 +68,11 @@ test('store Map row shows Package chips and the hover import icon wins the hit t
  assert.equal(chips.length,2);
  assert.equal(chips[0].name,'@OKIGUMO-K,');
  assert.equal(chips[1].name,'@MANAPP');
+ // Chips are a list of Package names, not Map rows: no fill, so the
+ // variantRow paint path (small left-aligned text) runs instead of the
+ // generic centered row.
+ assert.ok(chips.every(c=>!c.fill));
+ assert.ok(chips.every(c=>c.variantRow!==undefined));
  const icon=segments.content.find(i=>i.id==='import-project-'+a.key);
  assert.ok(icon);
  assert.equal(icon.importIcon,'download');
@@ -100,6 +105,14 @@ test('store Package view lists one row per Package and the detail replaces the l
  assert.deepEqual(segments.content.filter(i=>i.id?.startsWith('package-')).map(i=>i.id),
   ['package-scratch:611841091','package-scratch:621217909']);
  assert.equal(segments.content.find(i=>i.id==='view-toggle').name,'表示：Package');
+ // A Package row carries the group (not a project): the group paint path
+ // draws the representative Map's thumbnail with left-aligned text,
+ // instead of the generic centered row. The row keeps its fill.
+ const first=segments.content.find(i=>i.id==='package-scratch:611841091');
+ assert.ok(first.group!==undefined);
+ assert.equal(first.project,undefined);
+ assert.equal(first.fill,'#e6efff');
+ assert.equal(first.detail,'@OKIGUMO-K、Scratch、1譜面');
  const detail=nyaddonScene(L,storeSpec({matches:[{...a,variants:[b]}],detail:{kind:'map',row:{...a,variants:[b]}}}),storeCallbacks());
  assert.ok(detail.content.some(i=>i.id==='detail-back'));
  assert.equal(detail.content.filter(i=>i.id?.startsWith('detail-import-')).length,2);

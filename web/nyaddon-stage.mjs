@@ -93,7 +93,7 @@ function scene(L,S,callbacks){
     if(!line.length)return;
     let x=m;
     for(const chip of line){
-     block(content,'chip-'+chip.row.key,chip.name,[x,y,chip.w,chipH],{fill:palette.header,
+     block(content,'chip-'+chip.row.key,chip.name,[x,y,chip.w,chipH],{
       act:()=>callbacks.import(chip.row),disabled:S.importing});
      Object.assign(content.at(-1),{variantRow:chip.row,onSwipe:()=>callbacks.import(chip.row)});
      x+=chip.w+chipGap;
@@ -600,6 +600,15 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
    if(highlighted&&!obj.disabled){ctx.strokeStyle=palette.purple;ctx.lineWidth=2;ctx.strokeRect(x+2,y+2,w-4,h-4);}
    ctx.globalAlpha=1;return;
   }
+  // A Package chip under a merged Map card is a list of Package names,
+  // not a Map row: no fill, small left-aligned text, so it never reads
+  // as a thin empty Map row. Tap and swipe still import that Package.
+  if(obj.variantRow){
+   const pad=8*u;
+   glyph(ctx,trim(obj.name,Math.max(2,Math.floor((w-2*pad)/(10*u*.63)))),x+pad,y+h/2,10*u,w-2*pad,'left',palette.muted);
+   if(highlighted&&!obj.disabled){ctx.strokeStyle=palette.purple;ctx.lineWidth=2;ctx.strokeRect(x+2,y+2,w-4,h-4);}
+   ctx.globalAlpha=1;return;
+  }
   if(obj.project){
    const project=obj.project,pad=10*u;
    const {lines,summary,parent,lineHeight,artworkH}=obj,artworkW=artworkH*4/3;
@@ -618,6 +627,20 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
     for(const [i,line] of summary.entries())glyph(ctx,line,left,authorY+16*u+i*13*u,10*u,avail,'left',palette.ink);
     glyph(ctx,activityLabel(project,S.sortMode),left,authorY+16*u+summary.length*13*u,10*u,avail,'left',palette.muted);
    }
+   if(highlighted&&!obj.disabled){ctx.strokeStyle=palette.purple;ctx.lineWidth=2;ctx.strokeRect(x+2,y+2,w-4,h-4);}
+   ctx.globalAlpha=1;return;
+  }
+  // A Package row is one row per Package: the representative Map's
+  // thumbnail and left-aligned name/detail, like a Map card, instead of
+  // the generic centered row.
+  if(obj.group){
+   const group=obj.group,pad=10*u;
+   const rep=group.rows?.[0];
+   const artworkH=h-2*pad,artworkW=artworkH*4/3;
+   if(rep)drawArt(rep.thumbnail,x+pad,y+pad,artworkW,artworkH);
+   const left=x+artworkW+2*pad,avail=w-(left-x)-pad;
+   glyph(ctx,trim(obj.name,Math.max(2,Math.floor(avail/(15*u*.63)))),left,y+pad+17*u/2,15*u,avail,'left',palette.ink);
+   if(obj.detail)glyph(ctx,trim(obj.detail,Math.max(2,Math.floor(avail/(11*u*.63)))),left,y+pad+17*u+13*u/2,11*u,avail,'left',palette.muted);
    if(highlighted&&!obj.disabled){ctx.strokeStyle=palette.purple;ctx.lineWidth=2;ctx.strokeRect(x+2,y+2,w-4,h-4);}
    ctx.globalAlpha=1;return;
   }
