@@ -1315,3 +1315,21 @@ to main — main stays `3ffadb9`):
   song-audio-grouping x2), 235 skipped — 4 fewer tests/passes than the
   c6cac23 baseline (692/455/2/235), exactly the deleted glitch tests.
   `git diff --check` clean.
+  Publish: the cb2db0b-only pin was superseded before it was published —
+  the settings and play-HUD agents landed on top of cb2db0b first
+  (d917310 settings top-pack, b5003fa HUD original positions), and the
+  live pin went to b5003fa instead (NHub 3f76939, verified live
+  2026-12-23 15:2x JST: ne-build.json gameCommit b5003fa, /play/013/
+  HTTP 200). Pinning cb2db0b at that point would have rolled the live
+  site back, so no separate cb2db0b pin was made. The glitch removal
+  (83181cc + cb2db0b) is live as part of b5003fa. Re-verification of the
+  pushed cb2db0b by the replacement agent: title subset 14 pass / 0 fail
+  / 3 skipped; full node suite on a fresh clone with a faithful dist
+  688 tests, 449 pass, 4 fail (2 pre-existing song-audio-grouping +
+  1 known title-landing timing flake, passes on rerun + 1 core.test
+  artifact of the hand-assembled dist, 6/6 in the working tree),
+  235 skipped; `node tools/package.mjs` exit 0; `git diff --check`
+  clean; zero title-glitch references remain; src/ identical to
+  c6cac23 (cargo 35/35 from c6cac23 stands). Oracle cargo/build
+  re-verification was blocked: ssh-2.nyaitter.jp unreachable, egress
+  proxy resetting connections (4 attempts, 2026-12-23 15:20 JST).
