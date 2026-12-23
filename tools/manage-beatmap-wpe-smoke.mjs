@@ -68,9 +68,9 @@ try{
  await p.touchscreen.tap(header.x+header.width*.8,header.y+header.height*.52);
  await p.getByRole('group',{name:'Package一覧',exact:true}).waitFor();
  assert.equal(await p.locator('#pick-back').isHidden(),true);
- await tap('Manage Package');await heading('Manage Package');
+ await tap('Manage Packageを開く');await heading('Manage Package');
  await tap('Package一覧に戻る');await p.getByRole('group',{name:'Package一覧',exact:true}).waitFor();
- await tap('Manage Package');await heading('Manage Package');
+ await tap('Manage Packageを開く');await heading('Manage Package');
  await tap('選択して削除');await tap('Package A');await tap('削除');await heading('削除の確認');
  await tap('キャンセル');await heading('選択して削除');assert.ok((await storage()).packs.includes('local:a'));
  await tap('削除');await tap('削除する');await heading('Manage Package');

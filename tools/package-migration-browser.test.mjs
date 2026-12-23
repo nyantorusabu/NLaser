@@ -79,7 +79,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' transfers a Package,
  const apply=async()=>{await port('apply').click();await port('reload').waitFor({state:'visible'});};
  const arrive=async expected=>page.waitForFunction(message=>document.querySelector('#migration-profile-summary').textContent.includes(message),expected,{polling:25});
  await init(old);
- await click('Manage Package');await wait('nyaddon');
+ await click('Manage Packageを開く');await wait('nyaddon');
  await page.locator('#project').setInputFiles({name:'Moving Pack.'+(engine==='WPE WebKit'?'rmpack':'zip'),buffer:archive,mimeType:'application/zip'});
  await wait('songs');await click('Migrating Song');await wait('difficulty');await settings('files');
  await page.locator('#music').setInputFiles({name:'new-override.wav',buffer:override,mimeType:'audio/wav'});

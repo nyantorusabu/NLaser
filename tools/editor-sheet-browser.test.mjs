@@ -53,7 +53,7 @@ test('bottom-sheet inspector: DOM audit, inline events, detents, scrub, timing',
  await boot();
  // Import the fixture pack, then reload (E5 strand workaround).
  await tap('EDIT');
- await tap('Manage Package');await phase('nyaddon');
+ await tap('Manage Packageを開く');await phase('nyaddon');
  await page.locator('#project').setInputFiles({name:'offset-grid.rlmap',mimeType:'application/json',
   buffer:await readFile(new URL('./fixtures/rustlaser-example.rlmap',import.meta.url))});
  await page.waitForTimeout(2000);

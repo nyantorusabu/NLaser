@@ -97,7 +97,7 @@ async function runSheetFixedLine(t,{width,height}){
  };
  await boot();
  await tap('EDIT');
- await tap('Manage Package');await phase('nyaddon');
+ await tap('Manage Packageを開く');await phase('nyaddon');
  await page.locator('#project').setInputFiles({name:'offset-grid.rlmap',mimeType:'application/json',
   buffer:await readFile(new URL('./fixtures/rustlaser-example.rlmap',import.meta.url))});
  await page.waitForTimeout(2000);

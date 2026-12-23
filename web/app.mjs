@@ -2631,13 +2631,6 @@ function showAll(from=phase,trigger=null){
    return launchChartEditor({title:'新しい曲',charts:[chart]},chart,'songs',{blank:true,title:'新しい曲'});
   });
   add.dataset.editId='add';items.push(add);
-  // Package management (import / delete / store) stays reachable from EDIT
-  // mode; normal play only shows Map rows.
-  const manage=pickerButton('Manage Package',()=>{
-   if(phase!=='songs'||!allOpen||filterDraft||pendingPickerLaunch||beginPickerEntry?.betweenBusy?.())return;
-   rememberAll();beatmapImport?.open();
-  });
-  manage.dataset.editId='manage';manage.setAttribute('aria-label','Manage Package');items.push(manage);
  }
  const restored=items.find(button=>button.dataset.mapKey===allKey);
  showPicker('ALL',items,'songs',from,trigger??restored??pickTitle,allFilterKey());
@@ -2798,7 +2791,7 @@ pickerBackButton?.addEventListener('click',()=>{
 // beside history opens the manager directly — one tap from songs or
 // difficulty, no detour through the old Pack list screen (removed
 // 2026-12-23; the handover memo said the floating PACKS button and the old
-// Pack list route go). Same direct open as the EDIT-mode Manage Package row.
+// Pack list route go).
 pickerPacks?.addEventListener('click',()=>{
  if(phase!=='songs'&&phase!=='difficulty'||pendingPickerLaunch||beginPickerEntry?.betweenBusy?.())return;
  rememberAll();beatmapImport?.open();
