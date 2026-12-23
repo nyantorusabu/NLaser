@@ -3191,3 +3191,109 @@ audio through the egress proxy, so boot never completes in tests
 that don't route the relay; the fixture-routed probe above boots
 fine), and the picker-adjacent failures are the same timeouts, not
 assertion mismatches.
+
+## Quality wave item 6 — Map import imports the whole Pack (2026-12-23 19:18–20:xx JST, NOT published)
+
+User 19:18 JST: "なんでMapをインポートしたらPackが丸ごとインポートされるんだよ".
+
+- Reproduction (confirmed before any fix, real code path, not a re-read):
+  Node, real `parseProject` of a fixture Scratch project ("Fixture
+  Pack": Map A row 0 EASY + Map B row 4 HARD, each with its own audio):
+  `groupSongs(parsed.charts)` — what `load()` stored — is `[Map A,
+  Map B]` (2 songs); `relayMapSong` with Map A's row only picks the
+  post-import view. Live relay cross-check:
+  `https://ne-api.nyaitter.jp/api/relay/maps?q=マシンガンポエムドール`
+  returns 12 scratch rows, e.g. project 1299549352
+  parent '楽曲パック Re:LASER' row 6045 — one Map inside a multi-Map
+  project, the shape the fixture reproduces.
+  Headless Chromium (playwright-core + chromium-1255, portrait
+  540×1170, relay + Scratch project + audio stubbed, revision = SHA-256
+  of the served project bytes): importing Map A from the store detail
+  screen stored pack `studio:123456` with songs `["Map A","Map B"]`
+  and fetched BOTH audios (`aaa…wav` and `bbb…wav`). Same via swipe
+  quick-import. Bug reproduced end to end.
+- Root cause (`web/app.mjs` `load()`, the single-Map import path):
+  `pack.songs` was `groupSongs(charts)` over ALL charts of the parsed
+  project, and `wantedMap` was used only for `relayMapSong` → the
+  post-import view (`showDifficulties`) plus edition/uploader metadata.
+  Audio prep (`preparePackAudio` / `preparePackageAudio`), `savePack`
+  and `pack.embeddedAudio` / `pack.remoteAudio` all took the
+  un-narrowed `parsed`, so the whole project persisted as one pack and
+  every Map in it appeared in the song list. The detail screen's import
+  action and the swipe quick-import were NOT passing the wrong thing —
+  both pass the single row with its `mapKey` correctly through
+  `actions.import` → `importProject` → `load(..., {wantedMap: entry})`;
+  `load()` itself never filtered. The whole-Package path was the only
+  one that behaved as designed, because it passes `wantedMap: null`.
+- Fix (commit `ecc11c1`, rebased onto origin HEAD `a1ae4ad`):
+  - New pure helper `narrowParsedToSong(parsed, song)` in
+    `web/map-release-proof.mjs`: keeps only the wanted song's charts,
+    its `embeddedAudio` rows, its `invalidAudio` rows, and its `maps`
+    entries (rmpack array keeps its indices, other entries undefined;
+    legacy maps object keeps only the wanted rows), so lookups by the
+    kept charts' original `songRow` still resolve. Kept charts are
+    kept as given — already carrying `nativeSourceIndex` /
+    `publicSourceOrdinal` — so Mod bindings that index the original
+    chart list keep working. Pack-level data (glyphs, MOD sprite
+    names, native Mod sources) is shared by the Package, not by one
+    Map, so it stays. Narrowing happens AFTER the chart mapping in
+    `load()`, never before it (narrowing first would shift the indices
+    `mod.chartIndex` matches against).
+  - `load()` computes `allSongs` / `wantedSong` / `singleParsed` before
+    building the pack: `pack.songs` is `[wantedSong]` for a single-Map
+    import, `pack.packageMaps` / `pack.embeddedAudio` /
+    `pack.remoteAudio` / audio prep / the "Map N件" message all use
+    `singleParsed`. `wantedMap: null` (import-all, file imports, no
+    wanted Map) never narrows — `singleParsed` is `parsed` there.
+  - Second defect found in the same `load()` tail, fixed in the same
+    commit: a store import routed the practice chart unconditionally
+    (`selectDifficulty(null, practice)` → `leavePicker()` sets phase
+    `idle`), and the Hub's CSS hides `#nyaddon` whenever the phase is
+    not `nyaddon`, so after ANY store import the user landed on a blank
+    playfield (verified by screenshot: only `game-field` visible, no
+    UI, no way back except reload) — contradicting the documented
+    "store imports stay in the Hub" intent. The practice chart is now
+    routed only when the import leaves the Hub (`if(!inManager)`), so
+    a store import stays in the Hub and back returns to the song list.
+    File imports still land on song select via `close()` + `showAll()`.
+- Regression tests: `tools/store-single-map-import.test.mjs` (5 Node
+  tests: two-Map Scratch narrowing; rmpack maps array + legacy maps
+  object + invalid-audio filtering; one-Map NODENOTE bundle kept whole;
+  kept `nativeSourceIndex` preserved; a wanted Map not in the Package
+  still fails) and `tools/store-single-map-import-browser.test.mjs`
+  (3 Chromium tests, 540×1170: detail import of Map A → stored songs
+  `['Map A']` and only Map A in the song list; swipe quick-import same;
+  Package detail import-all → stored `['Map A','Map B']` and both in
+  the song list — the legitimate path intact). Both audio files are
+  fetched for import-all; only Map A's audio for a single-Map import
+  (verified in the stub call log).
+- Verification: targeted Node subset (new + map-relay + nyaddon-canvas)
+  22 pass / 0 fail. Headless Chromium 3/3 pass (also 3/3 after the
+  rebase onto `a1ae4ad`). Full node suite with browser deps: 820
+  tests, 564 pass, 108 fail, 147 skipped — the failure set is
+  identical to a pristine `ca89153` baseline worktree run under the
+  same conditions (812 tests, 556 pass, 108 fail, 147 skipped): +8
+  tests (this item), +8 pass, 0 new failures. The 108 are pre-existing
+  and environmental (missing `@sparticuz/chromium` in
+  preview-check/node_modules, missing untracked
+  `tools/settings-canvas-helper.mjs` in this worktree, empty
+  original-index without RELASER_REFERENCE, Chromium timeouts under
+  VM load; known song-audio-grouping ×2 among them). `git diff
+  --check` clean. `node tools/package.mjs` exit 0 (web-dist rebuilt
+  by replicating the build.sh copy step without cargo; wasm unchanged,
+  no Rust changes). `sh build.sh` and `cargo test --locked` cannot run
+  on this VM (no cargo/rustc); Oracle via ssh-2.nyaitter.jp is still
+  unreachable via the egress proxy (banner-exchange timeout, retried
+  2026-12-23 ~19:20 and ~20:10 JST) — cover is the NHub deploy-run
+  build with the real WASM toolchain at publish time. Live-browser
+  confirmation of the fixed flow on the published build still owed
+  (parent to arrange).
+- Rebase: one content conflict in `web/app.mjs` (ndnt lane's
+  `ndnt-chart-v1` `sourceFormat`/`sourceKind` vs this fix's narrowing
+  block), resolved by keeping both sides — the ndnt branches plus the
+  narrowing. `ndnt-chart-v1` parsed (`maps:[{media:null,…}]`, charts
+  `songRow: 0`) narrows correctly: the single map entry is kept.
+- Publish: NOT published by this item — no NHub pin, no deploy. Commit
+  `ecc11c1` pushed to origin `muse/remediation-1222` only. Main stays
+  `3ffadb9`, legacy `013.nyaitter.jp` untouched. The coordinator
+  publishes once at the end.
