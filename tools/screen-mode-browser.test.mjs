@@ -1,4 +1,5 @@
 import {beatmapFixture} from './sb3-audio-fixture.mjs';
+import {titleVolumePoint} from './canvas-title-fixture.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -141,22 +142,32 @@ for(const [name,exe] of engines)test(name+' keeps browser pixel aspect and modal
   }
   assert.ok(matches(A),JSON.stringify({mode,selector,A,expected}));
  };
- const assertUniformResize=async(canvas,selectors,w,h)=>{
-  const measure=()=>page.evaluate(([canvas,selectors])=>{
-   // The probe lives in the isolated test context, not the app or CSS.
+ const assertUniformResize=async(canvas,w,h)=>{
+  // The Canvas title has no DOM controls to measure: the PRESS START point
+  // and the volume pill rects come from the same layout functions the app
+  // paints, normalised by the canvas unit exactly as the old DOM boxes were.
+  const labels=['start-point','music-pill','sfx-pill'];
+  const measure=()=>page.evaluate(async canvas=>{
    const box=document.querySelector(canvas).getBoundingClientRect(),u=Math.min(box.width/480,box.height/360);
-   return selectors.map(selector=>{
-    const r=document.querySelector(selector).getBoundingClientRect();
-    return [(r.x-box.x)/u,(r.y-box.y)/u,r.width/u,r.height/u];
-   });
-  },[canvas,selectors]);
+   const {titleVolumeLayout}=await import('/title-audio.mjs');
+   const {titleStartPoint}=await import('/title-stage.mjs');
+   const layout=titleVolumeLayout(window.innerWidth,window.innerHeight,document.body.dataset.screenMode);
+   const start=titleStartPoint(window.innerWidth,window.innerHeight,document.body.dataset.screenMode);
+   return [
+    [(start.x-box.x)/u,(start.y-box.y)/u,0,0],
+    ...['music','sfx'].map(channel=>{
+     const r=layout[channel].pill;
+     return [(r.x-box.x)/u,(r.y-box.y)/u,r.w/u,r.h/u];
+    }),
+   ];
+  },canvas);
   const waitFrames=()=>page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
   const before=await measure(),multiple=w>h ? .5 : 2;
   await page.setViewportSize({width:w*multiple,height:h*multiple});await waitFrames();
   const after=await measure();
-  for(let i=0;i<selectors.length;i++)for(let k=0;k<4;k++)
+  for(let i=0;i<labels.length;i++)for(let k=0;k<4;k++)
    assert.ok(Math.abs(before[i][k]-after[i][k])<.035,
-    JSON.stringify({selector:selectors[i],w,h,multiple,before:before[i],after:after[i]}));
+    JSON.stringify({label:labels[i],w,h,multiple,before:before[i],after:after[i]}));
   await page.setViewportSize({width:w,height:h});await waitFrames();
  };
  for(const [w,h] of sizes){
@@ -166,23 +177,23 @@ for(const [name,exe] of engines)test(name+' keeps browser pixel aspect and modal
    await page.goto(origin+'/?mode='+mode);
    await page.locator('#boot-loader').waitFor({state:'hidden',timeout:12000});
    assert.equal(await page.locator('body').getAttribute('data-screen-mode'),mode);
-   assert.equal(await page.locator('#start').isEnabled(),true);
+   assert.equal(await page.evaluate(()=>document.body.dataset.titleReady),'true');
    await page.waitForFunction(()=>window.canvasAxes['title:title-canvas:art']?.size>0);
    const expectedRatio=1;
    await checkCanvas('#title-canvas',w,h,mode);
    assert.ok((await axes('title:title-canvas:art')).every(x=>Math.abs(x-expectedRatio)<.006));
    const title=await page.locator('#title-canvas').boundingBox();
-   const volume=await page.locator('[data-title-volume="music"]').boundingBox();
+   const volume=(await titleVolumePoint(page,'music','pill')).rect;
    const volumeScaleY=Math.min(title.width/480,title.height/360);
    const titleLeft=title.x,titleBottom=title.y+title.height;
-   assert.ok(Math.abs(volume.x-titleLeft)<1&&Math.abs(volume.y+volume.height-titleBottom+39*volumeScaleY)<1,
+   assert.ok(Math.abs(volume.x-titleLeft)<1&&Math.abs(volume.y+volume.h-titleBottom+39*volumeScaleY)<1,
     JSON.stringify({mode,title,volume}));
    const shot=label=>process.env.RELASER_SCREENSHOTS&&page.screenshot({
     path:join(process.env.RELASER_SCREENSHOTS,`${name.replaceAll(' ','-')}-${w}x${h}-${mode}-${label}.png`),
    });
    await shot('title');
    assert.equal(await page.locator('#title-account').count(),0,'Account belongs only in settings');
-   if(mode==='native')await assertUniformResize('#title-canvas',['#start','[data-title-volume=music]','[data-title-volume=sfx]'],w,h);
+   if(mode==='native')await assertUniformResize('#title-canvas',w,h);
    const packName=`display-${w}x${h}-${mode}.sb3`;
    await page.getByRole('button',{name:'PRESS START',exact:true}).tap();await wait('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await wait('packs');
    await page.getByRole('button',{name:'Manage Package',exact:true}).tap();await wait('nyaddon');

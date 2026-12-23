@@ -59,10 +59,10 @@ for(const [engine,executablePath] of [['Chromium',process.env.RELASER_CHROMIUM_P
  });
  const phase=async name=>{
   try{await page.waitForFunction(p=>document.body.dataset.phase===p,name,{polling:30});}
-  catch(error){throw Error(JSON.stringify({want:name,remoteCalls,assets,logs,screen:await page.evaluate(()=>({phase:document.body.dataset.phase,status:document.querySelector('#nyaddon [role=status]').textContent,input:document.querySelector('.nya-id').value,button:document.querySelector('[data-nya=import-id]')?.disabled,progress:document.querySelector('#beatmap-import-progress').value}))}),{cause:error});}
+  catch(error){throw Error(JSON.stringify({want:name,remoteCalls,assets,logs,screen:await page.evaluate(()=>({phase:document.body.dataset.phase,status:document.querySelector('#nyaddon [role=status]').textContent,input:document.querySelector('.nya-id').value,button:JSON.parse(document.querySelector('#nyaddon canvas')?.dataset.nyaScene||'{}').items?.find(i=>i.id==='import-id')?.disabled,progress:document.querySelector('#beatmap-import-progress').value}))}),{cause:error});}
  };
  const btn=name=>page.getByRole('button',{name,exact:true});
- const ready=()=>page.waitForFunction(()=>document.getElementById('boot-loader').hidden&&!document.getElementById('start').disabled,null,{polling:30});
+ const ready=()=>page.waitForFunction(()=>document.getElementById('boot-loader').hidden&&document.body.dataset.titleReady==='true',null,{polling:30});
  const boot=page.getByRole('progressbar',{name:'読み込みの進捗'}),assetWait=async(len)=>{
   for(let i=0;i<500&&assets.length<len;i++)await new Promise(r=>setTimeout(r,25));
   assert.ok(assets.length>=len,JSON.stringify({want:len,assets,charts,logs,boot:await page.locator('#boot-message').textContent()}));
@@ -84,7 +84,7 @@ for(const [engine,executablePath] of [['Chromium',process.env.RELASER_CHROMIUM_P
  assert.equal(typeof resume,'function');
  const required=new Set(catalog.map(row=>row.audioAsset));
  assert.equal(await boot.evaluate(e=>e.max),5+catalog.length+required.size);
- assert.equal(await page.locator('#start').isDisabled(),true);
+ assert.equal(await page.evaluate(()=>document.body.dataset.titleReady==='true'),false);
  assert.equal(await boot.isVisible(),true);
  blocked=null;resume();await ready();
  assert.deepEqual(charts,['/api/original-catalogue']);

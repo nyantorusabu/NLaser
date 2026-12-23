@@ -73,7 +73,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' boots only when actu
   assert.equal(await progress.getAttribute('max'),'5');
   assert.equal(await boot.getByRole('status').textContent(),'Ne:Laserを読み込んでいます…');
   assert.equal(await progress.evaluate(e=>e.value),0);
-  assert.equal(await page.locator('#start').isDisabled(),true);
+  assert.equal(await page.evaluate(()=>document.body.dataset.titleReady==='true'),false);
 
   app();
   await expectProgress(total-2);
@@ -83,8 +83,17 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' boots only when actu
   wasm();
   await expectProgress(total-1);
   assert.equal(await boot.isVisible(),true);
-  assert.equal(await page.locator('#start').isDisabled(),true);
-  await page.locator('#start').evaluate(button=>button.click());
+  assert.equal(await page.evaluate(()=>document.body.dataset.titleReady==='true'),false);
+  // A tap on the title canvas during boot must do nothing: dispatch the
+  // pointer events directly (a real click would land on the boot loader).
+  await page.evaluate(()=>{
+   const c=document.querySelector('#title-canvas'),r=c.getBoundingClientRect();
+   const at={bubbles:true,cancelable:true,pointerId:1,pointerType:'mouse',
+    clientX:r.left+r.width/2,clientY:r.top+r.height/2,button:0};
+   c.dispatchEvent(new PointerEvent('pointerdown',at));
+   c.dispatchEvent(new PointerEvent('pointerup',at));
+  });
+  assert.equal(await page.evaluate(()=>document.body.dataset.titleReady==='true'),false);
   noUnexpectedRequests(requests);
   logo();
 
@@ -109,14 +118,14 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' boots only when actu
   await retry.waitFor();
   assert.equal(await retryBoot.getByRole('status').textContent(),'Ne:Laserを読み込めませんでした。');
   assert.equal(await retryPage.getByRole('progressbar').isVisible(),false);
-  assert.equal(await retryPage.locator('#start').isDisabled(),true);
+  assert.equal(await retryPage.evaluate(()=>document.body.dataset.titleReady==='true'),false);
   assert.deepEqual(await retryPage.evaluate(()=>window.titleDraws),[]);
 
   failedAsset='';
   await retry.click();
   await retryBoot.waitFor({state:'hidden'});
   await retryPage.waitForFunction(()=>window.titleDraws.some(frame=>frame.kind==='creator'));
-  assert.equal(await retryPage.locator('#start').isEnabled(),true);
+  assert.equal(await retryPage.evaluate(()=>document.body.dataset.titleReady),'true');
   assert.equal(await retryPage.locator('.entry').evaluate(e=>e.classList.contains('title-intro')),true);
   noUnexpectedRequests(requests);
  });
