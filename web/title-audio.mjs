@@ -105,8 +105,12 @@ export function mountTitleAudio(queue){
   // open on pointer-leave (the DOM version's focusout guard); Enter/Space
   // on a pill toggles it, arrows on a slider step it by one.
   focus(focusId){
+   // Moving keyboard focus off a channel collapses it, exactly like the
+   // DOM slider's focusout — unless hover or the touch toggle holds it.
+   const prev=focused;
    focused=focusId==='music'||focusId==='music-slider'?'music':
     focusId==='sfx'||focusId==='sfx-slider'?'sfx':null;
+   if(prev&&prev!==focused&&expanded===prev&&hover!==prev&&touch!==prev)show(null);
   },
   blur(){
    const channel=focused;focused=null;
