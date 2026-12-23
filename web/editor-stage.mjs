@@ -419,10 +419,11 @@ export function eventTrackRect(layout,track){
 // with a zero-size rect is not added. `state` carries the live model:
 // {style, mode, guideActive, previewing, confirming, saving,
 //  exportHidden, recordingBusy, canUndo, canRedo, selectedCount,
-//  recordingAvailable, eventCounts}. Sheets (meta, Mods, export, ...) are
-// docks beside the chart, not modals, so an open sheet does not disable
-// the toolbar. The export tool lives on layout.exportBox and is omitted
-// while no export callback is available (exportHidden).
+//  recordingAvailable, eventCounts, layerMode}. Sheets (meta, Mods,
+//  export, ...) are docks beside the chart, not modals, so an open
+//  sheet does not disable the toolbar. The export tool lives on
+//  layout.exportBox and is omitted while no export callback is
+//  available (exportHidden).
 export function editorHitTargets(layout,state={}){
  const {dock}=layout;
  const style=state.style??'ne013',classic=style==='re013',graph=style==='nodenote';
@@ -438,13 +439,13 @@ export function editorHitTargets(layout,state={}){
   // Stance A (refined deltas 1/7/8): one compact top bar (back, title,
   // BPM, timing badge slot, snap, Fine/Snap slot, save status, more),
   // the ruler row (bar ruler + guide), full-width lanes with a fixed
-  // judgement line, the 48 dp minimap interaction column, the event
-  // rail and the four-tool bottom bar. Transport is a compact strip
-  // above the toolbar, collapsed by default: only the slim expand
-  // affordance is a hit target until it is opened. Meta / inspect /
-  // Mods / export / recording live in the More sheet, not on the
-  // canvas. Note tools stay visibly disabled (not hidden) until timing
-  // is confirmed; Move always works.
+  // judgement line, the 48 dp minimap interaction column, the vertical
+  // event column beside Lane 1 and the four-tool bottom bar. Transport
+  // is a compact strip above the toolbar, collapsed by default: only
+  // the slim expand affordance is a hit target until it is opened.
+  // Meta / inspect / Mods / export / recording live in the More sheet,
+  // not on the canvas. Note tools stay visibly disabled (not hidden)
+  // until timing is confirmed; Move always works.
   const locked=Boolean(state.timingLocked);
   tool('back');tool('save',state.recordingBusy);tool('more');
   tool('bpm');slider('snap');tool('guide');
@@ -453,6 +454,10 @@ export function editorHitTargets(layout,state={}){
   // mode (delta 9) IS a hit target: tap toggles Snap/Fine, press-and-
   // hold is temporary Free for the current gesture.
   tool('snapMode');
+  // The column head (refined deltas 4/12): the Notes/Events layer
+  // lock and the Lock Notes toggle are always hit targets — they sit
+  // over the lanes, never under the grid.
+  tool('layerMode');tool('lockNotes');
   add('transportExpand','tool',dock.transportExpand);
   if(state.transportExpanded){
    tool('playHere');tool('playStart');tool('rate');
@@ -460,8 +465,8 @@ export function editorHitTargets(layout,state={}){
   }
   // Note sub-selector (refined delta 2): Tap | Hold | Slide pills
   // above the Note tool while it is active. They overlay the lanes
-  // bottom (as the expanded transport does) and win over the event
-  // rail and grid below them, so they are added before both.
+  // bottom (as the expanded transport does) and win over the grid
+  // below them, so they are added before it.
   if(state.mode==='note'&&!locked){
    const pills=editorNotePillRects(layout,state.transportExpanded);
    if(pills){
@@ -472,7 +477,12 @@ export function editorHitTargets(layout,state={}){
   }
   if(layout.ruler)add('ruler','ruler',layout.ruler);
   if(layout.minimapColumn)add('minimap','minimap',layout.minimapColumn);
-  if(layout.eventRail)add('events','event-rail',layout.eventRail);
+  // The event column (refined deltas 4/8) is a hit target ONLY in
+  // Events mode: in Notes mode taps in its strip fall through to the
+  // grid, so Lane 1 notes stay tappable there. In Events mode it wins
+  // over the grid, and notes lock against touch instead.
+  if(layout.eventColumn&&(state.layerMode??'notes')==='events')
+   add('eventColumn','event-column',layout.eventColumn);
   tool('undo',!state.canUndo);tool('redo',!state.canRedo);
   tool('move');tool('note',locked);tool('selectNotes',locked);tool('erase',locked);
   if(state.guideActive)slider('guideHeight',state.previewing);
@@ -487,8 +497,7 @@ export function editorHitTargets(layout,state={}){
   // to at least 44 CSS px (44 / sx layout units), centred on the drawn
   // rect. The grid keeps its drawn rect, and the transport expand strip
   // keeps its slim 24-unit height: it is a full-width affordance, and
-  // inflating it would swallow the event rail above and the toolbar
-  // below.
+  // inflating it would swallow the lanes above and the toolbar below.
   const minU=44/Math.max(layout.sx||1,0.01);
   for(const target of targets){
    if(target.kind==='grid'||target.id==='transportExpand')continue;
@@ -547,7 +556,7 @@ export function hitEditorTarget(targets,x,y){
 // tools in the order they used to appear in the document, then the sliders.
 // Disabled targets are skipped; the list is rebuilt from the live targets
 // on every key press, so it never goes stale.
-export const EDITOR_FOCUS_ORDER=Object.freeze(['grid','back','save','more','meta','bpm','snapMode','guide','editStyle','mods','export','recording','move','note','noteTap','noteHold','noteSlide','selectNotes','erase','earlier','later','undo','redo','copyNotes','pasteNotes','link','inspect','events','playHere','playStart','rate','metronome','loop','transportExpand','preview','zoom','snap','guideHeight','xGrid','seek','ruler','minimap','bandTempo','bandSpeed','bandCamera','bandColors','bandGuides','xMinus','xPlus','yMinus','yPlus','gridFit','gridReset','craftResizeMinus','craftResizePlus','craftRotate','craftBend','craftSubdivide','craftIntersect','craftRandom','craftFlip','invSave','invLoad','invReset','craftParams','thumbnail']);
+export const EDITOR_FOCUS_ORDER=Object.freeze(['grid','back','save','more','meta','bpm','snapMode','guide','layerMode','lockNotes','editStyle','mods','export','recording','move','note','noteTap','noteHold','noteSlide','selectNotes','erase','earlier','later','undo','redo','copyNotes','pasteNotes','link','inspect','events','playHere','playStart','rate','metronome','loop','transportExpand','preview','zoom','snap','guideHeight','xGrid','seek','ruler','minimap','eventColumn','bandTempo','bandSpeed','bandCamera','bandColors','bandGuides','xMinus','xPlus','yMinus','yPlus','gridFit','gridReset','craftResizeMinus','craftResizePlus','craftRotate','craftBend','craftSubdivide','craftIntersect','craftRandom','craftFlip','invSave','invLoad','invReset','craftParams','thumbnail']);
 export function editorFocusList(targets){
  const byId=new Map(targets.map(t=>[t.id,t]));
  return EDITOR_FOCUS_ORDER.filter(id=>{const t=byId.get(id);return t&&!t.disabled;}).map(id=>byId.get(id));
@@ -565,18 +574,77 @@ export function editorPanEdgeRect(layout){
  return [0,layout.lanesTop,48,layout.lanesH];
 }
 
+// Event column (refined deltas 4/8): the vertical event column beside
+// Lane 1, inside the lanes. Its hit rect starts right of the 48 dp
+// pan edge strip and ends far left of the minimap column, so the
+// three regions abut at x=48 but never overlap. The marks area starts
+// below the column-head controls (Notes/Events lock + Lock Notes).
+export function editorEventColumnRect(layout){
+ if(!layout?.stanceA)return null;
+ return layout.eventColumn??null;
+}
+
+// Stacked events (refined delta 8, stacked-count resolution): marks
+// carry one position (`pos` — a layout y for paint, a beat for
+// hit-testing). Marks closer than `gap` to the first mark of a
+// cluster join it; the cluster keeps the first mark's position and
+// shows its count (×N). The gap is 48 dp in layout units, or
+// 48/spacing in beats.
+export function clusterEventMarks(marks,gap=48){
+ if(!Array.isArray(marks)||!marks.length)return [];
+ const sorted=[...marks].sort((a,b)=>a.pos-b.pos);
+ const clusters=[];let current=null;
+ for(const mark of sorted){
+  if(!current||mark.pos-current.pos>=gap){current={pos:mark.pos,count:0,items:[]};clusters.push(current);}
+  current.items.push(mark);current.count++;
+ }
+ return clusters;
+}
+
+// Event-column hit test (refined delta 8): every event hit region is
+// ≥48×48 dp — the column is 48 wide and each cluster's hit window is
+// 48 tall, centred on the cluster's first mark. Returns the nearest
+// event in the nearest cluster ({type,index,count}) or null for empty
+// time (the caller opens the new-event form there).
+export function eventColumnHitAt(events,beat,spacing){
+ if(!Array.isArray(events)||!events.length||!Number.isFinite(beat)||!(spacing>0))return null;
+ const gap=48/spacing,half=24/spacing;
+ const clusters=clusterEventMarks(events.map(e=>({...e,pos:e.beat})),gap);
+ let best=null,bestD=Infinity;
+ for(const cluster of clusters){
+  const d=Math.abs(beat-cluster.pos);
+  if(d<=half&&d<bestD){bestD=d;best=cluster;}
+ }
+ if(!best)return null;
+ let item=best.items[0],itemD=Math.abs(beat-item.beat);
+ for(const candidate of best.items){
+  const d=Math.abs(beat-candidate.beat);
+  if(d<itemD){itemD=d;item=candidate;}
+ }
+ return {type:item.type,index:item.index,count:best.count};
+}
+
+// Event colours (doc §G2: BPM red, speed green, camera purple, colour
+// amber — the osu! red/green convention; guides amber like the guide
+// marks on the lanes).
+export const EVENT_COLUMN_COLORS=Object.freeze({tempo:'#e5484d',speed:'#2f9e44',camera:'#a600cc',colors:'#f08c00',guides:'#eeaa00'});
+
 // Note sub-selector pills (refined delta 2): three 56x42 pills above
-// the Note tool while it is active, centred on the tool. Their bottom
-// sits on the top of whatever is above the toolbar: the collapsed
-// transport strip, or the expanded transport controls. They overlay
-// the lanes bottom (as the expanded transport does) and never move
-// the layout. Returns null outside Stance A.
+// the Note tool while it is active, centred on the tool. Collapsed,
+// their bottom sits on the collapsed transport strip. Expanded, they
+// sit just above the judgement line (8 dp clear): the rail removal
+// (refined delta 4) moved the line down 28, so the 16 dp gap between
+// the line and the expanded transport controls no longer fits a
+// 42-tall pill below the line — the invariant kept is that the pills
+// never cover the judgement line. They overlay the lanes (as the
+// expanded transport does) and never move the layout. Returns null
+// outside Stance A.
 export function editorNotePillRects(layout,transportExpanded=false){
  if(!layout?.stanceA)return null;
  const w=56,h=42,gap=4,total=3*w+2*gap;
  const note=layout.dock.note??[119,0,75,56];
  const cx=note[0]+note[2]/2,x0=cx-total/2;
- const y=(transportExpanded?layout.transportY:layout.toolbarY-layout.transportStripH)-h;
+ const y=(transportExpanded?layout.grid.y-8:layout.toolbarY-layout.transportStripH)-h;
  return {tap:[x0,y,w,h],hold:[x0+w+gap,y,w,h],slide:[x0+2*(w+gap),y,w,h]};
 }
 
@@ -696,8 +764,9 @@ export function editorSheetHeight(w,h,detent,override){
 // status, more — the More sheet holds Map info, note attributes, Mods,
 // export and audio), the bar-number ruler row (bar numbers with
 // timecode, guide at the right end), full-width vertical lanes with
-// the judgement line fixed near the bottom, a slim colour-coded event
-// rail under the lanes, ONE persistent bottom control band (the
+// the judgement line fixed near the bottom, a vertical event column
+// beside Lane 1 (with its Notes/Events layer lock and Lock Notes
+// toggle at the column head), ONE persistent bottom control band (the
 // four-tool toolbar: Move / Note / Select / Erase with undo/redo
 // flanking) and, above it, the transport strip — a slim expand
 // affordance while collapsed, the playtest controls above it while
@@ -710,17 +779,21 @@ export function editorSheetHeight(w,h,detent,override){
 // and the hit layer never dereference a missing rect.
 // The judgement line is fixed: judgeY = lanesBottom − 72 (the
 // pre-4704c4e offset), with lanesBottom set by the bottom band (the
-// collapsed transport strip, rail, toolbar, safe margin) — never by
+// collapsed transport strip, toolbar, safe margin) — never by
 // the sheet's detent. The inspector overlay begins below the line:
 // with a sheet open the stage reserves only the peek height (see
 // layout()), so the peek and half sheet tops stay below the line;
 // a full-detent sheet is a deliberate overlay the user dragged up.
 // dock.grid spans to the bottom of the layout (the uniform-scaling test
 // pins that); the lanes themselves are geometry.lanesClip, which paint()
-// uses to clip notes so nothing draws over the rail or toolbar.
-// The event column (refined delta 8, next worker) will sit beside
-// Lane 1 on the LEFT; the minimap column on the RIGHT must not steal
-// its space, so the lanes shrink from the right only.
+// uses to clip notes so nothing draws over the toolbar.
+// The event column (refined deltas 4/8) sits beside Lane 1 on the
+// LEFT, right of the invisible 48 dp pan edge strip; the minimap
+// column on the RIGHT must not steal its space, so the lanes shrink
+// from the right only. The old horizontal event rail under the lanes
+// is gone: the lanes use its height now (lanesBottom no longer
+// subtracts a rail), and event selection/placement goes through the
+// column instead.
 // options.safeBottomPx is the env(safe-area-inset-bottom) value in CSS
 // px, read by the mount from the --editor-safe-bottom custom property
 // (the settings stage's pattern); the layout adds 16 dp dead margin
@@ -729,11 +802,11 @@ function stanceALayout(stage,zoom,mode='note',options={}){
  const unit=Math.min(stage.width,stage.height)/390;
  const width=stage.width/unit,height=stage.height/unit,sx=stage.sx*unit;
  const W=width,H=height;
- const topH=44,rulerH=44,railH=28,toolbarH=56,transportStripH=24,transportExpandedH=80;
+ const topH=44,rulerH=44,toolbarH=56,transportStripH=24,transportExpandedH=80;
  const safeBottomUnits=Math.max(0,Number(options.safeBottomPx)||0)/unit;
  const safeMargin=16+safeBottomUnits;
  const toolbarY=H-safeMargin-toolbarH,transportY=toolbarY-transportExpandedH;
- const lanesTop=topH+rulerH,lanesBottom=toolbarY-transportStripH-railH,lanesH=lanesBottom-lanesTop;
+ const lanesTop=topH+rulerH,lanesBottom=toolbarY-transportStripH,lanesH=lanesBottom-lanesTop;
  // Minimap (refined delta 8): the visual strip stays 16 dp wide, 28 dp
  // in from the right edge (safe-area padding inside the column); the
  // interaction column is 48 dp wide and is the hit target. Lanes end
@@ -754,7 +827,16 @@ function stanceALayout(stage,zoom,mode='note',options={}){
   transportExpand:[0,toolbarY-transportStripH,W,transportStripH],
   undo:[0,toolbarY,44,toolbarH],move:[44,toolbarY,75,toolbarH],note:[119,toolbarY,75,toolbarH],
   selectNotes:[194,toolbarY,75,toolbarH],erase:[269,toolbarY,76,toolbarH],redo:[345,toolbarY,45,toolbarH],
-  guideHeight:[0,lanesBottom-56,lanesW,28],
+  // The guide-height slider sits just above the judgement line (8 dp
+  // clear): it used to sit 56 above the old lanes bottom, but the
+  // rail removal moved the lanes bottom down 28, and that old anchor
+  // now overlaps the expanded transport controls.
+  guideHeight:[0,judgeY-36,lanesW,28],
+  // Event column head (refined deltas 4/12): the Notes/Events layer
+  // lock and the Lock Notes toggle sit at the top of the column, at
+  // x=48 — right of the pan edge strip, inside the lanes. Each is a
+  // real 48×44 hit target; the marks area starts below them.
+  layerMode:[48,lanesTop,48,44],lockNotes:[48,lanesTop+44,48,44],
   // Copy/paste live in the Select tool's action sheet in Stance A, so
   // their dock anchor is the Select tool's rect (no separate canvas
   // button); xGrid stays absent, as in the other ne013 layouts.
@@ -777,9 +859,14 @@ function stanceALayout(stage,zoom,mode='note',options={}){
   ruler:[0,topH,W-48,rulerH],
   minimap:[W-minimapInset-minimapW,lanesTop,minimapW,lanesH],
   minimapColumn:[W-minimapColumnW,lanesTop,minimapColumnW,lanesH],
-  eventRail:[0,lanesBottom,W,railH],
+  // Vertical event column (refined deltas 4/8): the hit rect is 48
+  // wide at x=48 (right of the pan edge, far left of the minimap
+  // column); the visual strip is 20 wide inside it. Marks start
+  // below the 88-unit column head.
+  eventColumn:[48,lanesTop+88,48,lanesH-88],
+  eventColumnVisual:[48,lanesTop,20,lanesH],
   lanesClip:[0,lanesTop,lanesW,lanesH],
-  lanesTop,lanesBottom,lanesH,judgeY,minimapW,minimapInset,minimapColumnW,topH,rulerH,railH,toolbarH,
+  lanesTop,lanesBottom,lanesH,judgeY,minimapW,minimapInset,minimapColumnW,topH,rulerH,toolbarH,
   toolbarY,transportY,transportStripH,transportExpandedH,safeMargin,
  };
 }
@@ -940,14 +1027,19 @@ export function mountChartEditor(root){
  try{metronomeOn=globalThis.localStorage?.getItem('rustlaser-editor-metronome')==='1';}catch{}
  let localClipboard=null,selectionDrag=null,selectionRect=null,touchMove=null,linkStart=null,classicLinkStart=null,pan=null,panFrame=0;
  // Stance A state: timing lock, transport rates/loop, the collapsed
- // transport strip, drag readout and the minimap / event-rail / ruler
- // gestures. snapFine is the Fine/Snap mode the top bar renders (delta
+ // transport strip, drag readout and the minimap / event-column /
+ // ruler gestures. snapFine is the Fine/Snap mode the top bar renders (delta
  // 9: tap toggles it, press-and-hold the Snap control is temporary
  // Free while held); notePill is the Note sub-selector (delta 2:
  // tap/hold/slide-stamp); operationLock is the touch-target lock
  // (InferHub §5) painted from touch-down until release; edgePanPending
  // is a touch that started in the left 48 dp pan strip (delta 3).
- let timingConfirmed=false,playRate=1,loopPreview=false,transportExpanded=false,snapFine=false,snapHeldFree=false,snapHoldTimer=0,notePill='tap',operationLock=null,edgePanPending=null,pressedPointerId=null,dragReadout=null,minimapDrag=null,eventRailTap=null,rulerTap=null,noteDrag=null,audioCtx=null;
+ // layerMode is the Notes/Events layer lock (delta 4, §G2): in Events
+ // mode notes dim to 30% and lock against touch, and the event column
+ // takes taps; notesLocked is the Lock Notes toggle (refined delta 12,
+ // §J5, notes-only) with its on-canvas indicator (notesLockedFlash).
+ let timingConfirmed=false,playRate=1,loopPreview=false,transportExpanded=false,snapFine=false,snapHeldFree=false,snapHoldTimer=0,notePill='tap',operationLock=null,edgePanPending=null,pressedPointerId=null,dragReadout=null,minimapDrag=null,eventColumnTap=null,rulerTap=null,noteDrag=null,audioCtx=null;
+ let layerMode='notes',notesLocked=false,notesLockedFlash=false,notesLockedTimer=0,eventTab='tempo';
  const fieldPointerTrack=new Map();let pinchGesture=null,longPressTimer=0,suppressTap=false;
  function setGuideHeight(raw,origin=0){
   const height=Math.max(0,Math.min(100,origin+Math.round((raw-origin)/10)*10))||0;
@@ -1081,6 +1173,9 @@ export function mountChartEditor(root){
   getCurrent:()=>({beat:current?.beat??base,lane:current?.lane??1}),
   getDivide:()=>divide,
   getGuideHeight:()=>guideMove?.height??guideHeight,
+  // Lock Notes (refined delta 12): the sheets ask the stage whether
+  // note mutations are locked; event edits never check this.
+  notesLocked:()=>notesLocked,
   edit:(action)=>edit(action),
   status:()=>live.textContent,
   save:(asCopy)=>{void save(asCopy);},
@@ -1304,6 +1399,7 @@ export function mountChartEditor(root){
  // Resnap the note a checker finding points at, to the current divisor.
  function resnapNote(finding){
   if(!working||!finding)return false;
+  if(notesLocked){flashNotesLocked();return false;}
   const note=working.at(finding.beat,finding.lane)??working.notes.find(n=>Math.abs(n.beat-finding.beat)<1e-9&&n.lane===finding.lane);
   if(!note)return false;
   return edit(()=>working.updateNote(note,{beat:snapBeat(note.beat,divide)}))??false;
@@ -1370,6 +1466,19 @@ export function mountChartEditor(root){
  function shift(beats){
   if(!working||confirming||saving)return;
   base=Math.min(limit(),Math.max(0,snapBeat(base+beats,divide)));current=null;paint();
+ }
+ // Lock Notes (refined delta 12, §J5, notes-only): refuse a note
+ // mutation with the on-canvas indicator. Returns true when the edit
+ // was blocked. Event edits never pass through here.
+ function flashNotesLocked(){
+  notesLockedFlash=true;paint();
+  clearTimeout(notesLockedTimer);
+  notesLockedTimer=setTimeout(()=>{notesLockedFlash=false;paint();},1200);
+ }
+ function blockedByNoteLock(){
+  if(!notesLocked)return false;
+  flashNotesLocked();
+  return true;
  }
  function edit(action){
   if(!working||saving||confirming)return undefined;
@@ -1670,19 +1779,35 @@ export function mountChartEditor(root){
   const frac=Math.max(0,Math.min(1,(y-my)/mh));
   return Math.min(limit(),Math.max(0,frac*stanceTotalBeats()-stanceVisibleBeats()/2));
  }
- function eventTickAt(clientX){
-  if(!geometry?.eventRail||!working)return null;
-  const r=root.getBoundingClientRect(),x=(clientX-r.left-geometry.px)/geometry.sx;
-  const [rx,ry,rw,rh]=geometry.eventRail,total=stanceTotalBeats();
-  const beat=x/rw*total,tolerance=12/rw*total;
-  let best=null,bestD=tolerance;
-  for(const type of ['tempo','speed','camera','colors']){
+ // Event-column hit (refined deltas 4/8): the column maps beats to y
+ // like the lanes, so the tap's y gives the beat and the 48 dp
+ // window around it picks the nearest event (stacked events count as
+ // one hit region). Returns {type,index,count} or null for empty time.
+ function eventColumnTickAt(clientX,clientY){
+  if(!geometry?.eventColumn||!working)return null;
+  const p=layoutXY(clientX,clientY);if(!p)return null;
+  const [cx,cy,cw,ch]=geometry.eventColumn;
+  if(p.x<cx||p.x>=cx+cw||p.y<cy||p.y>=cy+ch)return null;
+  const spacing=geometry.grid.distance;
+  const beat=base+(geometry.grid.y-p.y)/spacing;
+  const events=[];
+  for(const type of ['tempo','speed','camera','colors','guides']){
    for(const [index,row] of (working.events()[type]??[]).entries()){
-    const d=Math.abs(Number(row[0])-beat);
-    if(d<bestD){bestD=d;best={type,index};}
+    const b=Number(row[0]);
+    if(Number.isFinite(b))events.push({type,index,beat:b});
    }
   }
-  return best;
+  return eventColumnHitAt(events,beat,spacing);
+ }
+ // The snapped beat at a column y, for the new-event form: tapping
+ // the column selects/places an event at the snapped grid line.
+ function eventColumnBeatAt(clientY){
+  if(!geometry?.eventColumn||!working)return null;
+  const r=root.getBoundingClientRect(),y=(clientY-r.top-geometry.py)/geometry.sy;
+  const [cx,cy,cw,ch]=geometry.eventColumn;
+  if(y<cy||y>=cy+ch)return null;
+  const beat=snapBeat(base+(geometry.grid.y-y)/geometry.grid.distance,divide);
+  return Number.isFinite(beat)&&Math.abs(beat)<=10000?beat:null;
  }
  function rulerBarAt(clientX){
   if(!geometry?.ruler)return null;
@@ -1841,21 +1966,67 @@ export function mountChartEditor(root){
    const y0=my+base/total*mh,y1=my+Math.min(1,(base+stanceVisibleBeats())/total)*mh;
    ctx.strokeStyle=palette.accent;ctx.lineWidth=1.5;ctx.strokeRect(mx+0.5,y0+0.5,mw-1,Math.max(2,y1-y0));
   }
-  // ---- slim colour-coded event rail under the lanes
+  // ---- vertical event column beside Lane 1 (refined deltas 4/8)
+  // A slim visual strip (20 dp) at x=48, right of the 48 dp pan edge
+  // and far left of the minimap column. No solid fill: one would cover
+  // the right part of Lane 1's notes, so only a 1 dp divider marks
+  // the strip's right edge. Every event mark is a ≥48×48 dp hit
+  // region even though the visual tick is 12 dp; events closer than
+  // 48 dp vertically stack into one ×N badge (the stacked-count
+  // resolution). Marks start below the 88 dp column head, which holds
+  // the Notes/Events layer lock and the Lock Notes toggle.
   {
-   const [rx,ry,rw,rh]=geometry.eventRail,total=stanceTotalBeats();
-   ctx.fillStyle='#f2f2f6';ctx.fillRect(rx,ry,rw,rh);
-   const rows=[['tempo','#e5484d'],['speed','#2f9e44'],['camera','#a600cc'],['colors','#f08c00']];
+   const [cx0,,cw]=geometry.eventColumnVisual;
+   const spacing=fieldGrid.distance,marksTop=geometry.lanesTop+88;
+   ctx.fillStyle='#d8d8e0';ctx.fillRect(cx0+cw,geometry.lanesTop,1,geometry.lanesH);
    const data=working.events();
-   rows.forEach(([type,tint],i)=>{
-    const rowY=ry+i*(rh/4);
-    for(const row of data[type]??[]){
+   const marks=[];
+   for(const type of ['tempo','speed','camera','colors','guides']){
+    for(const [index,row] of (data[type]??[]).entries()){
      const beat=Number(row[0]);if(!Number.isFinite(beat))continue;
-     const x=rx+beat/total*rw;
-     if(x<rx||x>rx+rw)continue;
-     ctx.fillStyle=tint;ctx.fillRect(x-1,rowY+1,2,rh/4-2);
+     const y=fieldGrid.y-(beat-base)*spacing;
+     if(y<marksTop-12||y>geometry.lanesBottom+12)continue;
+     marks.push({type,index,beat,pos:y});
     }
-   });
+   }
+   for(const cluster of clusterEventMarks(marks,48)){
+    const first=cluster.items[0],tint=EVENT_COLUMN_COLORS[first.type]??'#6666ff',y=cluster.pos;
+    if(cluster.count>1){
+     ctx.fillStyle=tint;roundRectPath(ctx,49,y-9,18,18,4);ctx.fill();
+     uiText(ctx,'×'+cluster.count,58,y,8,18,'#ffffff','center',700);
+    }else{
+     ctx.fillStyle=tint;roundRectPath(ctx,52,y-6,12,12,3);ctx.fill();
+    }
+   }
+   // Column head: Notes/Events layer lock + Lock Notes toggle.
+   {
+    const [x,y,w,h]=dock.layerMode,events=layerMode==='events';
+    ctx.fillStyle=events?'#dde':'#ffffff';roundRectPath(ctx,x,y,w,h,8);ctx.fill();
+    ctx.strokeStyle=events?palette.chosen:'#8a8a9a';ctx.lineWidth=events?2:1;ctx.stroke();
+    uiText(ctx,events?'Events':'Notes',x+w/2,y+h/2,10,w-4,events?palette.chosen:ink,'center',700);
+    if(hitFocused('layerMode')){ctx.strokeStyle=palette.chosen;ctx.lineWidth=1.5;roundRectPath(ctx,x+1,y+1,w-2,h-2,7);ctx.stroke();}
+   }
+   {
+    const [x,y,w,h]=dock.lockNotes;
+    ctx.fillStyle=notesLocked?'#dde':'#ffffff';roundRectPath(ctx,x,y,w,h,8);ctx.fill();
+    ctx.strokeStyle=notesLocked?palette.chosen:'#8a8a9a';ctx.lineWidth=notesLocked?2:1;ctx.stroke();
+    const tint=notesLocked?palette.chosen:ink;
+    uiText(ctx,'Lock',x+w/2,y+15,10,w-4,tint,'center',700);
+    uiText(ctx,'notes only',x+w/2,y+30,7,w-4,notesLocked?palette.chosen:'#666666','center',600);
+    if(notesLocked){ctx.fillStyle=palette.chosen;ctx.beginPath();ctx.arc(x+w-8,y+8,3,0,Math.PI*2);ctx.fill();}
+    if(hitFocused('lockNotes')){ctx.strokeStyle=palette.chosen;ctx.lineWidth=1.5;roundRectPath(ctx,x+1,y+1,w-2,h-2,7);ctx.stroke();}
+   }
+  }
+  // ---- "Notes locked" indicator (refined delta 12): Canvas-drawn,
+  // never a toast; shown for ~1.2 s after a blocked note edit.
+  if(notesLockedFlash){
+   const label='Notes locked';
+   ctx.save();ctx.font='700 12px system-ui,-apple-system,"Noto Sans JP",sans-serif';
+   const tw=ctx.measureText(label).width,bw=tw+28,bh=30;
+   const bx=(width-bw)/2,by=geometry.lanesTop+8;
+   ctx.fillStyle='#232064';roundRectPath(ctx,bx,by,bw,bh,8);ctx.fill();
+   ctx.fillStyle='#fff';ctx.textAlign='center';ctx.textBaseline='middle';
+   ctx.fillText(label,bx+bw/2,by+bh/2+0.5);ctx.restore();
   }
   // ---- bottom toolbar: undo | Move Note Select Erase | redo
   // The toolbar sits above the safe-area inset plus 16 dp of dead
@@ -1936,9 +2107,12 @@ export function mountChartEditor(root){
    previewing,confirming,saving,exportHidden,transportExpanded,
    recordingBusy:Boolean(recordingJob),canUndo:working.canUndo,canRedo:working.canRedo,
    selectedCount:working.selected.size,recordingAvailable:!recordingHidden,
-   inventoryEmpty:!readEditorInventory(),timingLocked:!timingConfirmed,
+   inventoryEmpty:!readEditorInventory(),timingLocked:!timingConfirmed,layerMode,
    eventCounts:Object.fromEntries(classicEventTracks.map(t=>[t.type,working.events()[t.type].length])),
   });
+  // The events sheet owns the event tab while it is open; the column
+  // remembers it for the next new-event form.
+  if(sheetOpen()&&panels?.kind()==='events'&&panels.state()?.tab)eventTab=panels.state().tab;
   // Test and assistive-technology observables on the hit layer itself.
   canvas.dataset.saveDisabled=String(hitDisabled('save'));
   canvas.dataset.undoDisabled=String(hitDisabled('undo'));
@@ -1960,6 +2134,8 @@ export function mountChartEditor(root){
   canvas.dataset.stanceA=geometry.stanceA?'true':'false';
   canvas.dataset.snapMode=snapHeldFree?'free':snapFine?'fine':'snap';
   canvas.dataset.notePill=notePill;
+  canvas.dataset.layerMode=layerMode;
+  canvas.dataset.notesLocked=notesLocked?'true':'false';
   canvas.dataset.operationLock=operationLock?.kind??'';
   syncCanvasLabel();
   const styleNow=prefs.edit,classic=styleNow==='re013';
@@ -2077,7 +2253,7 @@ export function mountChartEditor(root){
    ctx.restore();
   };
   // The waveform sits behind the lanes; notes clip to the lanes only, so
-  // in Stance A nothing draws over the event rail or the toolbar.
+  // in Stance A nothing draws over the toolbar.
   drawWaveform();
   ctx.save();ctx.beginPath();ctx.rect(...(geometry.lanesClip??dock.grid));ctx.clip();
   if(palette.graph){
@@ -2102,6 +2278,12 @@ export function mountChartEditor(root){
    ctx.save();ctx.strokeStyle=palette.chosen;ctx.lineWidth=1.6;ctx.setLineDash([4,3]);
    ctx.beginPath();ctx.moveTo(xAt(linkStart),y1);ctx.lineTo(laneX(current.lane),y2);ctx.stroke();ctx.restore();
   }
+  // Events mode (refined delta 4, §G2): notes dim to ~30% and lock
+  // against touch; the column marks stay full opacity (they paint
+  // later, in paintStanceA). Guides keep full opacity — they are
+  // events, not notes.
+  const dimNotes=geometry.stanceA&&layerMode==='events';
+  if(dimNotes)ctx.globalAlpha=0.3;
   for(const [a,b] of working.connections){
    const y1=noteY(a),y2=noteY(b);
    if(Math.min(y1,y2)>height+12||Math.max(y1,y2)<top-12)continue;
@@ -2134,6 +2316,7 @@ export function mountChartEditor(root){
     ctx.fillRect(xAt(n)-half,y-ph/2,half*2,ph);
    }
   }
+  if(dimNotes)ctx.globalAlpha=1;
   if(selectionRect){
    const x1=laneX(Math.max(.5,Math.min(4.5,selectionRect.start.lane))),x2=laneX(Math.max(.5,Math.min(4.5,selectionRect.end.lane)));
    const y1=yAt(selectionRect.start.beat),y2=yAt(selectionRect.end.beat);
@@ -2483,6 +2666,7 @@ export function mountChartEditor(root){
  }
  function deleteSelection(){
   if(!working||confirming||saving)return;
+  if(notesLocked&&working.selected.size){flashNotesLocked();return;}
   const result=edit(()=>working.removeSelected());
   if(result!==undefined){keyboardMove=null;touchMove=null;linkStart=null;}
  }
@@ -2504,6 +2688,7 @@ export function mountChartEditor(root){
  }
  function pasteClip(clip){
   if(!working||!clip)return null;
+  if(notesLocked){flashNotesLocked();return null;}
   const preferred=pasteAnchor(clip,true),fallback=pasteAnchor(clip,false);
   const anchors=[preferred];
   if(fallback.beat!==preferred.beat||fallback.lane!==preferred.lane)anchors.push(fallback);
@@ -2579,6 +2764,7 @@ export function mountChartEditor(root){
  }
  function linkWith(note){
   if(!working)return;
+  if(notesLocked){flashNotesLocked();return;}
   if(!note){setStatus('リンクするノーツにポインタを合わせてください。');paint();return;}
   if(!linkStart||!working.notes.includes(linkStart)){linkStart=note;setStatus('');paint();return;}
   const start=linkStart;linkStart=null;
@@ -2762,6 +2948,11 @@ export function mountChartEditor(root){
    case 'noteHold':notePill='hold';paint();break;
    case 'noteSlide':notePill='slide';paint();break;
    case 'snapMode':snapFine=!snapFine;paint();break;
+   // Notes/Events layer lock (delta 4, §G2) and Lock Notes (refined
+   // delta 12, §J5): both live at the event column head, both are
+   // Canvas-drawn toggles with a persistent label.
+   case 'layerMode':layerMode=layerMode==='events'?'notes':'events';paint();break;
+   case 'lockNotes':notesLocked=!notesLocked;paint();break;
    case 'selectNotes':selectMode(mode==='select'?'note':'select');break;
    case 'link':
     if(working?.selected.size>=2){linkStart=classicLinkStart=null;edit(()=>working.toggleSelectionLinks());break;}
@@ -2842,16 +3033,17 @@ export function mountChartEditor(root){
   }
   if(mode==='link'){linkWith(noteNearPoint({beat:cell.beat,lane:cell.lane}));return;}
   if(mode==='select'){const note=working.at(cell.beat,cell.lane);if(note)working.select(note,{toggle:true});paint();return;}
-  if(mode==='erase'){const note=working.at(cell.beat,cell.lane);if(note)edit(()=>working.toggleNote(note));return;}
+  if(mode==='erase'){const note=working.at(cell.beat,cell.lane);if(note&&!blockedByNoteLock())edit(()=>working.toggleNote(note));return;}
   edit(()=>{
    if(mode!=='move'){
     // Keyboard placement follows the same rule as a tap: an existing
     // note is selected, never deleted (refined delta 2).
     const existing=working.at(cell.beat,cell.lane);
     if(existing){working.selectOnly(existing);return false;}
+    if(notesLocked){flashNotesLocked();return false;}
     return working.toggle(cell.beat,cell.lane);
    }
-   if(keyboardMove){const selected=keyboardMove;keyboardMove=null;return working.move(selected,cell.beat,cell.lane);}
+   if(keyboardMove){const selected=keyboardMove;keyboardMove=null;if(blockedByNoteLock())return false;return working.move(selected,cell.beat,cell.lane);}
    keyboardMove=working.at(cell.beat,cell.lane);return false;
   });
  }
@@ -2871,6 +3063,9 @@ export function mountChartEditor(root){
  }
  function chartEventHitAt(clientX,clientY){
   if(!geometry||!working||prefs.edit!=='ne013')return null;
+  // Stance A: the event column owns event selection; the old
+  // left-strip grid-marker hit would fire inside the pan edge.
+  if(geometry.stanceA)return null;
   const r=root.getBoundingClientRect(),{px,py,sx,sy}=geometry;
   const x=(clientX-r.left-px)/sx,y=(clientY-r.top-py)/sy;
   const [left,top,w,h]=geometry.dock.grid;
@@ -2902,7 +3097,9 @@ export function mountChartEditor(root){
  // Fine-scaled (1:3) while Fine is on; the readout shows the beat
  // the gesture will actually land on.
  function updateNoteDrag(e){
-  if(!dragging||!geometry)return;
+  // Lock Notes: no move/resize/create preview while locked — the
+  // gesture is refused with the indicator at pointerup instead.
+  if(!dragging||!geometry||notesLocked)return;
   const point=dragPoint(e);if(!point)return;
   const startBeat=dragging.start.beat,spacing=geometry.grid.distance;
   const p=layoutXY(e.clientX,e.clientY);
@@ -3006,8 +3203,8 @@ export function mountChartEditor(root){
    const p=layoutXY(e.clientX,e.clientY);if(p)dragReadout={...p,text:`${base.toFixed(2)}拍`};
    field.focus({preventScroll:true});try{field.setPointerCapture(e.pointerId);}catch{}paint();return;
   }
-  if(target?.kind==='event-rail'){
-   eventRailTap={id:e.pointerId,x:e.clientX,y:e.clientY,moved:false};
+  if(target?.kind==='event-column'){
+   eventColumnTap={id:e.pointerId,x:e.clientX,y:e.clientY,moved:false};
    field.focus({preventScroll:true});try{field.setPointerCapture(e.pointerId);}catch{}paint();return;
   }
   if(target?.kind==='ruler'){
@@ -3026,10 +3223,19 @@ export function mountChartEditor(root){
   current=cell;
   const near=palette.graph&&point?noteNearPoint(point):null;
   const hit=near??working.at(cell.beat,cell.lane);
+  // Events mode (refined delta 4, §G2): notes lock against touch —
+  // only pans reach the grid (the edge strip, or empty-space pan in
+  // Move). Event selection/placement goes through the column.
+  if(layerMode==='events'&&!(edgeTouch||(mode==='move'&&!hit)))return;
   // Operation lock (InferHub §5 / doc §A4): the operation is decided
   // from the touch TARGET at pointerdown and kept until release.
   // Resize handle > selected body > unselected body > empty space.
   const onTail=hit&&!palette.graph?editorHoldTailHit(hit,point.beat,geometry.grid.distance):false;
+  // Lock Notes (refined delta 12): a touch on a note while locked
+  // never starts a move/resize/erase — the gesture is a tap, so the
+  // note can still be selected, and the mutation is refused with the
+  // on-canvas indicator at pointerup.
+  const lockedNoteHit=notesLocked&&hit&&(mode==='note'||mode==='move'||mode==='erase');
   if(mode==='select'){
    if(hit&&working.selected.has(hit)){
     // A drag starting on a selected body moves the whole selection
@@ -3054,7 +3260,7 @@ export function mountChartEditor(root){
    lastGuidePointerY=e.clientY;
    field.focus({preventScroll:true});try{field.setPointerCapture(e.pointerId);}catch{}paint();return;
   }
-  operationLock={kind:edgeTouch?'pan':mode==='move'?(hit?'move':'pan'):mode==='note'?(onTail?'resize':hit?'move':'create'):mode==='erase'?(hit?'erase':'pan'):mode==='guide'?'guide':mode==='link'||mode==='classic-link'?'link':'tap',note:hit??null,fromEdge:edgeTouch};
+  operationLock={kind:lockedNoteHit?'tap':edgeTouch?'pan':mode==='move'?(hit?'move':'pan'):mode==='note'?(onTail?'resize':hit?'move':'create'):mode==='erase'?(hit?'erase':'pan'):mode==='guide'?'guide':mode==='link'||mode==='classic-link'?'link':'tap',note:hit??null,fromEdge:edgeTouch};
   dragging={id:e.pointerId,start:cell,startPoint:point?{beat:point.beat,lane:point.lane}:null,hit,
    startClient:{x:e.clientX,y:e.clientY},lastClient:{x:e.clientX,y:e.clientY},lastTime:e.timeStamp||performance.now(),velocity:0,
    note:mode==='move'?hit:null,
@@ -3119,8 +3325,8 @@ export function mountChartEditor(root){
    const p=layoutXY(e.clientX,e.clientY);if(p)dragReadout={...p,text:`${base.toFixed(2)}拍`};
    paint();return;
   }
-  if(eventRailTap?.id===e.pointerId){
-   if(Math.hypot(e.clientX-eventRailTap.x,e.clientY-eventRailTap.y)>8)eventRailTap.moved=true;
+  if(eventColumnTap?.id===e.pointerId){
+   if(Math.hypot(e.clientX-eventColumnTap.x,e.clientY-eventColumnTap.y)>8)eventColumnTap.moved=true;
    return;
   }
   if(rulerTap?.id===e.pointerId)return;
@@ -3257,12 +3463,21 @@ export function mountChartEditor(root){
    paint();return;
   }
   if(minimapDrag?.id===e.pointerId){minimapDrag=null;paint();return;}
-  if(eventRailTap?.id===e.pointerId){
-   const tap=eventRailTap;eventRailTap=null;
+  if(eventColumnTap?.id===e.pointerId){
+   const tap=eventColumnTap;eventColumnTap=null;
    if(!tap.moved){
-    const tick=eventTickAt(e.clientX);
+    const tick=eventColumnTickAt(e.clientX,e.clientY);
     if(tick)openSheet('events',{type:tick.type,index:tick.index});
-    else openSheet('events',{});
+    else{
+     // Empty time: open the new-event form at the tapped beat with
+     // an explicit "+ Keyframe" step — never a silent creation.
+     // With nothing selected on empty time this is the visible
+     // control that creates the first event (delta 4, §D9).
+     const beat=eventColumnBeatAt(e.clientY);
+     const tab=panels?.state()?.kind==='events'?panels.state().tab:eventTab;
+     if(beat!=null)openSheet('events',{type:tab,beat,newEvent:true});
+     else openSheet('events',{type:tab});
+    }
    }
    paint();return;
   }
@@ -3371,6 +3586,7 @@ export function mountChartEditor(root){
     // toggles that note off.
     if(event.group&&event.hit&&tapDistance>=8){
      if(cell.beat===event.start.beat&&cell.lane===event.start.lane)return false;
+     if(blockedByNoteLock())return false;
      return working.moveMany(event.group,cell.beat-event.start.beat,cell.lane-event.start.lane);
     }
     if(tapDistance<8&&event.hit){working.select(event.hit,{toggle:true});return false;}
@@ -3378,7 +3594,7 @@ export function mountChartEditor(root){
    }
    if(mode==='addevent')return false;
    if(mode==='erase'){
-    if(tapDistance<8){const note=event.hit??working.at(cell.beat,cell.lane);if(note)return working.toggleNote(note);}
+    if(tapDistance<8){const note=event.hit??working.at(cell.beat,cell.lane);if(note){if(blockedByNoteLock())return false;return working.toggleNote(note);}}
     return false;
    }
    if(mode==='event-edit'){
@@ -3391,6 +3607,13 @@ export function mountChartEditor(root){
    const upPoint=pointAt(e),pointerMoved=event.startPoint&&upPoint?
     Math.hypot((upPoint.lane-event.startPoint.lane)*geometry.grid.pitch,(upPoint.beat-event.startPoint.beat)*geometry.grid.distance)>8:false;
    if(mode==='note'){
+    if(notesLocked){
+     // Tap on an existing note still selects it; placement, move,
+     // resize and slide-stamp are refused with the indicator.
+     const tapped=event.hit??working.at(cell.beat,cell.lane);
+     if(tapDistance<8&&tapped){working.selectOnly(tapped);return false;}
+     flashNotesLocked();return false;
+    }
     if(held?.kind==='slide'){
      const a=held.start,b=held.end;
      // A tap with the Slide pill places one note, like Tap.
@@ -3432,12 +3655,13 @@ export function mountChartEditor(root){
     return result;
    }
    if(mode!=='move')return false;
-   if(held?.kind==='resize')return working.updateNote(held.note,{height:held.height});
+   if(held?.kind==='resize'){if(blockedByNoteLock())return false;return working.updateNote(held.note,{height:held.height});}
    const cellChanged=cell.beat!==event.start.beat||cell.lane!==event.start.lane;
    const moved=cellChanged||pointerMoved;
    if(e.pointerType==='touch'&&!moved){
     if(touchMove){
      const group=touchMove;touchMove=null;
+     if(blockedByNoteLock())return false;
      return working.moveMany(group.notes,cell.beat-group.anchor.beat,cell.lane-group.anchor.lane);
     }
     const note=event.hit??working.at(cell.beat,cell.lane);
@@ -3445,10 +3669,11 @@ export function mountChartEditor(root){
     return false;
    }
    if(!moved)return false;
-   if(event.group&&event.hit)return working.moveMany(event.group,cell.beat-event.start.beat,cell.lane-event.start.lane);
-   if(event.hit)return working.move(event.hit,cell.beat,cell.lane);
+   if(event.group&&event.hit){if(blockedByNoteLock())return false;return working.moveMany(event.group,cell.beat-event.start.beat,cell.lane-event.start.lane);}
+   if(event.hit){if(blockedByNoteLock())return false;return working.move(event.hit,cell.beat,cell.lane);}
    if(e.pointerType==='touch'&&touchMove){
     const group=touchMove;touchMove=null;
+    if(blockedByNoteLock())return false;
     return working.moveMany(group.notes,cell.beat-group.anchor.beat,cell.lane-group.anchor.lane);
    }
    return false;
@@ -3460,7 +3685,7 @@ export function mountChartEditor(root){
   clearTimeout(longPressTimer);longPressTimer=0;dragReadout=null;noteDrag=null;operationLock=null;edgePanPending=null;
   clearTimeout(snapHoldTimer);snapHoldTimer=0;snapHeldFree=false;
   if(minimapDrag?.id===e.pointerId)minimapDrag=null;
-  if(eventRailTap?.id===e.pointerId)eventRailTap=null;
+  if(eventColumnTap?.id===e.pointerId)eventColumnTap=null;
   if(rulerTap?.id===e.pointerId)rulerTap=null;
   if(sliderDrag?.id===e.pointerId)sliderDrag=null;
   if(eventDrag?.id===e.pointerId)eventDrag=null;
@@ -3612,7 +3837,8 @@ export function mountChartEditor(root){
    // confirmed. A chart that already has both is confirmed on open.
    timingConfirmed=(()=>{const bpm=Number(openedChart.bpm),offset=openedChart.offset;
     return Number.isFinite(bpm)&&bpm>0&&offset!==undefined&&offset!==null&&Number.isFinite(Number(offset));})();
-   playRate=1;loopPreview=false;transportExpanded=false;snapFine=false;snapHeldFree=false;clearTimeout(snapHoldTimer);snapHoldTimer=0;notePill='tap';operationLock=null;edgePanPending=null;dragReadout=null;minimapDrag=null;eventRailTap=null;rulerTap=null;noteDrag=null;
+   playRate=1;loopPreview=false;transportExpanded=false;snapFine=false;snapHeldFree=false;clearTimeout(snapHoldTimer);snapHoldTimer=0;notePill='tap';operationLock=null;edgePanPending=null;dragReadout=null;minimapDrag=null;eventColumnTap=null;rulerTap=null;noteDrag=null;
+   layerMode='notes';notesLocked=false;notesLockedFlash=false;clearTimeout(notesLockedTimer);notesLockedTimer=0;eventTab='tempo';
    cancelGuideMove();setGuideHeight(0);guideHeightGesture=null;lastGuidePointerY=null;
    const style=prefs.edit;palette=stylePalette(style);blue=palette.accent;grey=palette.soft;disabledInk=palette.graph?'#a8b2bc':'#aaa';
    root.dataset.editStyle=style;

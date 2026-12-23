@@ -15,14 +15,15 @@ test('stance A: portrait phone gets the new top-to-bottom layout',()=>{
  assert.equal(v.sx,v.sy);
  assert.ok(Math.abs(v.width*v.sx-412)<1e-8);
  // One compact top bar (back, title, BPM, timing badge, snap,
- // Fine/Snap, save, more), the ruler row, lanes, event rail, the slim
- // transport strip above the one bottom toolbar, safe margin below it.
- assert.ok(v.topH===44&&v.rulerH===44&&v.railH===28&&v.toolbarH===56);
+ // Fine/Snap, save, more), the ruler row, lanes, the vertical event
+ // column beside Lane 1, the slim transport strip above the one bottom
+ // toolbar, safe margin below it.
+ assert.ok(v.topH===44&&v.rulerH===44&&v.toolbarH===56);
  assert.equal(v.transportStripH,24);
  assert.equal(v.transportExpandedH,80);
  assert.equal(v.safeMargin,16);
  assert.equal(v.lanesTop,88);
- assert.equal(v.lanesBottom,v.height-124);
+ assert.equal(v.lanesBottom,v.height-96);
  assert.equal(v.grid.y,v.lanesBottom-72);
  // Lanes end at the 48 dp minimap interaction column; the visual strip
  // sits 28 dp in from the right edge, inside that column.
@@ -31,7 +32,16 @@ test('stance A: portrait phone gets the new top-to-bottom layout',()=>{
  assert.deepEqual(v.minimap,[v.width-44,v.lanesTop,16,v.lanesH]);
  assert.deepEqual(v.minimapColumn,[v.width-48,v.lanesTop,48,v.lanesH]);
  assert.equal(v.minimapColumnW,48);
- assert.deepEqual(v.eventRail,[0,v.height-124,v.width,28]);
+ // The old horizontal event rail is gone (delta 4): no rail rect, no
+ // rail height. The vertical event column's hit rect starts below the
+ // 88 dp column head, which holds the Notes/Events layer lock and the
+ // Lock Notes toggle.
+ assert.equal(v.eventRail,undefined);
+ assert.equal(v.railH,undefined);
+ assert.deepEqual(v.eventColumn,[48,v.lanesTop+88,48,v.lanesH-88]);
+ assert.deepEqual(v.eventColumnVisual,[48,v.lanesTop,20,v.lanesH]);
+ assert.deepEqual(v.dock.layerMode,[48,v.lanesTop,48,44]);
+ assert.deepEqual(v.dock.lockNotes,[48,v.lanesTop+44,48,44]);
  assert.deepEqual(v.ruler,[0,44,v.width-48,44]);
  assert.equal(v.toolbarY,v.height-16-56);
  assert.equal(v.transportY,v.toolbarY-80);
@@ -49,7 +59,7 @@ test('stance A: portrait phone gets the new top-to-bottom layout',()=>{
  assert.deepEqual(v.timingBadge,[152,0,66,44]);
  assert.deepEqual(v.snapMode,[262,0,42,44]);
  // The dock grid spans to the bottom (uniform-scaling contract) while
- // the lanes themselves stop above the rail and toolbar.
+ // the lanes themselves stop above the toolbar.
  assert.equal(v.dock.grid[3]+v.dock.grid[1],v.height);
  assert.ok(v.dock.grid[2]>v.width*0.54);
  assert.deepEqual(v.lanesClip,[0,v.lanesTop,v.width-48,v.lanesH]);
@@ -85,11 +95,11 @@ test('stance A: guide tool and height slider exist without overlapping another t
  }
 });
 
-test('stance A: hit targets cover the four tools, top bar, ruler, minimap column and rail at 44pt',()=>{
+test('stance A: hit targets cover the four tools, top bar, ruler, minimap column and event column at 44pt',()=>{
  const v=phone(),targets=editorHitTargets(v,state());
  const ids=new Set(targets.map(t=>t.id));
  for(const id of ['back','save','more','bpm','snap','snapMode','guide','transportExpand',
-  'ruler','minimap','events','undo','redo','move','note','selectNotes','erase','grid'])assert.ok(ids.has(id),id);
+  'ruler','minimap','layerMode','lockNotes','undo','redo','move','note','selectNotes','erase','grid'])assert.ok(ids.has(id),id);
  // Transport controls exist only while the strip is expanded; collapsed
  // it is one tap away, not a second permanent band.
  for(const id of ['playHere','playStart','rate','metronome','loop'])assert.ok(!ids.has(id),id);
@@ -136,8 +146,18 @@ test('stance A: hit targets cover the four tools, top bar, ruler, minimap column
  assert.equal(hitEditorTarget(targets,v.width-8,v.lanesTop+100)?.id,'minimap');
  assert.equal(hitEditorTarget(targets,v.width-36,v.lanesTop+100)?.id,'minimap');
  assert.equal(hitEditorTarget(targets,v.width-60,v.lanesTop+100)?.id,'grid');
- // The event rail wins over the grid below the lanes.
- assert.equal(hitEditorTarget(targets,v.width/2,v.lanesBottom+14)?.id,'events');
+ // The event column wins over the grid inside its strip — but only
+ // in Events mode. In Notes mode the strip is not a target, so the
+ // grid wins there and Lane 1 notes stay tappable. The pan edge still
+ // wins at x=10 in both modes, and the column head controls win over
+ // the strip at the top.
+ assert.equal(hitEditorTarget(targets,72,v.lanesTop+100)?.id,'grid');
+ const eventsTargets=editorHitTargets(v,state({layerMode:'events'}));
+ assert.ok(eventsTargets.some(t=>t.id==='eventColumn'));
+ assert.equal(hitEditorTarget(eventsTargets,72,v.lanesTop+100)?.id,'eventColumn');
+ assert.equal(hitEditorTarget(eventsTargets,10,v.lanesTop+100)?.id,'panEdge');
+ assert.equal(hitEditorTarget(eventsTargets,72,v.lanesTop+20)?.id,'layerMode');
+ assert.equal(hitEditorTarget(eventsTargets,72,v.lanesTop+66)?.id,'lockNotes');
  // The ruler wins over the grid above the lanes.
  assert.equal(hitEditorTarget(targets,v.width/2,44+22)?.id,'ruler');
  // The top-bar controls win over their rows.
@@ -351,7 +371,7 @@ test('stance A: a crash backup is restored automatically when it differs',()=>{
 
 test('stance A: note sub-selector pills sit above the Note tool while it is active',()=>{
  const v=phone();
- // Collapsed transport: the pills sit on the strip, over the rail.
+ // Collapsed transport: the pills sit on the strip, over the lanes bottom.
  const pills=editorNotePillRects(v,false);
  assert.deepEqual(Object.keys(pills).sort(),['hold','slide','tap']);
  for(const rect of Object.values(pills)){
@@ -362,11 +382,14 @@ test('stance A: note sub-selector pills sit above the Note tool while it is acti
  assert.ok(Math.abs((pills.tap[0]+pills.slide[0]+56)/2-cx)<1e-9);
  assert.ok(pills.tap[0]<pills.hold[0]&&pills.hold[0]<pills.slide[0]);
  assert.equal(pills.tap[1],v.toolbarY-24-42);
- // Expanded transport: the pills sit on the transport controls, below
- // the judgement line (2 layout units clear).
+ // Expanded transport: the pills sit just above the judgement line
+ // (8 dp clear). The rail removal moved the line down 28, so the
+ // 16 dp gap between the line and the expanded transport controls
+ // no longer fits a 42-tall pill below the line; the invariant kept
+ // is that the pills never cover the line.
  const open=editorNotePillRects(v,true);
- assert.equal(open.tap[1],v.transportY-42);
- assert.ok(open.tap[1]>v.judgeY);
+ assert.equal(open.tap[1],v.judgeY-8-42);
+ assert.ok(open.tap[1]+42<v.judgeY);
  // Hit targets: the pills exist only in Note mode, never while timing
  // is locked (the Note tool itself is disabled then).
  const noteTargets=editorHitTargets(v,state({mode:'note'}));
@@ -376,7 +399,7 @@ test('stance A: note sub-selector pills sit above the Note tool while it is acti
  // Each pill is a real 44 CSS px hit area at 412 px wide.
  for(const t of noteTargets.filter(t=>['noteTap','noteHold','noteSlide'].includes(t.id)))
   assert.ok(t.rect[2]*v.sx>=44-1e-6&&t.rect[3]*v.sy>=44-1e-6,t.id);
- // The pills win over the event rail and the grid where they overlap.
+ // The pills win over the grid where they overlap.
  assert.equal(hitEditorTarget(noteTargets,156,v.toolbarY-40)?.id,'noteHold');
  assert.equal(hitEditorTarget(noteTargets,100,v.toolbarY-40)?.id,'noteTap');
  assert.equal(hitEditorTarget(noteTargets,220,v.toolbarY-40)?.id,'noteSlide');

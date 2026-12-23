@@ -177,21 +177,171 @@ test('event rows edit in place: scrubbing BPM is one undo step',async()=>{
  panels.close();
 });
 
-test('keyframe-by-playhead: changing the playhead BPM creates a tempo event at the playhead beat',async()=>{
+test('keyframe-by-playhead: changing the playhead BPM stages, it does not create an event',async()=>{
  const model=chartFixture();
- const apiOverrides={};
- const {panels,api,canvas}=await mount(model,apiOverrides);
+ const {panels,api,canvas}=await mount(model);
  api.setBeat(8);
  panels.open('events',{type:'tempo'});
  assert.equal(model.events().tempo.length,1);
  const scrub=panels.debugNodes().find(n=>n.key==='ph:tempo:bpm');
  assert.ok(scrub,'playhead BPM scrub exists: '+panels.debugNodes().map(n=>n.key).join(','));
  dragNode(canvas,scrub,50); // +5 BPM
+ // No event was created: the value is staged in the sheet only.
+ assert.equal(model.events().tempo.length,1);
+ assert.equal(panels.state().pendingKey?.bpm,125);
+ assert.equal(panels.state().newEvent?.beat,8);
+ // The explicit "+ Keyframe" step lives at half detent: expand from
+ // peek first (the peek row only stages and names the pending state).
+ const identity=panels.debugNodes().find(n=>n.key==='ph:tempo:bpm:identity');
+ assert.ok(identity,'identity node exists');
+ clickNode(canvas,identity);
+ assert.equal(panels.state().detent,'half');
+ panels.paint();
+ const add=panels.debugNodes().find(n=>n.key==='ph:tempo:addKeyframe');
+ assert.ok(add,'addKeyframe button exists: '+panels.debugNodes().map(n=>n.key).join(','));
+ clickNode(canvas,add);
  const rows=model.events().tempo;
  assert.equal(rows.length,2);
  const created=rows.find(r=>Number(r[0])===8);
  assert.ok(created,'tempo event created at beat 8: '+JSON.stringify(rows));
  assert.equal(Number(created[1]),125);
+ // The sheet now focuses the created event as an existing one.
+ assert.equal(panels.state().newEvent,null);
+ assert.equal(panels.state().focusIndex,1);
+ panels.paint();
+ assert.equal(panels.debugNodes().length>0,true);
+ panels.close();
+});
+
+test('inspector detent is kept when the selection swaps, reset when the kind changes',async()=>{
+ const model=chartFixture();
+ const {panels,canvas}=await mount(model);
+ // Events browser opens at peek; expand it to half via the identity row.
+ panels.open('events',{type:'tempo'});
+ assert.equal(panels.state().detent,'peek');
+ const identity=panels.debugNodes().find(n=>n.key==='ph:tempo:bpm:identity');
+ assert.ok(identity,'identity node exists');
+ clickNode(canvas,identity);
+ assert.equal(panels.state().detent,'half');
+ // Tapping another event type swaps the contents WITHOUT closing the
+ // sheet and KEEPS the detent (InferHub §10).
+ panels.open('events',{type:'speed'});
+ assert.equal(panels.isOpen(),true);
+ assert.equal(panels.state().detent,'half');
+ assert.equal(panels.state().tab,'speed');
+ // A different kind uses its own default detent (note opens at peek).
+ panels.open('note',{note:model.notes[0]});
+ assert.equal(panels.state().detent,'peek');
+ const noteIdentity=panels.debugNodes().find(n=>n.key==='note:beat:identity');
+ assert.ok(noteIdentity,'note identity node exists');
+ clickNode(canvas,noteIdentity);
+ assert.equal(panels.state().detent,'half');
+ // Swapping to another note keeps the detent too.
+ panels.open('note',{note:model.notes[1]});
+ assert.equal(panels.state().detent,'half');
+ assert.equal(panels.state().details.note.id,2);
+ panels.close();
+});
+
+test('deselect collapses the inspector; the events browser never closes from refresh',async()=>{
+ const model=chartFixture();
+ const {panels}=await mount(model);
+ // Note sheet: deleting the note it shows collapses the sheet (§D6).
+ panels.open('note',{note:model.notes[0]});
+ assert.equal(panels.isOpen(),true);
+ model.toggleNote(model.notes[0]);
+ panels.refresh();
+ assert.equal(panels.isOpen(),false);
+ // Selection sheet: clearing the selection collapses it. (The note
+ // above was deleted, so the surviving note is notes[0].)
+ model.selectOnly(model.notes[0]);
+ panels.open('selection');
+ assert.equal(panels.isOpen(),true);
+ model.selectOnly(null);
+ panels.refresh();
+ assert.equal(panels.isOpen(),false);
+ // Events browser: refresh never closes it — its focus is
+ // sheet-internal navigation, not a chart selection.
+ panels.open('events',{type:'tempo'});
+ panels.refresh();
+ assert.equal(panels.isOpen(),true);
+ panels.close();
+});
+
+test('inspector header names Edit vs New event',async()=>{
+ const model=chartFixture();
+ const {panels,api,host}=await mount(model);
+ // Focused existing event: "Edit event @ m.<bar>".
+ panels.open('event',{type:'tempo',index:0});
+ panels.paint();
+ assert.equal(host.getAttribute('aria-label'),'Edit event @ m.0');
+ // New event at the playhead: "New event @ playhead".
+ api.setBeat(8);
+ panels.open('events',{type:'tempo',beat:8,newEvent:true});
+ panels.paint();
+ assert.equal(host.getAttribute('aria-label'),'New event @ playhead');
+ // New event away from the playhead: "New event @ m.<bar>".
+ api.setBeat(0);
+ panels.open('events',{type:'tempo',beat:12,newEvent:true});
+ panels.paint();
+ assert.equal(host.getAttribute('aria-label'),'New event @ m.3');
+ // Browser with no focus: the plain editor title.
+ panels.open('events',{type:'tempo'});
+ panels.paint();
+ assert.equal(host.getAttribute('aria-label'),'イベント編集');
+ panels.close();
+});
+
+test('column tap on empty time opens the new-event form at that beat',async()=>{
+ const model=chartFixture();
+ const {panels,api,canvas,host}=await mount(model);
+ api.setBeat(0); // playhead is elsewhere: the form fixes beat 8.
+ panels.open('events',{type:'tempo',beat:8,newEvent:true});
+ assert.equal(panels.state().detent,'half');
+ assert.deepEqual(panels.state().newEvent,{type:'tempo',beat:8});
+ assert.ok(panels.state().pendingKey,'pending keyframe staged');
+ assert.equal(panels.state().pendingKey.bpm,120); // carried from the previous tempo event
+ panels.paint();
+ assert.equal(host.getAttribute('aria-label'),'New event @ m.2');
+ // The playhead row is fixed at beat 8, not the playhead.
+ const add=panels.debugNodes().find(n=>n.key==='ph:tempo:addKeyframe');
+ assert.ok(add,'addKeyframe button exists in the new-event form');
+ clickNode(canvas,add);
+ assert.equal(model.events().tempo.length,2);
+ assert.equal(Number(model.events().tempo[1][0]),8);
+ panels.paint();
+ assert.equal(host.getAttribute('aria-label'),'Edit event @ m.2');
+ panels.close();
+});
+
+test('Lock Notes: note mutations from the sheets are refused, event edits are not',async()=>{
+ const model=chartFixture();
+ model.selectOnly(model.notes[1]);
+ const {panels,canvas}=await mount(model,{notesLocked:()=>true});
+ // Selection delete is refused with the in-sheet message; notes stay.
+ panels.open('selection');
+ const del=panels.debugNodes().find(n=>n.key==='selDelete');
+ assert.ok(del,'selDelete exists');
+ clickNode(canvas,del);
+ assert.equal(model.notes.length,2);
+ assert.equal(panels.state().message,'Notes locked');
+ assert.equal(panels.isOpen(),true);
+ // A note scrub is refused the same way.
+ panels.open('note',{note:model.notes[0]});
+ const scrub=panels.debugNodes().find(n=>n.key==='note:beat');
+ assert.ok(scrub,'note beat scrub exists');
+ dragNode(canvas,scrub,50);
+ assert.equal(model.notes[0].beat,0);
+ assert.equal(panels.state().message,'Notes locked');
+ // An event delete still works while notes are locked.
+ panels.open('events',{type:'tempo'});
+ const identity=panels.debugNodes().find(n=>n.key==='ph:tempo:bpm:identity');
+ clickNode(canvas,identity);
+ panels.paint();
+ const rowDel=panels.debugNodes().find(n=>n.key==='del:tempo:0');
+ assert.ok(rowDel,'event row delete exists: '+panels.debugNodes().map(n=>n.key).join(','));
+ clickNode(canvas,rowDel);
+ assert.equal(model.events().tempo.length,0);
  panels.close();
 });
 

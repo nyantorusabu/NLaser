@@ -222,6 +222,22 @@ test('hit layer: snap mode is a tool; note pills and the pan edge are stance-A o
  assert.ok(byId.has('panEdge'));
  assert.equal(byId.get('panEdge').kind,'pan-edge');
  assert.deepEqual(byId.get('panEdge').rect,[0,g.lanesTop,48,g.lanesH]);
+ // The Notes/Events layer lock and the Lock Notes toggle (refined
+ // deltas 4/12) live at the event column head, at x=48 — right of the
+ // pan edge, inside the lanes. Each is a real 48x44 hit target.
+ for(const id of ['layerMode','lockNotes'])assert.ok(byId.has(id),id);
+ assert.deepEqual(byId.get('layerMode').rect,[48,g.lanesTop,48,44]);
+ assert.deepEqual(byId.get('lockNotes').rect,[48,g.lanesTop+44,48,44]);
+ // The event column target exists only in Events mode (delta 4): in
+ // Notes mode the same point hits the grid, so Lane 1 notes stay
+ // tappable; in Events mode the column wins, and the pan edge still
+ // wins at x=10.
+ assert.equal(targets.some(t=>t.id==='eventColumn'),false);
+ const eventsTargets=editorHitTargets(g,state({layerMode:'events'}));
+ assert.ok(eventsTargets.some(t=>t.id==='eventColumn'));
+ assert.equal(hitEditorTarget(eventsTargets,72,g.lanesTop+100)?.id,'eventColumn');
+ assert.equal(hitEditorTarget(eventsTargets,10,g.lanesTop+100)?.id,'panEdge');
+ assert.equal(hitEditorTarget(targets,72,g.lanesTop+100)?.id,'grid');
  // The pills and the pan edge do not exist in the other styles.
  const classic=editorHitTargets(layout(480,360,'scratch','re013'),state({style:'re013'}));
  assert.equal(classic.some(t=>['noteTap','panEdge','snapMode'].includes(t.id)),false);

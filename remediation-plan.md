@@ -1705,10 +1705,13 @@ more — the More sheet holds Map info, note attributes, Mods, export
 and audio); the bar-number ruler row (bar numbers `m.42` with
 `mm:ss.ms` timecode, guide at the right end); full-width vertical
 lanes with judgement line fixed near the bottom (the editor IS the
-playfield); minimap visual strip 16 dp wide, 28 dp in from the right
+playfield); vertical event column beside Lane 1 on the LEFT (hit
+rect `[48, lanesTop+88, 48, lanesH−88]`, visual strip 20 dp at
+x=48; BPM red, SPEED green, CAM purple, COL amber, guides amber —
+marks cluster into a ×N badge when closer than 48 dp vertically);
+minimap visual strip 16 dp wide, 28 dp in from the right
 edge, inside a 48 dp interaction column that is the hit target;
-slim colour-coded event rail under the lanes (BPM red, SPEED green,
-CAM purple, COL amber); ONE persistent bottom control band (the
+ONE persistent bottom control band (the
 four-tool toolbar: Move / Note / Select / Erase with undo/redo
 flanking); above it the transport strip — collapsed by default to a
 slim expand affordance (one tap opens playtest from playhead / from
@@ -1723,10 +1726,15 @@ sheet is open, never the current detent — so the line does not move
 when the sheet changes detent, and the lanes use the full height once
 the sheet closes. The peek and half sheet tops stay below the line; a
 full-detent sheet is a deliberate overlay the user dragged up and its
-top passes the line. The event column (refined delta 8, next worker)
-sits beside Lane 1 on the LEFT; the minimap column on the RIGHT does
-not steal its space. This supersedes the 4704c4e layout that stood in
-this paragraph before this revision (permanent bottom thumb dock,
+top passes the line. The event column (refined deltas 4/8, built 2026-12-23 —
+see the section below) sits beside Lane 1 on the LEFT; the minimap
+column on the RIGHT does not steal its space. Removing the rail
+moved lanesBottom from height−124 to height−96, so judgeY moved
+down 28 with it; the guide-height slider and the expanded-transport
+note pills moved just above the line with it (see below) — the line
+itself never moves with the sheet detent. This supersedes the
+4704c4e layout that stood in this paragraph before this revision
+(permanent bottom thumb dock,
 BPM/snap/guide in the ruler row, judgement line moved by reserving
 the visible sheet height, 16 dp minimap hit area).
 
@@ -1745,8 +1753,12 @@ is removed; a tap on an existing note selects it, never deletes it
   units each, gap 4, centred on the Note tool (hit ids `noteTap`,
   `noteHold`, `noteSlide`, 44 CSS px at 412 px wide). Collapsed
   transport: bottom at toolbarY−24 (y = toolbarY−66); expanded
-  transport: bottom at transportY (y = transportY−42, 2 units clear of
-  the judgement line). The Slide pill is a SLIDE-STAMP: one drag creates
+  transport: bottom 8 above the judgement line (y = judgeY−50) —
+  the rail removal (refined delta 4, below) moved the line down 28,
+  so the 16 dp gap between the line and the expanded transport
+  controls no longer fits a 42-tall pill below the line; the
+  invariant kept is that the pills never cover the judgement line.
+  The Slide pill is a SLIDE-STAMP: one drag creates
   two notes + a link in one undo step (`model.addSlide`, endpoints
   reused if present; a tap with the Slide pill places one note), with a
   live preview (ghost plates + link ribbon) before release. The pill
@@ -1832,6 +1844,172 @@ is removed; a tap on an existing note selects it, never deletes it
   slide-stamp gesture, edge-region pan in Note mode, and Snap-hold
   Free still need a live-browser check (parent arranges it).
 
+### Refined deltas 4/8 + inspector-collapse (P0) + Lock Notes (refined delta 12, lock part) (2026-12-23, branch `editor-deltas-1223`, third sequential worker)
+
+Source: `local-evidence/editor-multi-model-review.md` (InferHub
+verification + refinements) and `local-evidence/editor-ux-research.md`
+(§G2, §D3, §D6, §D9, §J5, §A8, §O9). Delta 4 is UNCHANGED by
+InferHub; deltas 8 and 12 are refined; the inspector-collapse rules
+are a new P0 from InferHub §10. Item 11 of the Stance A list above
+is superseded by refined delta 4: keyframe-by-playhead no longer
+creates an event on a value change.
+
+- Delta 4 (vertical event column + Notes/Events lock): the
+  horizontal event rail under the lanes is REMOVED — its rect
+  (`eventRail`), paint, and hit handling are gone from
+  `editor-stage.mjs` (`lanesBottom` is now `toolbarY −
+  transportStripH`, height−96 at 412×915 instead of height−124;
+  judgeY = lanesBottom − 72 is unchanged as a formula, only its
+  value shifts down 28). In its place a VERTICAL event column sits
+  beside Lane 1, INSIDE the lanes: hit rect `eventColumn =
+  [48, lanesTop+88, 48, lanesH−88]`, visual strip
+  `eventColumnVisual = [48, lanesTop, 20, lanesH]` — a 1 dp divider
+  at x=68, no solid fill (a fill would cover the right part of Lane
+  1's notes). The column starts at x=48, right of the 48 dp pan
+  edge (abutting, never overlapping it) and far left of the minimap
+  column. The column head holds two 48×44 Canvas-drawn toggles:
+  the Notes/Events layer lock (`layerMode`, `[48, lanesTop, 48,
+  44]`, label Notes/Events) and the Lock Notes toggle (see below).
+  The column is a hit target ONLY in Events mode (hit id
+  `eventColumn`, kind `event-column`); in Notes mode taps in its
+  strip fall through to the grid, so Lane 1 notes stay tappable.
+  In Events mode notes dim to 30% (`globalAlpha = 0.3` over the
+  connections + note loops; guides keep full opacity — they are
+  events, not notes) and lock against touch: the pointerdown grid
+  guard returns early unless the touch is an edge-pan touch or an
+  empty-space pan in Move. Event selection/placement goes through
+  the column only; `chartEventHitAt` returns null in Stance A (the
+  old left-strip grid-marker hit would fire inside the pan edge).
+  The old classic event-track paths are untouched where they do not
+  conflict — re013/nodenote styles keep their own event editing.
+  New hit ids: `layerMode`, `lockNotes`, `eventColumn` (all in
+  `EDITOR_FOCUS_ORDER`: layer/lock after `guide`, column after
+  `minimap`). `canvas.dataset.layerMode` / `canvas.dataset.notesLocked`
+  expose the lock states.
+- Delta 8 (event rules): EVERY event hit region is ≥48×48 dp even
+  though the visual mark is 12 dp (`eventColumnHitAt`: a 48-tall
+  window centred on the cluster's first mark, scaled by the grid
+  spacing). Two events closer than 48 dp vertically stack into ONE
+  hit region showing the count — the stacked-count resolution
+  (chosen over the expanded inspection strip): `clusterEventMarks`
+  clusters by fixed 48 dp windows anchored on the first mark's
+  position; a stack paints as an 18×18 rounded square with a white
+  "×N" label; a tap returns the nearest event in the nearest
+  cluster. All 5 format types appear in the column (tempo `#e5484d`,
+  speed `#2f9e44`, camera `#a600cc`, colors `#f08c00`, guides
+  `#eeaa00`, in `EVENT_COLUMN_COLORS`).
+- Keyframe creation (delta 4, §D9, §O9): keyframe-by-playhead is
+  GATED behind an explicit step — a value change on empty time
+  STAGES into `state.pendingKey` (via `stagePlayheadValue`) and
+  never writes the model; the explicit "+ Keyframe @ {beat}拍"
+  button (`ph:{type}:addKeyframe`) creates the event from the
+  staged values, then focuses it. Editing an existing event at the
+  playhead still edits it directly. The peek playhead row stages
+  the same way and its identity appends " · 新規" while staged.
+  A column tap on empty time opens the events sheet as the
+  new-event form at the tapped beat (`open('events', {type, beat,
+  newEvent: true})`, detent half, `state.newEvent = {type, beat}`,
+  `pendingKey` from the previous event of that type or the
+  defaults) — with nothing selected on empty time this is the
+  visible control that creates the first event, so the
+  "inspector appears only on selection" deadlock is closed. The
+  tab for the form is the sheet's current tab if open, else the
+  stage's remembered `eventTab` (default `'tempo'`). Tab switch
+  clears an abandoned `newEvent`/`pendingKey`. Colours keep their
+  existing explicit creation button (now routed through the same
+  `createPendingKeyframe` step). The list-bottom "＋ {type} を追加"
+  button is already an explicit tap, so it stays.
+- Inspector header naming (delta 4, §D9): `titleFor` names the
+  selection — focused existing event → `Edit event @ m.{bar}`
+  (bar = floor(beat/4)); new/pending event → `New event @
+  playhead` when its beat equals the playhead beat, else `New
+  event @ m.{bar}`; browser with no focus → `イベント編集`
+  (unchanged). The host + canvas aria-labels are kept in sync on
+  every paint, so in-sheet navigation (focus change, keyframe
+  creation) renames the label without reopening.
+- Inspector-collapse rules (new P0, InferHub §10): the inspector
+  collapses ONLY via its handle / swipe-down / a dedicated control
+  — NEVER on an arbitrary chart tap. Tapping another event/note
+  swaps the sheet's contents WITHOUT closing it and KEEPS the
+  detent (`openPanel` preserves the detent when the new sheet has
+  the same kind; different kinds use their default detent).
+  Deselect collapses (§D6): `refresh()` tracks `hadSelection`
+  (note by id, selection by size) and closes the sheet when the
+  selection it shows is gone. The events sheet never auto-closes
+  from refresh — its focus is sheet-internal navigation (tab
+  switch, row collapse, the new-event form).
+- Format audit (delta 4, done from code): the inspector already
+  covers every property the format actually has — tempo (beat,
+  bpm 1–1000), speed (beat, speed), camera (beat, length, mode
+  move/abs/res, values X/Y/Z/RX/RY/RZ −9999–9999), colors (beat,
+  length, bg/lane/notes channels each null/clear/res/int with
+  hex/HSV/palette), guides (beat, lane 0.5–4.5, height 0–100,
+  links). No fields were added or invented; charts are `{notes,
+  edges, missingLinks}`, notes are tap/hold positions, edges are
+  link pairs.
+- Lock Notes (refined delta 12, lock part only; the file bridge /
+  waveform opacity / volume sliders belong to the next worker):
+  the toggle lives at the column head (`lockNotes`, `[48,
+  lanesTop+44, 48, 44]`), labelled "Lock / notes only" on two
+  lines with a 3 px accent dot at top-right while locked — the
+  state is always visible beside the Notes/Events mode, and the
+  label says notes-only so it never silently blocks event editing.
+  Enforcement is notes-only, at every mutation entry: stage
+  pointerup `edit()` (note-mode place/move/resize/slide-stamp,
+  move-mode resize/group/single/touchMove, select-mode group move,
+  erase tap), `editAtCursor` (erase, note placement, keyboard
+  move), `deleteSelection`, `resnapNote`, `linkWith`, `pasteClip`,
+  and `updateNoteDrag` (no misleading preview while locked); the
+  sheets funnel note mutations through `applyNotePanel` (note
+  sheet, selection sheet, craft sheet, meta remove-all-notes),
+  which refuses with the in-sheet message `Notes locked` and
+  returns `false` (not undefined — an outer `applyPanel` would
+  overwrite the message with its own failure text). Event
+  mutations keep `applyPanel` and are never blocked. A tap on an
+  existing note while locked still SELECTS it (operation lock kind
+  `'tap'`); undo/redo stay unblocked. A refused edit shows the
+  on-canvas "Notes locked" pill (Canvas-drawn, dark `#232064`
+  pill centred below the ruler, ~1.2 s, never a toast).
+- Geometry fallout of the rail removal (recorded, not reverted):
+  lanesBottom rose 28, so judgeY moved down 28 with it. The
+  guide-height slider's old anchor (`lanesBottom−56`) would have
+  overlapped the expanded transport controls, so it now sits just
+  above the judgement line (`[0, judgeY−36, lanesW, 28]`, 8 dp
+  clear). The expanded-transport note pills no longer fit below
+  the line (16 dp gap vs 42-tall pills), so they now sit just
+  above it (`y = judgeY−8−42`); collapsed pills are unchanged.
+  The invariant kept in both cases is that neither control covers
+  the judgement line. The guide-height slider and the expanded
+  pills share the same band but never co-occur (guide mode vs
+  note mode).
+- Tests: new `tools/editor-event-column.test.mjs` (5 tests:
+  column rect, pan-edge/column non-overlap, clustering incl.
+  48-apart and chaining, hit-window incl. stacked nearest-wins
+  and spacing scaling, hit-target gating); updated
+  `editor-stance-a-layout.test.mjs` (rail gone, lanesBottom =
+  height−96, column + head rects, column gating, pills above the
+  line when expanded), `editor-hit-layer.test.mjs` (layerMode /
+  lockNotes rects, column gating), `editor-sheet-mount.test.mjs`
+  (keyframe test rewritten: scrub stages, "+ Keyframe" creates;
+  detent kept on swap; deselect collapses; header naming;
+  column-tap new-event form; Lock Notes sheet guard). Targeted:
+  77 pass, 0 fail (sheet-mount, stance-a-layout, hit-layer,
+  event-column, model, gestures). Full node suite `node --test
+  tools/*.test.mjs`: 713 tests, 459 pass, 32 fail, 222 skipped —
+  vs the 9656e2a baseline (703 / 449 / 32 / 222): +10 tests, +10
+  passes, the same 32 pre-existing WASM/dist failures, no new
+  failures. `git diff --check` clean. No headless-Chromium check
+  was possible in this environment: no Chromium binary, no cargo,
+  no `web-dist/` — the browser tests need `dist/` + the WASM
+  build, and the editor stage cannot mount standalone without the
+  full app graph — so the column tap-to-select/place, the
+  Notes/Events lock, "+ Keyframe" creation, detent-kept-on-swap
+  and the "Notes locked" indicator still need a live-browser check
+  (parent arranges it).
+- NOT done (next worker's): file bridge, waveform opacity,
+  volume sliders (delta 12 remainder); model/timing/status
+  (deltas 5, 6, 10, 11).
+
 P1 (not built): paint behind an explicit toggle (refined delta 2 —
 paint only via an explicit toggle, never by default drag; the toggle
 itself is a later item). Long-press precision mode (refined delta 9 —
@@ -1859,6 +2037,20 @@ that the collapsed transport affordance is findable without being
 told. No headless-Chromium check was possible in this environment
 (no Chromium/playwright here); the geometry is covered by
 tools/editor-stance-a-layout.test.mjs instead.
+
+Device checks (D05/WS3, still open — refined deltas 4/8/12): exact
+event-column width and positions on a 360 dp phone (48 dp hit
+column at x=48, 20 dp visual strip, head controls 48×44 — confirm
+the column is tappable without stealing Lane 1 taps, and the pan
+edge still pans at that width); stacked-count badge legibility
+("×3" on an 18×18 badge at 8 px — confirm it reads on a real
+phone, and that a stacked tap selects the nearest event); Lock
+Notes discoverability (the "Lock / notes only" toggle at the
+column head — confirm users find it without being told and can
+tell at a glance whether notes are locked); the "Notes locked"
+pill legibility on a real phone; the guide-height slider's new
+position just above the judgement line (confirm it does not hide
+the notes being guided).
 
 P1 (not built): A–B loop handles on the measure/timecode ruler.
 Anchor: the ruler row (`geometry.ruler`, `rulerBarAt` /

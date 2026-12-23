@@ -316,6 +316,35 @@ export function mountEditorPanels(root,api){
   if(state?.kind==='events')return state.focusIndex!=null||(model.events?.()[state.tab]?.length??0)>0;
   return false;
  }
+ // Inspector selection for the deselect-collapse rule (§D6): only the
+ // kinds whose selection lives in the model and can be cleared from
+ // the chart count. The events sheet never closes from this check —
+ // its focus is sheet-internal navigation (tab switch, row collapse,
+ // the new-event form), and its chart-side close paths are the handle,
+ // swipe-down and the dedicated close control.
+ function inspectorSelection(s=state){
+  const model=api.getModel?.();
+  if(!model||!s)return false;
+  if(s.kind==='note')return model.notes.some(n=>n.id===s.details.note?.id);
+  if(s.kind==='selection')return (model.selected?.size??0)>0;
+  return false;
+ }
+ // Lock Notes (refined delta 12, §J5, notes-only): note mutations
+ // from the sheets are refused with an in-sheet message while the
+ // stage's lock is on. Event mutations keep using applyPanel — the
+ // lock never blocks event editing. The stage's canvas gestures show
+ // the on-canvas indicator instead. Returns false when blocked:
+ // returning undefined would make an outer applyPanel (commitLive)
+ // overwrite the message with its own failure text, and false is
+ // already the "didn't happen" value every call site guards on.
+ function applyNotePanel(action){
+  if(api.notesLocked?.()===true){
+   if(state)state.message='Notes locked';
+   api.repaint();
+   return false;
+  }
+  return applyPanel(action);
+ }
 
  function makeState(kind,details={}){
   const style=api.getStyle();
@@ -328,6 +357,16 @@ export function mountEditorPanels(root,api){
    base.focusIndex=Number.isInteger(details.index)?details.index:null;
    base.focusType=base.tab;
    if(base.focusIndex!=null)base.scrollToKey=`${base.tab}:${base.focusIndex}`;
+   // New-event form (delta 4): a column tap on empty time opens the
+   // sheet at a fixed beat with a staged event — creation waits for
+   // the explicit "+ Keyframe" step, never a silent value change.
+   if(details.newEvent&&Number.isFinite(Number(details.beat))){
+    const beat=round3Value(Number(details.beat));
+    base.newEvent={type:base.tab,beat};
+    base.pendingKey=defaultEventObj(base.tab,beat);
+    base.detent='half';
+    base.focusIndex=null;
+   }
   }
   if(kind==='note'){
    const note=details.note;
@@ -379,6 +418,12 @@ export function mountEditorPanels(root,api){
   if(!model)return;
   const next=makeState(kind,details);
   if(!next)return;
+  // Inspector collapse rule (InferHub §10 / §D3): tapping another
+  // event/note on the chart swaps the sheet's contents WITHOUT closing
+  // it and KEEPS the detent. The detent only changes via the handle,
+  // swipe-down, or a dedicated close control — never on a chart tap.
+  if(open&&state&&state.kind===kind)next.detent=state.detent;
+  next.hadSelection=inspectorSelection(next);
   state=next;open=true;host.hidden=false;
   host.setAttribute('aria-label',titleFor(state));
   api.dockChanged?.();
@@ -411,13 +456,19 @@ export function mountEditorPanels(root,api){
   if(s.kind==='mods')return 'MapのMod';
   if(s.kind==='preview')return '試聴';
   if(s.kind==='events'){
+   const bar=beat=>Math.floor(Number(beat||0)/4);
+   if(s.newEvent){
+    const pb=round3Value(api.getCurrent?.().beat??NaN);
+    if(Number.isFinite(pb)&&round3Value(s.newEvent.beat)===pb)return 'New event @ playhead';
+    return `New event @ m.${bar(s.newEvent.beat)}`;
+   }
    if(s.focusIndex!=null){
     const model=api.getModel();
     const rows=model?.events?.()[s.tab]??[];
     const row=rows[s.focusIndex];
     if(row){
      const obj=parseEventRow(s.tab,row);
-     return `${EVENT_SHORT[s.tab]} · ${obj.beat}拍`;
+     return `Edit event @ m.${bar(obj.beat)}`;
     }
    }
    return 'イベント編集';
@@ -844,6 +895,11 @@ export function mountEditorPanels(root,api){
   ctx.strokeStyle=style==='nodenote'?'#262626':theme.accent;ctx.lineWidth=2;
   ctx.beginPath();ctx.moveTo(0,sheetTop+1);ctx.lineTo(W,sheetTop+1);ctx.stroke();
   canvas.setAttribute('aria-label',scene.title);
+  // The host label tracks the title too: openPanel sets it once, but
+  // in-sheet navigation (focus change, keyframe creation) changes the
+  // title without reopening, and a stale label would name the old
+  // selection (delta 4 header naming).
+  host.setAttribute('aria-label',scene.title);
  }
 
  // ---- pointer input (research §N1: one Pointer Events path) ---------------
@@ -1099,11 +1155,12 @@ export function mountEditorPanels(root,api){
   const at=rows.findIndex(row=>Number(row[0])===round3Value(beat));
   if(at>=0){state.focusIndex=at;state.focusType=type;state.scrollToKey=`${type}:${at}`;}
  }
- // Keyframe-by-playhead (research §O9): the event at the playhead beat,
- // or the value a change at the playhead would create.
- function playheadEvent(type){
+ // Keyframe-by-playhead (research §O9): the event at a beat, or the
+ // value a change there would create. `beatOverride` fixes the beat
+ // for the column-tap new-event form; otherwise it is the playhead.
+ function playheadEvent(type,beatOverride){
   const model=api.getModel();
-  const pb=round3Value(api.getCurrent().beat);
+  const pb=round3Value(beatOverride??api.getCurrent().beat);
   const rows=model.events()[type];
   const index=rows.findIndex(row=>Number(row[0])===pb);
   const current=index>=0?parseEventRow(type,rows[index]):null;
@@ -1122,33 +1179,57 @@ export function mountEditorPanels(root,api){
    bg:{kind:'null'},lane:{kind:'null'},notes:{kind:'null'}};
   return {kind:'guides',beat,lane:Math.max(.5,Math.min(4.5,api.getCurrent().lane)),height:api.getGuideHeight(),links:[]};
  }
- // Create-or-update at the playhead beat (O9): changing a value while
- // the playhead sits on a beat with no event of that type creates the
- // event there instead of editing nothing.
- function applyPlayheadValue(type,field,value){
+ // Edit the event at a beat (O9): only when one already exists there.
+ // Creating is gated behind the explicit "+ Keyframe" step (delta 4,
+ // §D9): a value change on empty time stages the value in
+ // state.pendingKey and never writes the model.
+ function applyPlayheadValue(type,field,value,beatOverride){
   const model=api.getModel();
-  const {beat,index,current,previous}=playheadEvent(type);
-  if(index>=0)return applyEventValue(type,index,field,value);
-  const obj=current??previous??defaultEventObj(type,beat);
-  const next={...obj,beat};
-  if(type==='camera')next.values=[...obj.values];
-  if(type==='colors'){next.bg={...obj.bg};next.lane={...obj.lane};next.notes={...obj.notes};}
+  const {beat,index}=playheadEvent(type,beatOverride);
+  if(index<0)return false;
+  return applyEventValue(type,index,field,value);
+ }
+ // Stage a value for a not-yet-created event at a beat: the pending
+ // keyframe lives in the sheet state until "+ Keyframe" creates it.
+ function stagePlayheadValue(type,field,value,beatOverride){
+  const {beat,current,previous}=playheadEvent(type,beatOverride);
+  if(!state.pendingKey||state.pendingKey.kind!==type||round3Value(state.pendingKey.beat)!==beat){
+   const src=current??previous??defaultEventObj(type,beat);
+   state.pendingKey={...src,beat};
+   if(type==='camera')state.pendingKey.values=[...src.values];
+   if(type==='colors'){state.pendingKey.bg={...src.bg};state.pendingKey.lane={...src.lane};state.pendingKey.notes={...src.notes};}
+  }
+  const next=state.pendingKey;
   if(field==='bpm')next.bpm=value;
   else if(field==='speed')next.speed=value;
   else if(field==='mode')next.mode=value;
-  else if(field.startsWith('axis'))next.values[Number(field.slice(4))]=value;
+  else if(field==='length')next.length=value;
   else if(field==='lane')next.lane=value;
   else if(field==='height')next.height=value;
-  else if(field==='length')next.length=value;
+  else if(field.startsWith('axis'))next.values[Number(field.slice(4))]=value;
   else return false;
-  validateEventRow(type,next);
-  const result=model.addEventObj(type,next);
-  if(result){
-   state.tab=type;state.focusType=type;
-   refocusEvent(type,beat);
-   if(state.detent==='peek')setDetent('half',{notify:false});
-  }
-  return result;
+  state.newEvent={type,beat};
+  api.repaint();
+  return true;
+ }
+ // The explicit "+ Keyframe" / "Add @ beat" step (delta 4): create
+ // the staged event at its beat, then focus it as an existing event.
+ // With nothing staged, the previous event's values carry over (its
+ // length, mode, colours), else the type defaults.
+ function createPendingKeyframe(type,beat){
+  const model=api.getModel();
+  const {previous}=playheadEvent(type,beat);
+  let staged=state.pendingKey&&state.pendingKey.kind===type&&round3Value(state.pendingKey.beat)===beat
+   ?state.pendingKey:previous??defaultEventObj(type,beat);
+  staged={...staged,beat};
+  if(type==='camera')staged.values=[...staged.values];
+  if(type==='colors'){staged.bg={...staged.bg};staged.lane={...staged.lane};staged.notes={...staged.notes};}
+  if(applyPanel(()=>model.addEventObj(type,staged))===undefined)return false;
+  state.newEvent=null;state.pendingKey=null;
+  state.tab=type;state.focusType=type;
+  refocusEvent(type,beat);
+  api.repaint();
+  return true;
  }
 
  function buildEventsList(b,s,model,api){
@@ -1166,14 +1247,17 @@ export function mountEditorPanels(root,api){
      const label=`${EVENT_SHORT[type]} (${count})`;
      b.button({key:'tab:'+type,label,aria:`${EVENT_SHORT[type]} ${count}件`,x,width:unit,height:34,size:fitFontSize(ctx,label,10.5,unit-10,700),
       active:s.tab===type,kind:s.tab===type?'primary':'normal',
-      onClick:()=>{s.tab=type;s.focusType=type;s.focusIndex=null;s.message='';s.scrollTop=0;api.repaint();}});
+      onClick:()=>{s.tab=type;s.focusType=type;s.focusIndex=null;s.newEvent=null;s.pendingKey=null;s.message='';s.scrollTop=0;api.repaint();}});
      x+=unit+gap;b.y=keep;
     }
     b.y=startY+34+10;
    }
    // Playhead row (O9): put the playhead where the change should
-   // happen, change the value — the event is created.
-   buildPlayheadRow(b,s,model,api);
+   // happen, change the value — the event is created only by the
+   // explicit "+ Keyframe" step. A column tap on empty time opens
+   // the same row at a fixed beat instead (the new-event form).
+   if(s.newEvent)buildPlayheadRow(b,s,model,api,s.newEvent.beat);
+   else buildPlayheadRow(b,s,model,api);
   }
   const rows=data[s.tab];
   if(!showHalf){
@@ -1241,6 +1325,7 @@ export function mountEditorPanels(root,api){
     if(index>=0){s.focusIndex=index;s.focusType=s.tab;s.scrollToKey=`${s.tab}:${index}`;api.repaint();return;}
     const obj=defaultEventObj(s.tab,round3Value(playhead));
     if(applyPanel(()=>model.addEventObj(s.tab,obj))!==undefined){
+     s.newEvent=null;s.pendingKey=null;
      refocusEvent(s.tab,obj.beat);api.repaint();
     }
   }});
@@ -1273,79 +1358,87 @@ export function mountEditorPanels(root,api){
   const type=s.tab;
   const {beat,index,current,previous}=playheadEvent(type);
   const key=`ph:${type}`;
+  // A staged value (delta 4): the peek row names the pending state
+  // and stages further changes — creation waits for "+ Keyframe" at
+  // half detent. An existing event at the beat still edits directly.
+  const staged=s.pendingKey&&s.pendingKey.kind===type&&round3Value(s.pendingKey.beat)===beat?s.pendingKey:null;
+  const commit=(field,value)=>index>=0?applyPlayheadValue(type,field,value):stagePlayheadValue(type,field,value);
+  const identity=label=>staged?`${label} · 新規`:label;
   if(type==='tempo'){
-   const value=current?current.bpm:previous?previous.bpm:model.meta().bpm??120;
-   b.peekRow({key:key+':bpm',identity:`▶ ${beat}拍 BPM`,value,step:1,min:1,max:1000,
-    onCommit:v=>applyPlayheadValue(type,'bpm',v)});
+   const value=staged?staged.bpm:current?current.bpm:previous?previous.bpm:model.meta().bpm??120;
+   b.peekRow({key:key+':bpm',identity:identity(`▶ ${beat}拍 BPM`),value,step:1,min:1,max:1000,
+    onCommit:v=>commit('bpm',v)});
   }else if(type==='speed'){
-   const value=current?current.speed:previous?previous.speed:1;
-   b.peekRow({key:key+':speed',identity:`▶ ${beat}拍 速度`,value,step:0.1,
-    onCommit:v=>applyPlayheadValue(type,'speed',v)});
+   const value=staged?staged.speed:current?current.speed:previous?previous.speed:1;
+   b.peekRow({key:key+':speed',identity:identity(`▶ ${beat}拍 速度`),value,step:0.1,
+    onCommit:v=>commit('speed',v)});
   }else if(type==='camera'){
-   const value=current?current:previous??defaultEventObj('camera',beat);
-   b.peekRow({key:key+':axis0',identity:`▶ ${beat}拍 Camera`,value:value.values[0],step:1,min:-9999,max:9999,
-    onCommit:v=>applyPlayheadValue(type,'axis0',v)});
+   const value=staged?staged:current?current:previous??defaultEventObj('camera',beat);
+   b.peekRow({key:key+':axis0',identity:identity(`▶ ${beat}拍 Camera`),value:value.values[0],step:1,min:-9999,max:9999,
+    onCommit:v=>commit('axis0',v)});
   }else if(type==='colors'){
    if(index>=0){
     b.peekRow({key:key+':colors',identity:`▶ ${beat}拍 色イベントあり`,
      onAction:()=>{s.focusIndex=index;s.focusType=type;s.scrollToKey=`${type}:${index}`;setDetent('half');},
      actionLabel:'編集'});
    }else{
-    b.peekRow({key:key+':colors',identity:`▶ ${beat}拍 色`,
-     onAction:()=>{
-      const src=previous??defaultEventObj('colors',beat);
-      const obj={kind:'colors',beat,length:src.length??round3Value(1/api.getDivide()),
-       bg:{...src.bg},lane:{...src.lane},notes:{...src.notes}};
-      if(applyPanel(()=>model.addEventObj('colors',obj))!==undefined){refocusEvent('colors',beat);api.repaint();}
-     },actionLabel:'＋ 作成'});
+    b.peekRow({key:key+':colors',identity:identity(`▶ ${beat}拍 色`),
+     onAction:()=>{createPendingKeyframe('colors',beat);},actionLabel:'＋ 作成'});
    }
   }else{
-   const value=current?current:previous??defaultEventObj('guides',beat);
-   b.peekRow({key:key+':lane',identity:`▶ ${beat}拍 ガイド`,value:value.lane,step:0.25,min:0.5,max:4.5,
-    onCommit:v=>applyPlayheadValue(type,'lane',v)});
+   const value=staged?staged:current?current:previous??defaultEventObj('guides',beat);
+   b.peekRow({key:key+':lane',identity:identity(`▶ ${beat}拍 ガイド`),value:value.lane,step:0.25,min:0.5,max:4.5,
+    onCommit:v=>commit('lane',v)});
   }
  }
- function buildPlayheadRow(b,s,model,api){
+ function buildPlayheadRow(b,s,model,api,beatOverride){
   const {theme,contentW}=b;
   const type=s.tab;
-  const {beat,index,current,previous}=playheadEvent(type);
-  b.line(`▶ 再生ヘッド ${beat}拍`,{size:11.5,color:theme.accent,weight:700});
+  const {beat,index,current,previous}=playheadEvent(type,beatOverride);
+  const fixed=beatOverride!=null;
+  b.line(fixed?`▶ ${beat}拍に作成`:`▶ 再生ヘッド ${beat}拍`,{size:11.5,color:theme.accent,weight:700});
   const key=`ph:${type}`;
+  // An existing event at the beat edits directly; on empty time the
+  // value is staged and "+ Keyframe" creates it (delta 4, §D9) — a
+  // value change never silently spawns an event.
+  const commit=(field,value)=>index>=0?applyPlayheadValue(type,field,value,beat):stagePlayheadValue(type,field,value,beat);
+  const staged=s.pendingKey&&s.pendingKey.kind===type&&round3Value(s.pendingKey.beat)===beat?s.pendingKey:null;
   if(type==='tempo'){
-   const value=current?current.bpm:previous?previous.bpm:model.meta().bpm??120;
-   b.scrub({key:key+':bpm',label:index>=0?'この拍のBPM':'BPM（変えるとこの拍に作られます）',value,step:1,min:1,max:1000,
-    onCommit:v=>applyPlayheadValue(type,'bpm',v)});
+   const value=staged?staged.bpm:current?current.bpm:previous?previous.bpm:model.meta().bpm??120;
+   b.scrub({key:key+':bpm',label:index>=0?'この拍のBPM':'BPM（＋ Keyframe でこの拍に作成）',value,step:1,min:1,max:1000,
+    onCommit:v=>commit('bpm',v)});
   }else if(type==='speed'){
-   const value=current?current.speed:previous?previous.speed:1;
-   b.scrub({key:key+':speed',label:index>=0?'この拍の速度':'速度（変えるとこの拍に作られます）',value,step:0.1,
-    onCommit:v=>applyPlayheadValue(type,'speed',v)});
+   const value=staged?staged.speed:current?current.speed:previous?previous.speed:1;
+   b.scrub({key:key+':speed',label:index>=0?'この拍の速度':'速度（＋ Keyframe でこの拍に作成）',value,step:0.1,
+    onCommit:v=>commit('speed',v)});
   }else if(type==='camera'){
-   const value=current?current:previous??defaultEventObj('camera',beat);
+   const value=staged?staged:current?current:previous??defaultEventObj('camera',beat);
    b.buttonRow(['move','abs','res'].map(mode=>({key:key+':mode'+mode,label:MODE_LABEL[mode],width:1,
     kind:value.mode===mode?'primary':'normal',
-    onClick:()=>{applyPlayheadValue(type,'mode',mode);api.repaint();}})),{height:34,size:11});
-   b.scrub({key:key+':axis0',label:'X（変えるとこの拍に作られます）',value:value.values[0],step:1,min:-9999,max:9999,
-    onCommit:v=>applyPlayheadValue(type,'axis0',v)});
+    onClick:()=>{commit('mode',mode);api.repaint();}})),{height:34,size:11});
+   b.scrub({key:key+':axis0',label:index>=0?'X':'X（＋ Keyframe でこの拍に作成）',value:value.values[0],step:1,min:-9999,max:9999,
+    onCommit:v=>commit('axis0',v)});
   }else if(type==='colors'){
    if(index>=0){
     b.button({key:key+':focus',label:`拍 ${beat} の色イベントを編集`,kind:'primary',
      onClick:()=>{s.focusIndex=index;s.focusType=type;s.scrollToKey=`${type}:${index}`;api.repaint();}});
    }else{
     b.button({key:key+':create',label:`＋ 拍 ${beat} に色イベント`,kind:'primary',
-     onClick:()=>{
-      const src=previous??defaultEventObj('colors',beat);
-      const obj={kind:'colors',beat,length:src.length??round3Value(1/api.getDivide()),
-       bg:{...src.bg},lane:{...src.lane},notes:{...src.notes}};
-      if(applyPanel(()=>model.addEventObj('colors',obj))!==undefined){refocusEvent('colors',beat);api.repaint();}
-     }});
+     onClick:()=>{createPendingKeyframe('colors',beat);}});
    }
   }else{
-   const value=current?current:previous??defaultEventObj('guides',beat);
+   const value=staged?staged:current?current:previous??defaultEventObj('guides',beat);
    b.twoFields(
-    {scrub:true,key:key+':lane',label:'レーン（変えるとこの拍に作られます）',value:value.lane,step:0.25,min:0.5,max:4.5,
-     onCommit:v=>applyPlayheadValue(type,'lane',v)},
+    {scrub:true,key:key+':lane',label:index>=0?'レーン':'レーン（＋ Keyframe でこの拍に作成）',value:value.lane,step:0.25,min:0.5,max:4.5,
+     onCommit:v=>commit('lane',v)},
     {scrub:true,key:key+':height',label:'高さ',value:value.height,step:1,min:0,max:100,
-     onCommit:v=>applyPlayheadValue(type,'height',v)});
+     onCommit:v=>commit('height',v)});
+  }
+  // The explicit creation step on empty time (delta 4): colours
+  // already create from their own button above.
+  if(index<0&&type!=='colors'){
+   b.button({key:key+':addKeyframe',label:`＋ Keyframe @ ${beat}拍`,kind:'primary',
+    onClick:()=>{createPendingKeyframe(type,beat);}});
   }
   void theme;void contentW;
  }
@@ -1588,32 +1681,32 @@ export function mountEditorPanels(root,api){
    if(!showHalf){
     b.peekRow({key:key+':beat',identity:`#${current.id} · ${current.beat}拍 · レーン ${current.lane}`,
      value:Number(liveValue(key+':beat',D.beat)),step:0.25,
-     onCommit:v=>{const ok=applyPanel(()=>model.updateNote(current,{beat:v}));
-      if(ok){D.beat=String(v);}api.repaint();},
-     onDelete:()=>{if(applyPanel(()=>model.toggleNote(current))===true){closePanel();}}});
+     onCommit:v=>{const ok=applyNotePanel(()=>model.updateNote(current,{beat:v}));
+      if(ok){D.beat=String(v);}api.repaint();return ok;},
+     onDelete:()=>{if(applyNotePanel(()=>model.toggleNote(current))===true){closePanel();}}});
     return;
    }
    b.line(`#${current.id} (拍 ${current.beat} / レーン ${current.lane})${model.selected.size>1?` ・ 選択中 ${model.selected.size} 件`:''}`,
     {size:13,color:theme.ink,weight:700});
    b.scrub({key:key+':beat',label:'拍',value:Number(liveValue(key+':beat',D.beat)),step:0.25,
-    onCommit:v=>{const ok=applyPanel(()=>model.updateNote(current,{beat:v}));
-     if(ok){D.beat=String(v);}api.repaint();}});
+    onCommit:v=>{const ok=applyNotePanel(()=>model.updateNote(current,{beat:v}));
+     if(ok){D.beat=String(v);}api.repaint();return ok;}});
    b.buttonRow([
     {key:'noteExpand',label:'たたむ',width:1.4,
      onClick:()=>setDetent('peek')},
     {key:'noteDelete',label:'削除',kind:'danger',width:1,onClick:()=>{
-     if(applyPanel(()=>model.toggleNote(current))===true){closePanel();}}},
+     if(applyNotePanel(()=>model.toggleNote(current))===true){closePanel();}}},
    ],{height:38,size:12});
    b.twoFields(
     {scrub:true,key:key+':lane',label:'レーン',value:Number(liveValue(key+':lane',D.lane)),step:0.25,min:0.5,max:4.5,
-     onCommit:v=>{const ok=applyPanel(()=>model.updateNote(current,{lane:v}));if(ok)D.lane=String(v);api.repaint();}},
+     onCommit:v=>{const ok=applyNotePanel(()=>model.updateNote(current,{lane:v}));if(ok)D.lane=String(v);api.repaint();return ok;}},
     {scrub:true,key:key+':width',label:'幅',value:Number(liveValue(key+':width',D.width)),step:0.5,min:0.5,
-     onCommit:v=>{const ok=applyPanel(()=>model.updateNote(current,{width:v}));if(ok)D.width=String(v);api.repaint();}});
+     onCommit:v=>{const ok=applyNotePanel(()=>model.updateNote(current,{width:v}));if(ok)D.width=String(v);api.repaint();return ok;}});
    b.scrub({key:key+':height',label:'高さ',value:Number(liveValue(key+':height',D.height)),step:1,
-    onCommit:v=>{const ok=applyPanel(()=>model.updateNote(current,{height:v}));if(ok)D.height=String(v);api.repaint();}});
+    onCommit:v=>{const ok=applyNotePanel(()=>model.updateNote(current,{height:v}));if(ok)D.height=String(v);api.repaint();return ok;}});
    if(model.selected.size>1){
     b.button({key:'applySelected',label:`選択中の ${model.selected.size} 件に幅・高さを適用`,onClick:()=>{
-      const ok=applyPanel(()=>model.updateSelected({width:s.draft.width,height:s.draft.height}));
+      const ok=applyNotePanel(()=>model.updateSelected({width:s.draft.width,height:s.draft.height}));
       if(ok!==undefined&&ok!==false)s.message='選択中のノーツに適用しました。';api.repaint();
     }});
    }
@@ -1624,7 +1717,7 @@ export function mountEditorPanels(root,api){
     for(const value of snapRow){
      const keep=b.y;b.y=startY;
      b.button({key:'snap'+value,label:'幅 '+value,aria:'幅 '+value,x,width:unit,height:34,size:11,
-      onClick:()=>{const ok=applyPanel(()=>model.updateNote(current,{width:value}));if(ok!==undefined&&ok!==false){s.message='更新しました。';s.draft.width=String(value);}api.repaint();}});
+      onClick:()=>{const ok=applyNotePanel(()=>model.updateNote(current,{width:value}));if(ok!==undefined&&ok!==false){s.message='更新しました。';s.draft.width=String(value);}api.repaint();}});
      bottom=Math.max(bottom,b.y);b.y=keep;x+=unit+gap;
     }
     b.y=bottom;
@@ -1636,17 +1729,17 @@ export function mountEditorPanels(root,api){
     for(const [a,b2] of outgoing){
      b.buttonRow([
       {key:'linkText'+linkCount,label:`→ #${b2.id} (拍 ${b2.beat} / レーン ${b2.lane})`,kind:'normal',width:3,onClick:()=>{}},
-      {key:'unlink'+linkCount,label:'解除',kind:'danger',width:1,onClick:()=>{applyPanel(()=>model.unlinkNotes(a,b2));api.repaint();}},
+      {key:'unlink'+linkCount,label:'解除',kind:'danger',width:1,onClick:()=>{applyNotePanel(()=>model.unlinkNotes(a,b2));api.repaint();}},
      ],{height:34,size:11});linkCount++;
     }
     for(const [a,b2] of incoming){
      b.buttonRow([
       {key:'linkText'+linkCount,label:`← #${a.id} (拍 ${a.beat} / レーン ${a.lane})`,kind:'normal',width:3,onClick:()=>{}},
-      {key:'unlink'+linkCount,label:'解除',kind:'danger',width:1,onClick:()=>{applyPanel(()=>model.unlinkNotes(a,b2));api.repaint();}},
+      {key:'unlink'+linkCount,label:'解除',kind:'danger',width:1,onClick:()=>{applyNotePanel(()=>model.unlinkNotes(a,b2));api.repaint();}},
      ],{height:34,size:11});linkCount++;
     }
     if(outgoing.length+incoming.length){
-     b.button({key:'clearLinks',label:'リンクをすべて解除',kind:'danger',onClick:()=>{applyPanel(()=>model.clearLinks(current));api.repaint();}});
+     b.button({key:'clearLinks',label:'リンクをすべて解除',kind:'danger',onClick:()=>{applyNotePanel(()=>model.clearLinks(current));api.repaint();}});
     }
    }
    b.button({key:'close',label:'閉じる',onClick:closePanel});
@@ -1690,7 +1783,7 @@ export function mountEditorPanels(root,api){
     b.button({key:'removeAll',label:`全ノーツを削除 (${count})`,kind:'danger',
      onClick:()=>{
       if(!model.notes.length){s.message='ノーツがありません。';api.repaint();return;}
-      if(applyPanel(()=>model.removeAllNotes())!==undefined)s.message='すべてのノーツを削除しました。';
+      if(applyNotePanel(()=>model.removeAllNotes()))s.message='すべてのノーツを削除しました。';
       api.repaint();
      }});
    }
@@ -1732,21 +1825,21 @@ export function mountEditorPanels(root,api){
       const clip=s.clipboard;
       if(!clip){s.message='先にコピーしてください。';api.repaint();return;}
       const anchor={beat:api.getCurrent().beat,lane:api.getCurrent().lane};
-      const ok=api.pasteSelection?.(clip)??applyPanel(()=>model.pasteNotes(clip,anchor));
+      const ok=api.pasteSelection?.(clip)??applyNotePanel(()=>model.pasteNotes(clip,anchor));
       if(ok!==undefined&&ok!==false)s.message='貼り付けました。';
       api.repaint();}},
     {key:'selDelete',label:'削除',kind:'danger',width:1,onClick:()=>{
-      if(applyPanel(()=>model.removeSelected())===true){closePanel();}}},
+      if(applyNotePanel(()=>model.removeSelected())===true){closePanel();}}},
    ],{height:38,size:12});
    b.buttonRow([
     {key:'selMirror',label:'ミラー',width:1,onClick:()=>{
       const before=new Map([...model.selected].map(n=>[n,n.lane]));
-      const ok=applyPanel(()=>model.transformSelected(n=>({lane:5-n.lane})));
+      const ok=applyNotePanel(()=>model.transformSelected(n=>({lane:5-n.lane})));
       if(ok!==undefined&&ok!==false)s.message=`左右を反転しました（${[...model.selected].filter(n=>before.get(n)!==n.lane).length}件）。`;api.repaint();}},
     {key:'selQuantize',label:'量子化',width:1,onClick:()=>{
       const divide=api.getDivide?.()??4;
       const before=new Map([...model.selected].map(n=>[n,n.beat]));
-      const ok=applyPanel(()=>model.transformSelected(n=>({beat:quantizeBeatValue(n.beat,divide)})));
+      const ok=applyNotePanel(()=>model.transformSelected(n=>({beat:quantizeBeatValue(n.beat,divide)})));
       if(ok!==undefined&&ok!==false)s.message=`スナップに合わせました（${[...model.selected].filter(n=>before.get(n)!==n.beat).length}件）。`;api.repaint();}},
    ],{height:38,size:12});
    // Slide, link-existing (refined delta 2, doc §B7): select exactly
@@ -1757,7 +1850,7 @@ export function mountEditorPanels(root,api){
     {key:'selSlide',label:'スライド（リンク）',width:1,disabled:count!==2,onClick:()=>{
       const [a,b]=[...model.selected];
       const linked=model.connections.some(([x,y])=>(x===a&&y===b)||(x===b&&y===a));
-      const ok=applyPanel(()=>model.toggleSelectionLinks());
+      const ok=applyNotePanel(()=>model.toggleSelectionLinks());
       if(ok!==undefined&&ok!==false)s.message=linked?'スライドを外しました。':'スライドにしました。';api.repaint();}},
    ],{height:38,size:12});
    b.button({key:'close',label:'閉じる',onClick:closePanel});
@@ -1792,7 +1885,7 @@ export function mountEditorPanels(root,api){
    b.button({key:'craftApply',label:'適用',kind:'primary',onClick:()=>{
     if(!model.selected.size){s.message='ノーツを選択してください。';api.repaint();return;}
     const params=clampCraftParams(D.type,D.params);
-    const ok=applyPanel(()=>{
+    const ok=applyNotePanel(()=>{
      if(D.type==='subdivide'){
       const plan=subdividePlan(params,[...model.selected],api.getDivide?.()??4);
       let changed=false;
@@ -2080,7 +2173,20 @@ export function mountEditorPanels(root,api){
   state:()=>state,
   setBounds,
   paint,
-  refresh(){if(open)paint();},
+  refresh(){
+   if(!open)return;
+   // Deselect collapses (§D6): an inspector sheet closes when the
+   // selection it shows is gone — the note deleted, or the selection
+   // cleared from the chart. A sheet opened with no selection never
+   // closes from this check, and the events sheet never does (its
+   // focus is sheet-internal navigation; see inspectorSelection).
+   if(state){
+    const had=state.hadSelection===true,has=inspectorSelection();
+    state.hadSelection=has;
+    if(had&&!has){closePanel();return;}
+   }
+   paint();
+  },
   setMessage(text){if(state){state.message=text;if(open)paint();}},
   setExportState(next){if(state&&state.kind==='export'){Object.assign(state,next);if(open)paint();}},
  };
