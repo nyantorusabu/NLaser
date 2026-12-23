@@ -157,7 +157,7 @@ export function nyaddonHit(L,segments,scrollTop,x,y){
 }
 export {scene as nyaddonScene};
 
-export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,chooseFile,getWasm,listBeatmaps=()=>[],deleteBeatmaps}){
+export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,chooseFile,getWasm,listBeatmaps=()=>[],deleteBeatmaps,sfx}={}){
  const canvas=root.querySelector('canvas'), scroller=root.querySelector('.nya-scroll');
  const lane=root.querySelector('.nya-lane'), input=root.querySelector('.nya-id');
  const heading=root.querySelector('h2'), live=root.querySelector('[role="status"]');
@@ -499,7 +499,7 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
    if(!item.act||!item.rect)continue;
    const [x,y,w,h]=item.rect;items.push({id:item.id,x,y:y+offset,w,h,disabled:!!item.disabled});
   }
-  canvas.dataset.nyaScene=JSON.stringify({px,py,scale,items});
+  canvas.dataset.nyaScene=JSON.stringify({px,py,scale,focus:focusId,items});
  }
  function queue(){if(waiting)return;waiting=true;requestAnimationFrame(()=>{waiting=false;paint();});}
  function hitAt(clientX,clientY){
@@ -517,6 +517,10 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
  root.addEventListener('pointerdown',e=>{
   if(root.hidden||e.target===input||input.contains(e.target))return;
   down={x:e.clientX,y:e.clientY,at:performance.now(),id:e.pointerId};
+  // The DOM buttons prepared (unlocked) the SFX mixer on pointerdown;
+  // the Canvas rows report it through the sfx hooks instead.
+  const hit=hitAt(e.clientX,e.clientY);
+  if(hit?.act&&!hit.disabled)sfx?.prepare?.();
  });
  root.addEventListener('pointermove',e=>{
   if(e.pointerType!=='mouse')return;
@@ -528,7 +532,7 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
   const was=down;down=null;
   if(Math.hypot(e.clientX-was.x,e.clientY-was.y)>12||performance.now()-was.at>600)return;
   const hit=hitAt(e.clientX,e.clientY);
-  if(hit)hit.act();
+  if(hit)try{hit.act();}finally{sfx?.push?.();}
  });
  root.addEventListener('pointercancel',()=>{down=null;});
  root.addEventListener('pointerleave',()=>{hover=null;queue();});
@@ -543,7 +547,7 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
    queue();
   }else if((e.key==='Enter'||e.key===' ')&&focusId){
    const item=actionable().find(i=>i.id===focusId);
-   if(item){e.preventDefault();item.act();}
+   if(item){e.preventDefault();sfx?.prepare?.();try{item.act();}finally{sfx?.push?.();}}
   }
  });
  canvas.addEventListener('focusin',()=>{if(!focusId){focusId=actionable()[0]?.id??null;queue();}});

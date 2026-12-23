@@ -31,6 +31,43 @@ test('title start point is the painted PRESS START centre',()=>{
  assert.deepEqual(titleStartPoint(540,1170),{x:270,y:641.25});
 });
 
+test('title audio panel reports SFX activations like the DOM controls did',()=>{
+ const calls=[];const hooks={prepare:()=>calls.push('prepare'),push:()=>calls.push('push'),over:()=>calls.push('over')};
+ const panel=mountTitleAudio(()=>{},hooks);
+ panel.layout(true);
+ // Mouse hover entry plays the hover sound once; moving within does not.
+ panel.pointerMove(0,126,'mouse');
+ assert.deepEqual(calls,['over']);
+ panel.pointerMove(10,126,'mouse');
+ assert.deepEqual(calls,['over']);
+ // A mouse tap on the pill's label area prepares on down, pushes on up.
+ panel.pointerDown(-200,126,'mouse');
+ assert.deepEqual(calls,['over','prepare']);
+ panel.pointerUp(-200,126,'mouse');
+ assert.deepEqual(calls,['over','prepare','push']);
+ // A slider drag prepares but does not push; a slider tap pushes.
+ panel.pointerDown(-90,126,'mouse');
+ panel.pointerMove(60,126,'mouse');
+ panel.pointerUp(60,126,'mouse');
+ assert.deepEqual(calls,['over','prepare','push','prepare']);
+ panel.pointerDown(-15,126,'mouse');
+ panel.pointerUp(-15,126,'mouse');
+ assert.deepEqual(calls,['over','prepare','push','prepare','prepare','push']);
+ // A touch tap on the other pill toggles it open and pushes.
+ panel.pointerDown(0,160,'touch');
+ panel.pointerUp(0,160,'touch');
+ assert.equal(panel.expanded,'sfx');
+ assert.deepEqual(calls,['over','prepare','push','prepare','prepare','push','prepare','push']);
+ // The wheel steps the open slider silently; keyboard activation prepares and pushes.
+ panel.wheel(-15,160,1);
+ assert.deepEqual(calls,['over','prepare','push','prepare','prepare','push','prepare','push']);
+ panel.activate('sfx');
+ assert.equal(panel.expanded,null);
+ assert.deepEqual(calls,['over','prepare','push','prepare','prepare','push','prepare','push','prepare','push']);
+ // Leave the shared preferences as found for the other tests.
+ audioPreferences.set('music',20);audioPreferences.set('sfx',20);
+});
+
 test('title audio panel keeps the DOM hover/touch/focus behaviour without DOM',()=>{
  const seen=[];const panel=mountTitleAudio(()=>seen.push(panel.expanded));
  assert.equal(panel.hit(0,126),null);

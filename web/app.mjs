@@ -118,7 +118,7 @@ async function onTitleStart(){
 }
 if(el('title-canvas')?.getContext&&globalThis.MutationObserver){
  const {mountTitleStage}=await import('./title-stage.mjs');
- initTitleStage=wasm=>mountTitleStage(el('title-canvas').parentElement,el('title-canvas'),wasm,titleMusic.frame,onTitleStart);
+ initTitleStage=wasm=>mountTitleStage(el('title-canvas').parentElement,el('title-canvas'),wasm,titleMusic.frame,onTitleStart,canvasSfx);
 }
 if(el('settings-canvas')?.getContext&&globalThis.MutationObserver){
  const {mountSettingsStage}=await import('./settings-stage.mjs');
@@ -1144,6 +1144,15 @@ async function ensureAudio(){
  menuPreview.wake();
 }
 const playSfx=name=>effectsBus?.play(name);
+// Canvas-drawn controls have no DOM node for bindSfxControls to match, so
+// the title and nyaddon stages report their activations through these hooks
+// instead (pointerdown prepares, a completed tap or keyboard activation
+// pushes, mouse entry over a title pill hovers).
+const canvasSfx={
+ prepare:()=>{void ensureAudio().catch(()=>{});},
+ push:()=>playSfx('button_push'),
+ over:()=>playSfx('button_over'),
+};
 const unlockTitleAudio=event=>{
  if(event.isTrusted&&phase==='title')void ensureAudio().catch(()=>{});
 };
@@ -3612,6 +3621,7 @@ const importRoot=el('nyaddon');
 if(importRoot?.querySelector?.('canvas')?.getContext&&globalThis.MutationObserver){
  const {mountBeatmapImport}=await import('./nyaddon-stage.mjs');
  beatmapImport=mountBeatmapImport(importRoot,{
+  sfx:canvasSfx,
   getWasm:()=>wasm,
   listBeatmaps:()=>[...packs.values()].filter(pack=>isImportedPackId(pack.id)),
   deleteBeatmaps:forgetBeatmaps,

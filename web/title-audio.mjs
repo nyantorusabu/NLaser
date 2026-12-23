@@ -31,8 +31,13 @@ export function titleVolumeLayout(w,h,mode='scratch'){
  return out;
 }
 
-export function mountTitleAudio(queue){
- let enabled=false,expanded=null,grasp=null,touch=null,hover=null,focused=null;
+// hooks: {prepare, push, over} — the Canvas pills/sliders have no DOM node
+// for bindSfxControls to match, so the stage reports activations here
+// (pointerdown prepares, a completed tap or keyboard activation pushes,
+// mouse entry hovers), exactly as the DOM controls did.
+export function mountTitleAudio(queue,hooks={}){
+ let enabled=false,expanded=null,grasp=null,touch=null,hover=null,focused=null,downAt=null;
+ const tapSlop=8;
  function show(channel){expanded=channel;queue();}
  // The DOM version had no focusin handler: focusing a pill never opens it.
  // Focus only blocks the collapse on pointer-leave, and Enter toggles the
@@ -59,12 +64,14 @@ export function mountTitleAudio(queue){
    const hit=this.hit(x,y),next=hit?.channel??null;
    if(next===hover)return;
    hover=next;
-   if(hover)show(hover);
+   if(hover){show(hover);hooks.over?.();}
    else if(!focusHolds())show(touch);
   },
   pointerDown(x,y,pointerType){
    const hit=this.hit(x,y);
    if(!hit)return false;
+   downAt={x,y};
+   hooks.prepare?.();
    if(hit.part==='slider'){
     grasp=hit.channel;
     audioPreferences.set(hit.channel,titleVolumeValueAt(x));
@@ -77,8 +84,11 @@ export function mountTitleAudio(queue){
    return true;
   },
   pointerUp(x,y,pointerType){
+   const tapped=downAt&&Math.hypot(x-downAt.x,y-downAt.y)<=tapSlop;
+   downAt=null;
    if(grasp){
     grasp=null;
+    if(tapped)hooks.push?.();
     if(pointerType==='mouse'||pointerType==='pen'){
      const hit=this.hit(x,y);hover=hit?.channel??null;show(hover);
     }else queue();
@@ -86,7 +96,10 @@ export function mountTitleAudio(queue){
    }
    if(pointerType==='touch'){
     const hit=this.hit(x,y);
-    if(hit?.part==='pill')show(touch);
+    if(hit?.part==='pill'){show(touch);if(tapped)hooks.push?.();}
+   }else if(tapped){
+    const hit=this.hit(x,y);
+    if(hit?.part==='pill')hooks.push?.();
    }
   },
   pointerCancel(){grasp=null;queue();},
@@ -120,6 +133,7 @@ export function mountTitleAudio(queue){
    if(focusId!=='music'&&focusId!=='sfx')return false;
    touch=expanded===focusId?null:focusId;
    show(touch);
+   hooks.prepare?.();hooks.push?.();
    return true;
   },
   adjust(focusId,delta){

@@ -40,7 +40,7 @@ export function titleTiming(wasm,elapsedMs,exit=false){
  default:throw Error('Unknown title frame');
  }
 }
-export function mountTitleStage(root,canvas,wasm,onMusic=()=>{},onStart=()=>{}){
+export function mountTitleStage(root,canvas,wasm,onMusic=()=>{},onStart=()=>{},sfx={}){
  const ctx=canvas.getContext('2d',{alpha:false});if(!ctx)return;
  const brand=root.querySelector('#game-title').textContent.trim();
  const metadata=root.querySelector('#title-version'),version=titleVersion(wasm);
@@ -63,7 +63,7 @@ export function mountTitleStage(root,canvas,wasm,onMusic=()=>{},onStart=()=>{}){
   const r=canvas.getBoundingClientRect(),v=lastView??{w:r.width,h:r.height,sx:1,sy:1,cornerX:0,cornerY:0};
   return {x:(clientX-r.left-v.w/2)/v.sx+v.cornerX,y:(clientY-r.top-v.h/2)/v.sy-v.cornerY};
  }
- const audioPanel=mountTitleAudio(queue);
+ const audioPanel=mountTitleAudio(queue,sfx);
  function queue(){if(!pending){pending=true;requestAnimationFrame(()=>{pending=false;paint();});}}
  function paint(){
   if(document.body.dataset.phase!=='title'){
