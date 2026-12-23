@@ -35,8 +35,8 @@ EA/style parity are not implied.
 
 ## 2. Pause / Resume / Retry / Exit (Canvas UI only)
 
-States: `playing` -> `paused` (Esc, the in-Canvas top-right pause button,
-`blur`, or `visibilitychange` while hidden) -> `playing` or `paused`
+States: `playing` -> `paused` (Esc, the in-Canvas pause button below the
+top-left back button, `blur`, or `visibilitychange` while hidden) -> `playing` or `paused`
 (resuming count-in) -> `playing`.
 
 There is **no HTML pause button or modal**: `#pause` and `#pause-menu` were
@@ -46,9 +46,9 @@ pixel-glyph font (`drawStageText`), with screen-mode composition shared with
 the picker/result stages (`stageViewport`):
 
 - **Pause button** (`drawPauseButton` / `pauseButtonLayout` / `hitPauseButton`):
-  the original two-bar mark in the top-right corner. The HUD reserves a
-  46-unit right gutter so the title, difficulty and Just% column never overlap
-  it. The hit box is at least 20 stage units and at least 22 CSS px per side
+  the original two-bar mark, below the top-left back button (`#stop`). The
+  title, difficulty and Just% column sit flush against the right edge now
+  that no gutter is reserved for it. The hit box is at least 20 stage units and at least 22 CSS px per side
   (44×44 CSS px touch target) mapped from canvas backing pixels through
   `getBoundingClientRect()`.
 - **PAUSED menu** (`drawPauseStage` / `pauseStageLayout` / `pauseOptionAt`):

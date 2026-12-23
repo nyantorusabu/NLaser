@@ -36,22 +36,31 @@ const STAGE = {
   ],
 };
 
-// Canvas-space layout of the in-field Pause button (top-right HUD gutter).
-// `pixelRatio` is backing pixels per CSS pixel so the touch target is at
-// least 44 CSS px even on the small 480x360 canvas.
+// Canvas-space layout of the in-field Pause button, below the top-left back
+// button (#stop). `pixelRatio` is backing pixels per CSS pixel so the touch
+// target is at least 44 CSS px even on the small 480x360 canvas. The button
+// mirrors #stop's own placement (web/style.css): 4:3 centres #stop at
+// (50%-210u, 50%-150u) with a 40-unit hit box (44 CSS px on coarse
+// pointers); Full anchors it 30 units from the safe-area left/top edges.
+// Pause sits directly under it with the same 6-unit gap #stop keeps from
+// its neighbour, so the two never overlap and the top-right corner is free
+// for the title/difficulty/Just% column.
 export function pauseButtonLayout(w, h, mode = 'native', {pixelRatio = 1, safe = {}} = {}) {
   const ratio = Number.isFinite(pixelRatio) && pixelRatio > 0 ? pixelRatio : 1;
   const scale = Math.min(w / 480, h / 360);
   const half = Math.max(20 * scale, 22 * ratio);
-  // Full anchors Pause to the real top-right corner (with safe-area insets)
-  // instead of the centered 4:3 stage gutter. 4:3 keeps the authored corner.
+  const stopHalf = half, gap = 6 * scale;
+  let stopCx, stopCy;
   if (mode === 'native') {
-    const sx = Number.isFinite(safe.right) ? safe.right : 0;
+    const sx = Number.isFinite(safe.left) ? safe.left : 0;
     const sy = Number.isFinite(safe.top) ? safe.top : 0;
-    const inset = Math.max(30 * scale, half + 4 * ratio);
-    return {cx:Math.max(half,w-sx-inset),cy:Math.max(half,sy+inset),halfX:half,halfY:half,unitX:scale,unitY:scale};
+    stopCx = Math.max(sx + stopHalf, sx + 30 * scale);
+    stopCy = Math.max(sy + stopHalf, sy + 30 * scale);
+  } else {
+    stopCx = Math.max(stopHalf, w / 2 - 210 * scale);
+    stopCy = Math.max(stopHalf, h / 2 - 150 * scale);
   }
-  return {cx:Math.min(w-half,w/2+210*scale),cy:Math.max(half,h/2-150*scale),halfX:half,halfY:half,unitX:scale,unitY:scale};
+  return {cx: stopCx, cy: stopCy + stopHalf + gap + half, halfX: half, halfY: half, unitX: scale, unitY: scale};
 }
 
 export function hitPauseButton(x, y, layout) {

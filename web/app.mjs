@@ -773,9 +773,11 @@ function draw(t,palette,presentedAt,target=null){
     }
     if(autoPlay&&scene==='playing'){
       // AUTO follows the title column so it never collides with the title or
-      // the top progress bar on narrow Full viewports.
+      // the top progress bar on narrow Full viewports; it shares the title
+      // column's flush-right edge now that the Pause button no longer
+      // reserves the top-right gutter.
       ctx.save();ctx.globalAlpha=.55;
-      const hudRight=mode==='native'?w-(Number.isFinite(safe.right)?safe.right:0)-70*unit:w/2+184*unit;
+      const hudRight=mode==='native'?w-(Number.isFinite(safe.right)?safe.right:0):w/2+240*unit;
       const hudTop=mode==='native'?topInset+4*unit:h/2-180*unit;
       const autoY=hudTop+((justDisplayEnabled||judgeDisplay.mode==='per')?60:45)*unit;
       drawStageText(ctx,'AUTO PLAY',hudRight,autoY,11*unit,120*unit,'right',uiColor);

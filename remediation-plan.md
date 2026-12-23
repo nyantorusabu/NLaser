@@ -448,6 +448,39 @@
   and `tools/title-glitch.test.mjs` deleted; the wordmark is now drawn
   plainly in #6666ff. N/disc overlap stays as placed (authored in the
   original); title double-play of music.
+- Score/combo/FC/AJ position RESTORED TO THE ORIGINAL 2026-12-23 (user
+  instruction, voice call 15:16 JST): 5cb0e7b had pinned combo/score to a
+  fixed top-left HUD column, claiming it was "like the original's fixed
+  FC/score/AJ line" — that claim is wrong. The original draws them at
+  projected world points in PLAYER.drawLanes (pinned project.json SHA
+  7eff6921…b2b68): combo `PLAYER.score.combo` at (0,60,0), score
+  `PLAYER.score` at (0,37,0), align CC, sizes beS*160 / beW*55 where beS/beW
+  are the projected size factor (@3D.xxx[3]). With the default camera
+  [0,130,-200,0,-15,0] on the 480x360 stage (verified with the repo's own
+  cameraProjection): combo (240,210.0) factor 1.893, score (240,250.1)
+  factor 1.841 — horizontally centred, riding the camera like the notes.
+  FC (r3) and AJ (r4) sit at the score's projected height, x = scoreX ∓
+  z*(30+r6) (r6=4 once the score passes 6 digits, else 0), sizes z*r5 —
+  i.e. Ne:Laser's edge formula z*(30|34) and sizes (3|5.5)*z were already
+  the original's; the misalignment was the fixed 1.8 factor and the
+  top-left anchor. Restored in web/playfield.mjs drawPlayHud to
+  projection.point([0,60,0]) / ([0,37,0]) with the live factor z. Tests:
+  tools/playfield.test.mjs pins combo/score to the projected points and
+  the title to the flush-right edge.
+- Pause button MOVED 2026-12-23 (user instruction, voice call 15:17 JST,
+  button only — do NOT rework the pause screen/modal, B4 intact): the
+  in-Canvas Pause (II) button moved from the top-right HUD gutter to below
+  the top-left back button (#stop), mirroring #stop's placement
+  (web/style.css: 4:3 centre (50%-210u,50%-150u), Full 30u from the
+  safe-area left/top edges, 6u gap). It is the pause action (pausePlay),
+  NOT the NODENOTE reset (↻, #play-window-reset) — only moved, not
+  renamed or relabelled. The top-right information display (title /
+  difficulty / Just%, plus AUTO PLAY) now sits flush against the right
+  edge (4:3 w/2+240u, Full w-safe.right) since no gutter is reserved for
+  the Pause button any more. The PAUSED modal (RESUME/RETRY/EXIT) is
+  unchanged. Tests: tools/pause-stage.test.mjs pins the new layout,
+  tools/playfield.test.mjs pins the flush-right title column,
+  tools/gameplay-replay-ux-browser.test.mjs pins the button below #stop.
 - Settings: blank bottoms, tabs cut off at the right edge, SFX OFFSET
   slider overflowing, tofu (missing-glyph) text in Touch/Display tabs,
   heading cut off at top.

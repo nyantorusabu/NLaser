@@ -89,13 +89,19 @@ test('authored HUD remains on the 480x360 stage and flashes individual lane judg
     {kind:4,at:1000,lane:4,height:0,color:'#fff'}];
   drawPlayHud(ctx,projection,800,360,chart,hud,events,1100,playHudColor('#9f240b'));
   const find=value=>calls.find(c=>c.value===value);
-  // The right 46-unit gutter is reserved for the in-Canvas Pause button.
-  assert.deepEqual(find('Kill the Night'),{value:'Kill the Night',x:584,y:15,color:'#000000',alpha:.3});
+  // No right gutter any more: the Pause button moved below the top-left
+  // back button, so the title column sits flush against the stage's right
+  // edge (w/2+240 units).
+  assert.deepEqual(find('Kill the Night'),{value:'Kill the Night',x:640,y:15,color:'#000000',alpha:.3});
   assert.equal(find('Hard').y,30);
-  // Combo and score are fixed in the top-left HUD column, not projected
-  // world points: they must not move with the camera or sit in the lanes.
-  assert.deepEqual([find('3').x,find('3').y],[238,24]);
-  assert.deepEqual([find('003003').x,find('003003').y],[238,48]);
+  // Combo and score are the original's projected world points [0,60,0] /
+  // [0,37,0] (project.json PLAYER.drawLanes): centred on the stage at the
+  // home camera, riding the camera like the notes — not a fixed top-left
+  // column. FC/AJ sit at the score's projected height (miss>0 here, so the
+  // FC/AJ marks are hidden).
+  const [comboX,comboY]=projection.point([0,60,0]), [scoreX,scoreY]=projection.point([0,37,0]);
+  assert.ok(Math.abs(find('3').x-comboX)<1e-6&&Math.abs(find('3').y-comboY)<1e-6);
+  assert.ok(Math.abs(find('003003').x-scoreX)<1e-6&&Math.abs(find('003003').y-scoreY)<1e-6);
   // Original feedback: JUST is the authored lowercase string "just" in the
   // game's glyph font (pixel atlas in the browser), MISS is the authored
   // 16x16 costume mask, not a browser/3x5 approximation.
@@ -430,7 +436,7 @@ test('Full play HUD anchors rows to the real viewport with safe-area insets and 
     {safe:{top:20,right:30},hud:{}});
   const title=calls.find(c=>c.value==='ANCHORED TITLE');
   assert.ok(title);
-  assert.ok(Math.abs(title.x-(w-30-70*scale))<1e-6,'title sits left of the top-right pause gutter');
+  assert.ok(Math.abs(title.x-(w-30))<1e-6,'title sits flush against the safe-area right edge');
   assert.ok(Math.abs(title.y-(20+4*scale+15*scale))<1e-6,'title row is below the safe-area top');
   const just=calls.find(c=>c.value.startsWith('Just%'));
   assert.ok(just&&Math.abs(just.y-(20+4*scale+45*scale))<1e-6);
@@ -438,7 +444,7 @@ test('Full play HUD anchors rows to the real viewport with safe-area insets and 
   calls.length=0;
   drawPlayHud(ctx,projection,480,360,chart,hud,[],-500,'#000',undefined,'scratch');
   const centred=calls.find(c=>c.value==='ANCHORED TITLE');
-  assert.ok(Math.abs(centred.x-(240+184)/1.55)<1e-6&&Math.abs(centred.y-15)<1e-6);
+  assert.ok(Math.abs(centred.x-(240+240)/1.55)<1e-6&&Math.abs(centred.y-15)<1e-6);
   // Export HUD toggles each remove only their own overlay group.
   calls.length=0;
   drawPlayHud(ctx,projection,w,h,chart,hud,[],-500,'#000',{labels:['D','F','J','K'],mask:0},mode,{justPercent:97.5},

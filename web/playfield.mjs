@@ -307,11 +307,12 @@ export function drawPlayHud(ctx, projection, w, h, chart, hud, effects, t, color
   setStageTextMode(ctx,mode);
   const safe=options.safe??{};
   const hudOpts=options.hud??{};
-  // Reserve the right HUD gutter for the in-Canvas Pause button so the title,
-  // difficulty and optional Just% column never sit under it. 4:3 keeps the
+  // The title, difficulty and optional Just% column sit flush against the
+  // right edge: the in-Canvas Pause button moved below the top-left back
+  // button, so no right gutter is reserved for it any more. 4:3 keeps the
   // authored centered stage; Full anchors the same rows to the real viewport
   // edges with the safe-area insets instead of the centered 4:3 box.
-  const right=mode==='native'?w-(Number.isFinite(safe.right)?safe.right:0)-70*scale:w/2+184*scale;
+  const right=mode==='native'?w-(Number.isFinite(safe.right)?safe.right:0):w/2+240*scale;
   const limit=339*scale;
   const top=mode==='native'?(Number.isFinite(safe.top)?safe.top:0)+4*scale:h/2-180*scale;
   const text=(value,x,y,size,alpha=.3,limit,authoredStretch=1)=>{
@@ -337,20 +338,26 @@ export function drawPlayHud(ctx, projection, w, h, chart, hud, effects, t, color
   }
   if(status&&hudOpts.justPercent!==false)text('Just% '+formatJustPercent(status.justPercent),right,top+45*scale,11*scale,.3,limit,1.55);
   ctx.textAlign='center';
-  // Combo and score sit in a fixed top-left HUD column, like the original's
-  // fixed "FC 000000 AJ" line. They used to be drawn at the projected world
-  // points [0,60,0] / [0,37,0], so they rode the camera through the note
-  // lanes and changed size with it. Sizes keep the camera-home values.
-  const hudLeft=mode==='native'?(Number.isFinite(safe.left)?safe.left:0)+8*scale:w/2-240*scale+8*scale;
-  const scoreCx=hudLeft+70*scale,homeZ=1.8;
+  // Combo, score, FC and AJ are drawn at the original's projected world
+  // points [0,60,0] / [0,37,0] (project.json PLAYER.drawLanes, SHA
+  // 7eff6921…b2b68): centred on the stage at the home camera — combo
+  // (240,210), score (240,250) on the 480x360 stage — and they ride the
+  // chart camera like the notes do. A fixed top-left column (5cb0e7b) was
+  // wrong: the original has no fixed HUD column. FC/AJ sit at the same
+  // projected height as the score, offset by z*(30+r6) either side, with
+  // r6=4 once the score passes 6 digits, so the offsets use the same live
+  // projected factor z as the score itself.
+  const combo=projection.point([0,60,0]), score=projection.point([0,37,0]);
   if(hudOpts.scoreCombo!==false){
-    text(String(hud.combo),scoreCx,top+24*scale,19*1.9*scale,.3,undefined,1.45);
-    const value=formatScore(hud.points), previous=t-chart.offset<-700;
-    const edge=homeZ*(value.length>6 ? 34 : 30)*scale;
-    text(value,scoreCx,top+48*scale,6.5*homeZ*scale,.3,undefined,1.95);
-    if(!hud.miss){
-      text(previous?'FC':'·',scoreCx-edge,top+48*scale,(previous?3:5.5)*homeZ*scale);
-      if(!hud.far)text(previous?'AJ':'·',scoreCx+edge,top+48*scale,(previous?3:5.5)*homeZ*scale);
+    if(combo)text(String(hud.combo),combo[0],combo[1],19*combo[2],.3,undefined,1.45);
+    if(score){
+      const [x,y,z]=score, value=formatScore(hud.points), previous=t-chart.offset<-700;
+      const edge=z*(value.length>6 ? 34 : 30);
+      text(value,x,y,6.5*z,.3,undefined,1.95);
+      if(!hud.miss){
+        text(previous?'FC':'·',x-edge,y,(previous?3:5.5)*z);
+        if(!hud.far)text(previous?'AJ':'·',x+edge,y,(previous?3:5.5)*z);
+      }
     }
   }
   if(input && hudOpts.keyGuide!==false && showLeadInKeys(t-chart.offset)){

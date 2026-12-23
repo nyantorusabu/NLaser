@@ -4,32 +4,36 @@ import {pauseButtonLayout,hitPauseButton,pauseStageLayout,pauseOptionAt,pauseOpt
 
 const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-7,`${a} != ${b}`);
 
-test('in-Canvas Pause button layout stays in the top-right HUD gutter with a 44 CSS px hit target',()=>{
-  // Full anchors Pause to the real viewport corner (safe-area aware), not the
-  // centered 4:3 stage; 4:3 keeps the authored centered gutter.
+test('in-Canvas Pause button layout sits below the top-left back button with a 44 CSS px hit target',()=>{
+  // Pause mirrors #stop (web/style.css): 4:3 centres it at (50%-210u,
+  // 50%-150u), Full anchors it 30 units from the safe-area left/top edges.
+  // The Pause button sits directly under it with the same 6-unit gap.
   const native=pauseButtonLayout(1920,900,'native',{pixelRatio:1});
-  close(native.cx,1920-Math.max(30*2.5,Math.max(20*2.5,22)+4));
-  close(native.cy,Math.max(30*2.5,Math.max(20*2.5,22)+4));
+  close(native.cx,Math.max(50,75));
+  close(native.cy,75+50+15+50);
   assert.equal(native.halfX>=20*2.5,true);
   assert.equal(hitPauseButton(native.cx,native.cy,native),true);
   assert.equal(hitPauseButton(native.cx-native.halfX-1,native.cy,native),false);
-  // Safe-area insets move the same corner button inward.
+  // Safe-area insets move the same left-column button inward (safe.left is
+  // 0 here, so only the top inset shifts it: stopCy=max(24+22,24+24.5625)).
   const safe=pauseButtonLayout(393,851,'native',{pixelRatio:1,safe:{top:24,right:12}});
-  close(safe.cx,393-12-26);
-  close(safe.cy,24+26);
+  close(safe.cx,Math.max(22,30*393/480));
+  close(safe.cy,Math.max(24+22,24+30*393/480)+22+6*393/480+22);
   assert.equal(hitPauseButton(safe.cx,safe.cy,safe),true);
   // Small 480x360 canvas at CSS scale 1 still gets a 44x44 touch box.
   const small=pauseButtonLayout(480,360,'scratch',{pixelRatio:1});
   assert.equal(small.halfX,22);
-  close(small.cx,240+210);
-  close(small.cy,30);
-  assert.equal(hitPauseButton(450,30,small),true);
-  assert.equal(hitPauseButton(420,30,small),false);
+  close(small.cx,30);
+  close(small.cy,80);
+  assert.equal(hitPauseButton(30,80,small),true);
+  assert.equal(hitPauseButton(7,80,small),false);
+  assert.equal(hitPauseButton(450,30,small),false,'no longer in the top-right corner');
   const portrait=pauseButtonLayout(320,720,'native');
   assert.ok(portrait.cy-portrait.halfY>=0&&portrait.cx+portrait.halfX<=320);
   const full=pauseButtonLayout(2048,945,'native',{pixelRatio:1});
-  close(full.cx,2048-Math.max(30*945/360,Math.max(20*945/360,22)+4));
-  close(full.cy,Math.max(30*945/360,Math.max(20*945/360,22)+4));
+  // scale 2.625: half 52.5, stop centre max(52.5,78.75)=78.75.
+  close(full.cx,78.75);
+  close(full.cy,78.75+52.5+6*945/360+52.5);
 });
 
 test('Pause menu option hit testing follows the drawn 480x360 capsules in every screen mode',()=>{

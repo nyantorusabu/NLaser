@@ -88,10 +88,13 @@ test('Chromium Auto Play, Full HUD, replay history shortcuts and fast export mod
   const {progressHover}=await import('/playfield.mjs');
   const p=pauseButtonLayout(c.width,c.height,'native',{pixelRatio:ratio});
   const hover=(y)=>progressHover(r.left+r.width/2,r.top+y,r,'native',{top:0,right:0,bottom:0,left:0});
-  return {pause:p,canvas:[c.width,c.height],ratio,topHit:hover(5),topEdge:hover(0.5),below:hover(40)};
+  const stop=document.querySelector('#stop').getBoundingClientRect();
+  const stopBottom=(stop.bottom-r.top)*ratio;
+  return {pause:p,canvas:[c.width,c.height],ratio,topHit:hover(5),topEdge:hover(0.5),below:hover(40),stopBottom};
  });
- assert.ok(layout.pause.cx+layout.pause.halfX<=layout.canvas[0]&&layout.pause.cy-layout.pause.halfY>=0,'pause button inside top-right corner');
- assert.ok(layout.pause.cx>layout.canvas[0]*.75&&layout.pause.cy<layout.canvas[1]*.2,'pause button in the top-right HUD area');
+ assert.ok(layout.pause.cx+layout.pause.halfX<=layout.canvas[0]*.25,'pause button sits in the left column');
+ assert.ok(layout.pause.cy-layout.pause.halfY>=layout.stopBottom,'pause button sits below the back button');
+ assert.ok(layout.pause.cy<layout.canvas[1]*.25,'pause button stays in the upper HUD area');
  assert.ok(Math.abs(layout.topHit)<10,'READY/progress strip is anchored at the real viewport top');
  assert.equal(layout.topEdge,null,'READY strip is offset below the top edge (not clipped)');
  await page.waitForTimeout(3000);
