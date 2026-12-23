@@ -116,7 +116,7 @@ for(const [engine,webkitMode,legacy] of [['Chromium',false,'9.1'],['WPE WebKit',
   await exact('プレイを終了して戻る');await phase('difficulty');
  };
  await page.goto('http://127.0.0.1:'+server.address().port,{waitUntil:'domcontentloaded'});
- await exact('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');await exact('Re:LASER');await phase('songs');
+ await exact('PRESS START');await phase('songs');
  await exact('ライアーダンサー');await phase('difficulty');
  await exact('設定');await phase('settings');
  assert.equal(Number(await slider.getAttribute('step')),.1);

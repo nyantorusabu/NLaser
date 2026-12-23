@@ -67,8 +67,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' uses every editor fe
   const tapCell=async(lane,beat,style='ne013')=>{const [x,y]=await point(lane,beat,style);await page.touchscreen.tap(x,y);};
   await page.goto(address);
   await page.locator('#boot-loader').waitFor({state:'hidden',timeout:50000});
-  await tap('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
-  await tap('Manage Package');await phase('nyaddon');
+  await tap('PRESS START');await phase('songs'); await page.locator('#picker-packs').tap();await phase('nyaddon');
   await page.locator('#project').setInputFiles({name:'offset-grid.rlmap',mimeType:'application/json',
    buffer:await readFile(new URL('./fixtures/rustlaser-example.rlmap',import.meta.url))});
   await phase('songs');
@@ -431,14 +430,8 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' uses every editor fe
   await etap('back');
   if(await button('保存せずに戻る').isVisible().catch(()=>false))await tap('保存せずに戻る');
   await phase('songs');
-  // Add Level is opened from a package's song list (built-in Re:LASER package).
-  {
-   const packsBtn=page.getByRole('button',{name:'Pack一覧',exact:true});
-   if(await packsBtn.isVisible().catch(()=>false))await packsBtn.click();
-   else await page.keyboard.press('Escape');
-  }
-  await phase('packs');
-  await tap('Re:LASER');await phase('songs');
+  // Add Level is opened from the Map list (the built-in Re:LASER song is
+  // a row on it; there is no Pack list to leave any more).
   await tap('EDIT');await page.getByRole('button',{name:/^ライアーダンサー/}).first().tap();await phase('difficulty');
   await tap('+ 難易度を追加');await phase('editor');
   assert.match(await page.locator('#chart-editor-title').textContent(),/ライアーダンサー \/ NEW LEVEL/);

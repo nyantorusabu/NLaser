@@ -55,11 +55,11 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' uses the 2.15.1 came
   },null,{playClock:true});
   await page.goto('http://127.0.0.1:'+host.address().port);
   const phase=phaseWaiter(page),click=name=>page.getByRole('button',{name,exact:typeof name==='string'}).click();
-  await phase('title',50000);await click('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
+  await phase('title',50000);await click('PRESS START');await phase('songs');
   return {page,phase,click};
  };
  const legacy=await open();
- await legacy.click('Re:LASER');await legacy.phase('songs');await legacy.click('心ガイド');
+ await legacy.click('心ガイド');
  await legacy.phase('difficulty');await legacy.click(/heart/i);await legacy.phase('playing');
  const beats=[33.24,33.25,33.26,35,35.5,36,36.01],measure=[];
  for(const beat of beats)measure.push(await legacy.page.evaluate(ms=>sampleFrame(ms),1234+beat*375));

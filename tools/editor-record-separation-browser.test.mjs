@@ -83,15 +83,13 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' keeps edited-chart r
    await page.evaluate(()=>window.drawAt(8000));
   };
   const ensureAll=async()=>{
-   if(await page.locator('#pick-title').textContent()!=='ALL'){
-    if(await page.evaluate(()=>document.body.dataset.phase)==='songs'){await page.keyboard.press('Escape');await phase('packs');}
-    await page.getByRole('button',{name:'ALL',exact:true}).click();await phase('songs');
-   }
+   // The Map list is always the ALL list now: there is no Pack list to
+   // leave, so the title cannot be a Pack name any more.
+   assert.equal(await page.locator('#pick-title').textContent(),'ALL');
   };
   await page.goto(address);
   await page.locator('#boot-loader').waitFor({state:'hidden',timeout:50000});
-  await tap('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
-  await tap('Manage Package');await phase('nyaddon');
+  await tap('PRESS START');await phase('songs');await page.locator('#picker-packs').tap();await phase('nyaddon');
   await page.locator('#project').setInputFiles({name:'record-sep.rlmap',mimeType:'application/json',
    buffer:await readFile(new URL('./fixtures/rustlaser-example.rlmap',import.meta.url))});
   await phase('songs');

@@ -98,22 +98,22 @@ test('Chromium manages installed Packages and only removes their own records and
   const phase=value=>page.waitForFunction(x=>document.body.dataset.phase===x,value,{polling:30});
   try{await page.locator('#boot-loader').waitFor({state:'hidden',timeout:95000});}
   catch(error){t.diagnostic(JSON.stringify(await page.evaluate(()=>({label:document.querySelector('#boot-message')?.textContent,progress:document.querySelector('#boot-progress')?.value,error:document.querySelector('#boot-retry')?.hidden}))));throw error;}
-  await button('PRESS START').tap();await phase('songs');await page.getByRole('button',{name:'Pack一覧を開く',exact:true}).click();await phase('packs');
-  await page.getByRole('group',{name:'Package一覧',exact:true}).waitFor();
+  await button('PRESS START').tap();await phase('songs');
+  await page.getByRole('group',{name:'すべてのMap',exact:true}).waitFor();
   assert.equal(await page.locator('#pick-back').isHidden(),true);
-  await button('Re:LASER').tap();await phase('songs');
-  await page.getByRole('group',{name:'曲一覧',exact:true}).waitFor();
   await button('ライアーダンサー').tap();await phase('difficulty');
   await page.getByRole('group',{name:'Map一覧',exact:true}).waitFor();
   await button('戻る').tap();await phase('songs');
-  const header=await button('Package一覧に戻る').boundingBox();
-  await page.touchscreen.tap(header.x+header.width*.8,header.y+header.height*.52);await phase('packs');
+  // The back button to the Pack list is gone: from the Map list there
+  // is nowhere to go back to.
+  assert.equal(await button('Package一覧に戻る').count(),0);
+  assert.equal(await page.locator('body').getAttribute('data-phase'),'songs');
   assert.equal(await page.locator('#pick-back').isHidden(),true);
   const sharedCache=(await storage()).payloads;
   assert.ok(sharedCache.includes('baseline-fixture'));
   const nonReduced=async()=>{
    await page.emulateMedia({reducedMotion:'no-preference'});
-   await button('Manage Package').tap();await phase('nyaddon');
+   await page.locator('#picker-packs').tap();await phase('nyaddon');
    await page.waitForFunction(()=>manageMotion.length&&manageMotion.at(-1)===0);
    const samples=await page.evaluate(()=>new Promise(resolve=>{
     const start=performance.now(),samples=[];
@@ -126,7 +126,7 @@ test('Chromium manages installed Packages and only removes their own records and
    await page.emulateMedia({reducedMotion:'reduce'});
   };
   await nonReduced();
-  assert.equal(await page.locator('#pick-list button').first().getAttribute('aria-label'),'ALL');
+  assert.equal(await page.locator('#pick-title').textContent(),'ALL');
   for(const name of ['Manage Package','追加する','削除する'])await heading(name).waitFor();
   // The store row is '譜面を探す' now; '公式スタジオ' was its old name.
   for(const id of ['file','store','id'])await waitNya(page,id);
@@ -168,11 +168,9 @@ test('Chromium manages installed Packages and only removes their own records and
   assert.deepEqual(reset['song-audio'],[track('original'),'unrelated-key']);
   assert.deepEqual(reset.payloads,sharedCache);
   assert.equal((await nyaItem(page,'select-delete')).disabled,true);
-  await page.keyboard.press('Escape');await phase('packs');
-  assert.equal(await button('Re:LASER').count(),1);
-  assert.equal(await button('Fixture B').count(),0);
-  await page.reload();await button('PRESS START').tap();await phase('songs');await page.getByRole('button',{name:'Pack一覧を開く',exact:true}).click();await phase('packs');
-  assert.equal(await button('Re:LASER').count(),1);
-  assert.equal(await button('Fixture Studio').count(),0);
+  await page.keyboard.press('Escape');await phase('songs');
+  assert.deepEqual(await page.locator('#pick-list button').evaluateAll(rows=>[...new Set(rows.map(r=>r.getAttribute('data-package-title')))]),['Re:LASER']);
+  await page.reload();await button('PRESS START').tap();await phase('songs');
+  assert.deepEqual(await page.locator('#pick-list button').evaluateAll(rows=>[...new Set(rows.map(r=>r.getAttribute('data-package-title')))]),['Re:LASER']);
   assert.deepEqual(errors,[]);
  });

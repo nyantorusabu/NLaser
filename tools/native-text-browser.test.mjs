@@ -64,9 +64,7 @@ for(const [engine,exe] of [['Chromium',process.env.RELASER_CHROMIUM_PATH],['WPE 
   await page.goto(address);
   await page.waitForFunction(()=>document.body.dataset.titleReady==='true');
   await page.getByRole('button',{name:'PRESS START',exact:true}).click();
-  await wait('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await wait('packs');
-  await page.getByRole('button',{name:'Manage Package',exact:true}).click();
-  await wait('nyaddon');
+  await wait('songs'); await page.locator('#picker-packs').tap();await wait('nyaddon');
   await page.locator('#project').setInputFiles({name:'typesetting.sb3',mimeType:'application/zip',buffer:pack});
   await wait('songs');
   const collect=async()=>{

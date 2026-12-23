@@ -68,8 +68,6 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' keeps settings and t
   assert.equal(await page.locator('body').getAttribute('data-screen-mode'),'native');
   assert.equal(await page.evaluate(()=>localStorage.getItem('rustlaser-screen-mode')),'native');
   await page.getByRole('button',{name:'PRESS START'}).tap();
-  await wait('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await wait('packs');
-  await page.getByRole('button',{name:'Re:LASER',exact:true}).tap();
   await wait('songs');
   await page.getByRole('button',{name:'ライアーダンサー',exact:true}).tap();
   await wait('difficulty');

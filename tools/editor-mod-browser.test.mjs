@@ -66,7 +66,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' imports and removes 
  await page.goto(address);
  try{await page.locator('#boot-loader').waitFor({state:'hidden',timeout:30000});}
  catch(error){t.diagnostic(JSON.stringify({message:await page.locator('#boot-message').textContent(),httpFaults,errors}));throw error;}
- await tap('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');await tap('Manage Package');await phase('nyaddon');
+ await tap('PRESS START');await phase('songs');await page.locator('#picker-packs').tap();await phase('nyaddon');
  await page.locator('#project').setInputFiles({name:'feature.rlmap',mimeType:'application/json',buffer:chartFile});
  await phase('songs');
  await tap('EDIT');await tap('Same track EASY 1 Unpackaged · Mod isolation');await phase('editor');
@@ -111,8 +111,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' imports and removes 
  assert.deepEqual(saved.find(x=>!x.edited).songs[0],[{difficulty:'EASY',mods:[]},{difficulty:'HARD',mods:[]}]);
  const expected=sourceFiles.map(([,name,language,buffer])=>({name,language,bytes:[...buffer]}));
  assert.deepEqual(saved.find(x=>x.edited).songs[0],[{difficulty:'EASY',mods:expected}]);
- await page.reload();await tap('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
- await tap('ALL');await phase('songs');
+ await page.reload();await tap('PRESS START');await phase('songs');
  await tap('EDIT');await tap('Same track EASY 1 Unpackaged · Same track（編集コピー）');await phase('editor');
  // Mods live in the More sheet now (top bar •••), third row.
  await etap('more');await tapSheetButton(page,2);

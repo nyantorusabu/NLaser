@@ -180,9 +180,10 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' decodes and starts t
   await page.goto('http://127.0.0.1:'+server.address().port);
   await phaseWaiter(page)('title',85_000);
   await page.getByRole('button',{name:'PRESS START'}).click();
-  await page.waitForFunction(()=>document.body.dataset.phase==='songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();
-  await page.waitForFunction(()=>document.body.dataset.phase==='packs');
-  const original=page.getByRole('button',{name:'Re:LASER',exact:true});
+  await page.waitForFunction(()=>document.body.dataset.phase==='songs');
+  // Hover/click SFX are row sounds now: the Pack row that used to carry
+  // them is gone, so a song row carries the check instead.
+  const original=page.getByRole('button',{name:/^kill the night$/i});
   await original.hover();
   const at=(min,max)=>page.waitForFunction(([min,max])=>window.gameSfxStarts.some(s=>s>min&&s<max),[min,max],{timeout:8000});
   // Hover can first occur before the effect bank has finished, so re-enter once.
@@ -190,7 +191,6 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' decodes and starts t
   await page.mouse.move(4,4);await original.hover();
   await at(.218,.22);
   await original.click();await at(.210,.212);
-  await page.getByRole('button',{name:/^kill the night$/i}).click();
   await page.getByRole('button',{name:/^hard\b/i}).click();
   await page.waitForFunction(()=>document.body.dataset.phase==='playing');
   // Never press D/F/J/K: original note cues are chart-timed, not HIT results.

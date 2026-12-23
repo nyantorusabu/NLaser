@@ -195,8 +195,7 @@ for(const [name,exe] of engines)test(name+' keeps browser pixel aspect and modal
    assert.equal(await page.locator('#title-account').count(),0,'Account belongs only in settings');
    if(mode==='native')await assertUniformResize('#title-canvas',w,h);
    const packName=`display-${w}x${h}-${mode}.sb3`;
-   await page.getByRole('button',{name:'PRESS START',exact:true}).tap();await wait('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await wait('packs');
-   await page.getByRole('button',{name:'Manage Package',exact:true}).tap();await wait('nyaddon');
+ await page.locator('#picker-packs').tap();await wait('nyaddon');
    await page.locator('#project').setInputFiles(beatmapFixture(packName,chart));
    await wait('songs');
    await page.waitForFunction(()=>window.canvasAxes['songs:picker-canvas:circle']?.size>0);
@@ -208,7 +207,7 @@ for(const [name,exe] of engines)test(name+' keeps browser pixel aspect and modal
    const pickerLeft=picker.x,pickerBottom=picker.y+picker.height;
    // WS1: no header and no back plate on the picker; the top strip of the
    // canvas is white where the header band used to be.
-   assert.equal(await page.locator('#pick-back').count(),0,'no back plate (B1)');
+   assert.equal(await page.locator('#pick-back').isHidden(),true,'no back plate (B1)');
    const headerPixel=(factor=.8,y=4)=>page.locator('#picker-canvas').evaluate((c,[x,y])=>{
     const r=c.getBoundingClientRect();
     return [...c.getContext('2d').getImageData((x-r.x)*c.width/r.width,(y-r.y)*c.height/r.height,1,1).data];

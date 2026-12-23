@@ -66,14 +66,9 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' reserves exact hit s
   const phase=name=>page.waitForFunction(x=>document.body.dataset.phase===x,name,{polling:25,timeout:14000});
   await page.goto('http://127.0.0.1:'+server.address().port);
   await page.getByRole('button',{name:'PRESS START'}).click();
-  await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
+  await phase('songs');
   assert.equal(await page.locator('#song-picker header').count(),0);
   assert.equal(await page.locator('#pick-back').isHidden(),true);
-  await page.getByRole('button',{name:'Re:LASER',exact:true}).click();
-  await phase('songs');
-  await page.getByRole('button',{name:'Package一覧に戻る',exact:true}).click();
-  await phase('packs');
-  await page.getByRole('button',{name:'Re:LASER',exact:true}).click();
   await page.getByRole('button',{name:'ライアーダンサー',exact:true}).click();
   await phase('difficulty');
   for(const [judgeOffset,sfxOffset] of [[0,0],[350,0],[-350,50]]){

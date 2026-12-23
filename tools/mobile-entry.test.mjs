@@ -121,8 +121,6 @@ test('mobile opens on the title, enters the original catalogue and plays four la
   assert.equal(await page.locator('body').innerText().then(x=>x.includes('Prism Circuit')),false);
   assert.equal(await page.locator('#title-settings').count(),0);
   await page.touchscreen.tap(45,100);
-  await wait('packs');
-  await page.getByRole('button',{name:'Re:LASER',exact:true}).tap();
   await wait('songs');
   await page.getByRole('button',{name:'設定',exact:true}).tap();
   await wait('settings');
@@ -142,13 +140,15 @@ test('mobile opens on the title, enters the original catalogue and plays four la
     '#Local song/120/0','*Normal/4','1/1/0/1/null',
   ]]}}]};
   await page.locator('#project').setInputFiles(beatmapFixture('Local fixture.sb3',local));
-  await page.getByRole('button',{name:'Local song',exact:true}).waitFor();
-  assert.equal(await page.getByRole('button',{name:/^kill the night$/i}).count(),0);
-  await page.getByRole('button',{name:'Package一覧に戻る',exact:true}).tap();
-  await wait('packs');
-  await page.getByRole('button',{name:'Re:LASER',exact:true}).tap();
-  await wait('songs');
-  assert.equal(await page.getByRole('button',{name:'Local song',exact:true}).count(),0);
+  await page.getByRole('button',{name:/^Local song Normal 4 Local fixture\.sb3$/}).waitFor();
+  assert.equal(await page.getByRole('button',{name:/^kill the night$/i}).count(),1,'the ALL list keeps the original catalogue beside the import');
+  // Narrowing to the original Pack by filter hides the import again.
+  await page.locator('#picker-filter').tap();
+  const dialog=page.getByRole('dialog',{name:'Pack別に絞り込む'});
+  await dialog.getByRole('checkbox',{name:'Re:LASER',exact:true}).check();
+  await dialog.getByRole('button',{name:'適用',exact:true}).tap();
+  await page.waitForFunction(()=>!document.querySelector('#picker-filter-dialog').open);
+  assert.equal(await page.getByRole('button',{name:/^Local song /}).count(),0);
   await page.getByRole('button',{name:/^kill the night$/i}).tap();
   await wait('difficulty');
   assert.equal(downloads,0,'selecting a song must not load its score');
@@ -245,7 +245,6 @@ test('mobile opens on the title, enters the original catalogue and plays four la
   assert.equal(await page.locator('body').getAttribute('data-screen-mode'),'native');
   assert.equal(await page.evaluate(()=>localStorage.getItem('rustlaser-scroll-speed')),'5.5');
   await page.getByRole('button',{name:'PRESS START'}).tap();
-  await wait('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await wait('packs');
-  await page.getByRole('button',{name:'Local fixture.sb3',exact:true}).tap();
-  await page.getByRole('button',{name:'Local song',exact:true}).waitFor();
+  await wait('songs');
+  await page.getByRole('button',{name:/^Local song Normal 4 Local fixture\.sb3$/}).waitFor();
 });

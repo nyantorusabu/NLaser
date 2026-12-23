@@ -59,7 +59,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' paints the source-se
   const phase=phaseWaiter(page);
   await phase('title',50000);
   const click=name=>page.getByRole('button',{name,exact:typeof name==='string'}).click();
-  await click('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');await click('Re:LASER');await phase('songs');
+  await click('PRESS START');await phase('songs');
   await click('ライアーダンサー');await phase('difficulty');await click(/^easy 3$/i);await phase('playing');
   const results=[];
   for(const ms of frames)results.push(await page.evaluate(m=>sampleVisibility(m),ms));

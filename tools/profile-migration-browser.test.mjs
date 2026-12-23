@@ -49,7 +49,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' moves an explicit po
  const wait=phaseWaiter(page),button=id=>page.locator('#migration-profile-'+id);
  const settings=async url=>{
   await page.goto(url);await wait('title',60000);
-  await page.getByRole('button',{name:'PRESS START'}).click();await wait('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await wait('packs');
+  await page.getByRole('button',{name:'PRESS START'}).click();await wait('songs');
   await page.locator('#picker-settings').click();await wait('settings');
   await page.locator('#settings-system').click();
  };

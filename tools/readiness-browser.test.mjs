@@ -89,16 +89,14 @@ for(const [engine,executablePath] of [['Chromium',process.env.RELASER_CHROMIUM_P
  blocked=null;resume();await ready();
  assert.deepEqual(charts,['/api/original-catalogue']);
  assert.deepEqual(new Set(assets),required);assert.equal(assets.length,required.size);
- await btn('PRESS START').click();await phase('songs');await page.getByRole('button',{name:'Pack一覧を開く',exact:true}).click();await phase('packs');
- await btn('Re:LASER').click();await phase('songs');
- await page.getByRole('button',{name:/^kill the night$/i}).click();await phase('difficulty');
+ await btn('PRESS START').click();await phase('songs');
+  await page.getByRole('button',{name:/^kill the night$/i}).click();await phase('difficulty');
  await page.getByRole('button',{name:/^hard\b/i}).click();await phase('playing');
  assert.deepEqual(charts,['/api/original-catalogue']);assert.equal(assets.length,required.size);
  await btn('プレイを終了して戻る').click();await phase('difficulty');
  await page.keyboard.press('Escape');await phase('songs');
- await btn('Package一覧に戻る').click();await phase('packs');
-
- await btn('Manage Package').click();await btn('ScratchプロジェクトURL').click();
+ await page.locator('#picker-packs').tap();await phase('nyaddon');
+ await btn('ScratchプロジェクトURL').click();
  await page.getByRole('textbox',{name:'ScratchプロジェクトURL',exact:true}).fill('https://scratch.mit.edu/projects/333/');
  const progress=page.getByRole('progressbar',{name:'Package取り込みの進捗'});
  blocked=external;resume=null;failed=true;

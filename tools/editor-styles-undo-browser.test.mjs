@@ -74,8 +74,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' edits with Edit Styl
   };
   await page.goto(address);
   await page.locator('#boot-loader').waitFor({state:'hidden',timeout:50000});
-  await tap('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
-  await tap('Manage Package');await phase('nyaddon');
+  await tap('PRESS START');await phase('songs'); await page.locator('#picker-packs').tap();await phase('nyaddon');
   await page.locator('#project').setInputFiles({name:'link-fixture.rlmap',mimeType:'application/json',buffer:fixture});
   await phase('songs');
   await tap('EDIT');await enterEditorFromAll(page,{title:'Link Fixture',level:1});await phase('editor');
@@ -207,8 +206,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' edits with Edit Styl
   assert.equal(await page.evaluate(()=>localStorage.getItem('rustlaser-edit-style')),'nodenote');
   await page.reload();
   await page.locator('#boot-loader').waitFor({state:'hidden',timeout:50000});
-  await tap('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
-  await tap('ALL');await phase('songs');
+  await tap('PRESS START');await phase('songs');
   await tap('EDIT');await enterEditorFromAll(page,{title:'Link Fixture',level:1,copy:true});await phase('editor');
   assert.equal(await grid.getAttribute('data-edit-style'),'nodenote');
   assert.equal(await editorToolVisible(page,'xGrid'),true);

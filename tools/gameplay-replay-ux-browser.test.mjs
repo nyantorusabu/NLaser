@@ -45,7 +45,7 @@ test('Chromium Auto Play, Full HUD, replay history shortcuts and fast export mod
  const dir=await mkdtemp(join(tmpdir(),'ne-ux-export-'));t.after(()=>rm(dir,{recursive:true,force:true}));
 
  await page.goto('http://127.0.0.1:'+server.address().port);await page.locator('#boot-loader').waitFor({state:'hidden',timeout:85000});
- await click('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧を開く',exact:true}).click();await phase('packs');await click('Re:LASER');await phase('songs');
+ await click('PRESS START');await phase('songs');
  await click(song);await phase('difficulty');
 
  // 1. Normal attempt: saved best + one replay history row.
@@ -187,7 +187,7 @@ test('Chromium Auto Play, Full HUD, replay history shortcuts and fast export mod
  await waitOverlayKeyCount(page,'play|',1);
  await clickOverlayFirst(page,'play|');
  await phase('replay');
- await page.waitForFunction(()=>['songs','difficulty','packs'].includes(document.body.dataset.phase)&&!document.querySelector('#song-picker').hidden,null,{timeout:20000});
+ await page.waitForFunction(()=>['songs','difficulty'].includes(document.body.dataset.phase)&&!document.querySelector('#song-picker').hidden,null,{timeout:20000});
  assert.equal(await page.locator('#song-picker').isVisible(),true);
  assert.equal(await history(),1);assert.deepEqual(await playRecords(),recordsAfterNormal);
  assert.deepEqual(errors,[]);

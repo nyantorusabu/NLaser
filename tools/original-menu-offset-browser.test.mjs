@@ -28,8 +28,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' select sidebar incre
  const phase=n=>page.waitForFunction(n=>document.body.dataset.phase===n,n,{polling:40});
  const hit=async id=>{const e=page.locator('#'+id),r=await e.boundingBox();assert.ok(r);await page.touchscreen.tap(r.x+r.width/2,r.y+r.height/2);};
  await page.goto(addr);await page.locator('#boot-loader').waitFor({state:'hidden',timeout:45000});
- await page.getByRole('button',{name:'PRESS START',exact:true}).tap();await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
- await page.getByRole('button',{name:'Re:LASER',exact:true}).tap();await phase('songs');
+ await page.getByRole('button',{name:'PRESS START',exact:true}).tap();await phase('songs');
  await hit('picker-settings');await phase('settings');await page.locator('#option-offset').fill('25');
  await hit('settings-close');await phase('songs');
  for(const [id,want] of [['offset-plus',35],['offset-minus',25],['offset-minus',15]]){

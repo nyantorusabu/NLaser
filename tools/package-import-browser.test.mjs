@@ -51,8 +51,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' imports standalone a
  });
  const btn=name=>page.getByRole('button',{name,exact:true}),tap=name=>btn(name).tap();
  const phase=value=>page.waitForFunction(p=>document.body.dataset.phase===p,value,{polling:40});
- const open=async()=>{await tap('Manage Package');await phase('nyaddon');};
- const leave=async()=>{await tap('Package一覧に戻る');await phase('packs');};
+ const open=async()=>{await page.locator('#picker-packs').tap();await phase('nyaddon');};
  const load=(name,buffer)=>page.locator('#project').setInputFiles({name,mimeType:'application/zip',buffer});
  const inventory=()=>page.evaluate(async()=>{
   const db=await new Promise((resolve,reject)=>{
@@ -65,12 +64,10 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' imports standalone a
   });}finally{db.close();}
  });
  await page.goto(url);await page.locator('#boot-loader').waitFor({state:'hidden'});
- await tap('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
+ await tap('PRESS START');await phase('songs');
  const count=requests.length;
  await open();await load('Single.rlmap',await oneMap('Single',1,48000));await phase('songs');
- await btn('Single EASY 1 Unpackaged').waitFor();await leave();
- assert.equal(await page.locator('#pick-list button').first().textContent(),'ALL');
- assert.equal(await btn('Single').count(),0);
+ await btn('Single EASY 1 Unpackaged').waitFor();
  assert.deepEqual((await inventory()).find(p=>p.title==='Single'),{title:'Single',kind:'standalone-map',format:'rlmap-v2',rows:1});
 
  await open();
@@ -84,7 +81,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' imports standalone a
   {title:'Two independent Maps',kind:'package',format:'rmpack-v1',rows:2});
  await tap('Right Map');await phase('difficulty');await tap('EASY 3');await phase('playing');
  await page.waitForFunction(()=>playbackProbe.some(({duration,signal})=>Math.abs(duration-2)<.025&&signal>0));
- await tap('プレイを終了して戻る');await phase('difficulty');await page.keyboard.press('Escape');await phase('songs');await leave();
+ await tap('プレイを終了して戻る');await phase('difficulty');await page.keyboard.press('Escape');await phase('songs');
 
  await open();
  const legacy=(audio)=>packageZipFixture([{name:'chart.txt',body:Buffer.from(chart('旧譜面',6).join('\r\n')),compress:true},
@@ -97,7 +94,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' imports standalone a
  await page.waitForFunction(()=>playbackProbe.some(({duration,signal})=>Math.abs(duration-1.75)<.025&&signal>0));
  assert.deepEqual((await inventory()).find(p=>p.title==='Valid'),{title:'Valid',kind:'package',format:'legacy-zip',rows:1});
  await page.reload();await page.locator('#boot-loader').waitFor({state:'hidden'});
- await tap('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');await tap('ALL');await phase('songs');
+ await tap('PRESS START');await phase('songs');
  await tap('Left Map EASY 2 Two independent Maps');await phase('playing');
  await page.waitForFunction(()=>playbackProbe.some(({duration,signal})=>Math.abs(duration-1.5)<.025&&signal>0));
  assert.equal(requests.length,count);

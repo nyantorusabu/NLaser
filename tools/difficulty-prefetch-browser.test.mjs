@@ -71,7 +71,7 @@ for(const [engine,isWebKit] of [['Chromium',false],['WPE WebKit',true]])test(eng
  await page.goto('http://127.0.0.1:'+server.address().port);
  await until(()=>document.body.dataset.titleReady==='true'&&!document.querySelector('.entry').classList.contains('title-intro'));
  assert.deepEqual({network,art,selectedCharts},{network:[],art:0,selectedCharts:[]});
- await tap('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');await tap('Re:LASER');await phase('songs');
+ await tap('PRESS START');await phase('songs');
  assert.deepEqual({network,art,selectedCharts},{network:[],art:0,selectedCharts:[]});
  await tap('First');await phase('difficulty');await until(()=>prefetchTrace.fetched.length===1);
  await page.waitForRequest(url=>url.url().endsWith('/result-character.png'),{timeout:500}).catch(()=>{});

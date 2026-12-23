@@ -40,7 +40,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' preview panel: wavef
  const phase=p=>page.waitForFunction(n=>document.body.dataset.phase===n,p,{polling:40});
  const open=async()=>{
   await page.goto(address);await page.locator('#boot-loader').waitFor({state:'hidden',timeout:45000});
-  await btn('PRESS START').tap();await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');await btn('Manage Package').tap();await phase('nyaddon');
+  await btn('PRESS START').tap();await phase('songs');await page.locator('#picker-packs').tap();await phase('nyaddon');
   await page.locator('#project').setInputFiles({name:'preview.rlmap',mimeType:'application/octet-stream',buffer:Buffer.from(await (await part('Preview QA')).arrayBuffer())});
   await phase('songs');
   await btn('EDIT').tap();await btn('Preview QA EASY 2 Unpackaged').tap();await phase('editor');
@@ -80,8 +80,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' preview panel: wavef
  assert.equal(await backupNotes.jsonValue(),3);
  // Reload without saving, reopen, and restore the note from the backup.
  await page.reload();await btn('PRESS START').tap();await phase('songs');
- await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
- await btn('ALL').tap();await phase('songs');
+
  await btn('EDIT').tap();await btn('Preview QA EASY 2 Unpackaged').tap();await phase('editor');
  await etap('save');
  const savePanel=page.getByRole('dialog',{name:'保存'});

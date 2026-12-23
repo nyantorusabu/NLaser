@@ -112,10 +112,10 @@ export function pickerLayout(w,h,mode,phase,isAll=false,uiStyle='nelaser'){
  // 2026-12-22 22:44 JST, B1/B3). The song list starts at the top edge:
  // top=11 puts the first row centre at 37, the original
  // MENU.scroll.senkyoku rest position (scroll 143). No header band, no
- // back plate, no header chips; railStart is the packs value everywhere.
+ // back plate, no header chips; railStart is the same on every picker screen.
  // WS4: the NODENOTE select panel has a Search section above its list, so
- // the flat skin puts a search row at the top of the select screens
- // (songs/packs) and the list starts below it. The difficulty screen is
+ // the flat skin puts a search row at the top of the select screen
+ // (songs) and the list starts below it. The difficulty screen is
  // the ready panel, which has no search, so its list stays at the top.
  // 2026-12-23 voice decision (items 3+4): the difficulty screen DOES get
  // a header back — the original's topBar, the expanded chosen-song bar
@@ -166,7 +166,7 @@ export function pickerLayout(w,h,mode,phase,isAll=false,uiStyle='nelaser'){
    // it stays inside the rail column without moving any authored anchor.
    // History and AUTO leave the rail on difficulty: the header bar
    // (stage y 45..145) covers their band, so they would be invisible
-   // controls there. They stay on songs and packs.
+   // controls there. They stay on songs.
    ...(!isDifficulty?{'picker-auto':[57.5,107.5,25,25],'picker-replay-history':[3,60,30,30]}:{}),
    // MENU.draw.leftBar pg/ph, pm/Ji and po/Jm: the classic skin places
    // captions above, not inside, its white input rectangles. Other skins
@@ -194,7 +194,7 @@ export function pickerRailFraction(L,y){
 // MENU.draw.sub evaluates max(0, .6 - TIME.game.sub)^2 for entry.
 // Returning along an adjacent menu keeps the shared left rail in place.
 export function pickerEntrance(phase,from,elapsedMs){
- if(phase==='packs'||from===null||elapsedMs>=600)return null;
+ if(from===null||elapsedMs>=600)return null;
  const remaining=Math.max(0,.6-Math.max(0,elapsedMs)/1000);
  const ramp=remaining*remaining;
  return {rows:1000*ramp,top:phase==='difficulty'?-600*ramp:0,
@@ -221,8 +221,8 @@ export function sampleMenuRoute(wasm,incoming,elapsedMs,hasHeader,hasChosen=fals
  return {phase:part,rows,selectedRows,top,right,left:0};
 }
 function pickerRouteFrame(run,elapsedMs){
- const incoming=run.inAt!==null, phase=incoming?run.to:run.from;
- return sampleMenuRoute(run.wasm,incoming,elapsedMs,phase!=='packs',Number.isInteger(run.chosen));
+ const incoming=run.inAt!==null;
+ return sampleMenuRoute(run.wasm,incoming,elapsedMs,true,Number.isInteger(run.chosen));
 }
 export function resultReturnFrame(wasm,elapsedMs,reduced){
  const ptr=wasm.result_return_frame(elapsedMs,Number(reduced));
@@ -541,8 +541,9 @@ export function drawPicker(ctx,L,state){
   if(state.focus==='picker-filter')focus(ctx,x,y,w,h);
  }
  // Pack manager chip in the left rail (2026-12-23 voice decision): the
- // Pack manager was reachable only via Settings; this chip opens the same
- // showPacks view from songs or difficulty.
+ // Pack manager was reachable only via Settings; this chip opens the
+ // manager directly from songs or difficulty — one tap, no Pack list
+ // screen in between (the old Pack list screen is removed).
  const packChip=L.controls['picker-packs'];
  if(packChip){
   const [x,y,w,h]=packChip,hot=state.hover==='picker-packs'||state.focus==='picker-packs';
@@ -764,8 +765,8 @@ export function mountPickerStage(root,canvas,getWasm,options={}){
   }
   const phase=exiting?.phase??document.body.dataset.phase;
   if(titleLanding&&phase!==titleLanding.phase)finishTitleLanding();
-  if(!['songs','difficulty','packs'].includes(phase))return;
-  if(phase!=='packs'&&!editorArtRequested){editorArtRequested=true;loadEditorArt().then(queue);}
+  if(!['songs','difficulty'].includes(phase))return;
+  if(!editorArtRequested){editorArtRequested=true;loadEditorArt().then(queue);}
   const L=layout=pickerLayout(w,h,document.body.dataset.screenMode,phase,root.dataset.all==='true',document.body.dataset.uiStyle);
   const exitElapsed=exiting?now-exiting.at:0;
   let returnMotion=null;

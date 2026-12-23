@@ -68,9 +68,8 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' UI Style redraws Opt
   [b.x,b.y,b.width,b.height].map(x=>Math.round(x)),
   'changing a presentation style does not move an existing hit target');
  const prefs=()=>page.evaluate(()=>[localStorage.getItem('rustlaser-ui-style'),localStorage.getItem('rustlaser-edit-style')]);
- await page.goto(addr);await boot();await tap('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
+ await page.goto(addr);await boot();await tap('PRESS START');await phase('songs');
  await style('nelaser');
- await tap('Re:LASER');await phase('songs');
  const title='ライアーダンサー';
  const normal=await styleBox(title);assert.ok(normal.width>100);
  await painted('#picker-canvas',[[211,11,[170,204,255]]]);
@@ -105,11 +104,11 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' UI Style redraws Opt
  await saveShot('nodenote-style-picker-wide');
 
  await page.reload();await boot();await style('nodenote');
- await tap('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
+ await tap('PRESS START');await phase('songs');
  await tap('設定');await phase('settings');await tap('スタイル');await tap('Ne:Laser');
  await style('nelaser');await painted('#settings-canvas',[[25,100,[170,170,170]],[200,20,[255,255,255]]]);
  assert.deepEqual(await prefs(),['nelaser','re013']);
- await tap('閉じる');await phase('packs');await tap('Re:LASER');await phase('songs');
+ await tap('閉じる');await phase('songs');
  await painted('#picker-canvas',[[211,11,[170,204,255]]]);
  assert.deepEqual(errors,[]);
 });

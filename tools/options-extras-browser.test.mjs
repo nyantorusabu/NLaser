@@ -30,8 +30,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' keeps extras in Opti
  const phase=value=>page.waitForFunction(p=>document.body.dataset.phase===p,value,{timeout:10000,polling:25});
  const openFromSongs=async()=>{
   await waitTitleReady(page);
-  await button('PRESS START').tap();await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
-  await button('Re:LASER').tap();await phase('songs');
+  await button('PRESS START').tap();await phase('songs');
   assert.equal(await button('NYADDON').count(),0);
   assert.equal(await page.locator('#picker-nyaddon').count(),0);
   await button('設定').tap();await phase('settings');
@@ -83,8 +82,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' keeps extras in Opti
  await button('タッチ').tap();await pressed('タップ操作',false);await pressed('動的',true);
  await checkNoTheme();
  await button('閉じる').tap();await phase('songs');
- await button('Package一覧に戻る').tap();await phase('packs');
- await button('Manage Package').tap();await phase('nyaddon');
+ await page.locator('#picker-packs').tap();await phase('nyaddon');
  await page.getByRole('heading',{name:'Manage Package'}).waitFor();
  assert.equal(await button('ScratchプロジェクトURL').isVisible(),true);
  assert.deepEqual(failures,[]);

@@ -87,7 +87,7 @@ if(el('picker-canvas')?.getContext&&globalThis.MutationObserver){
   onCancel:()=>closeAllFilter(false),
   onApply:()=>closeAllFilter(true),
  },
- // WS4: the NODENOTE search field (songs/packs) and difficulty spanner.
+ // WS4: the NODENOTE search field (songs only) and difficulty spanner.
  search:{
   getQuery:()=>pickerSearchQuery,
   onQuery:value=>{if(value===pickerSearchQuery)return;pickerSearchQuery=value;refreshPickerSearch();},
@@ -141,7 +141,7 @@ const labels=keys.map(shortKey);
 const pauseStatus=el('pause-status'), settings=el('settings'), pickTitle=el('pick-title'), pickList=el('pick-list');
 const practice=demo();
 const pickerSort={all:{type:'pack',order:'min'},songs:{type:'ID',order:'min'},difficulty:{type:'ID',order:'min'}};
-// WS4: the NODENOTE search query (songs/packs only; the difficulty screen
+// WS4: the NODENOTE search query (songs only; the difficulty screen
 // is the ready panel and has no search) and the rows of the current
 // difficulty screen, for the spanner's open-in-editor action.
 let pickerSearchQuery='';
@@ -149,7 +149,6 @@ let currentDifficultyRows=[];
 let currentDifficultySong=null;
 function refreshPickerSearch(){
  if(phase==='songs'){if(allOpen)showAll();else showSongs();}
- else if(phase==='packs')showPacks();
  const searchEl=el('picker-search');
  if(searchEl&&!searchEl.hidden){
   searchEl.focus({preventScroll:true});
@@ -166,11 +165,11 @@ const allFilter=new Set(),allDifficultyFilter=new Set(),allLevelFilter=new Set()
 let filterDraft=null,filterModel=null;
 let allOpen=false,allKey=null;
 // Each picker view keeps its own scroll offset: the cross-Pack Map list per
-// Pack filter, each Pack's song list, each song's difficulty list and the
-// Pack list. showPicker restores it before the view paints its first frame.
+// Pack filter, each Pack's song list and each song's difficulty list.
+// showPicker restores it before the view paints its first frame.
 const pickerScroll=new Map();
 let pickerScrollKey=null;
-function pickerPhaseVisible(){return !el('song-picker').hidden&&['songs','difficulty','packs'].includes(phase);}
+function pickerPhaseVisible(){return !el('song-picker').hidden&&['songs','difficulty'].includes(phase);}
 function rememberPickerScroll(){
  if(pickerScrollKey!==null&&pickerPhaseVisible())pickerScroll.set(pickerScrollKey,pickList.scrollTop);
 }
@@ -496,7 +495,7 @@ document.addEventListener('keydown',e=>{
    const launch=pendingPickerLaunch;clearPickerLoading();
    restorePickerLaunch(launch);return;
   }
-  if((phase==='difficulty'||phase==='songs'||phase==='packs')&&!e.repeat)pickerBack();
+  if((phase==='difficulty'||phase==='songs')&&!e.repeat)pickerBack();
   else if(phase==='replay'){if(!e.repeat)cancelReplay();}
   else if(phase==='ended')leaveResult();
   else if(phase==='playing'&&!e.repeat)pausePlay();
@@ -1592,7 +1591,7 @@ async function requestReplay(record,download=false){
 // game audio buses at the boundaries, not a second replay implementation.
 async function startReplay(record,{beforeStart,onFrame,onSound,onEnd,onAbort,signal,captureHeight,waitFrame,publishedRevision}={}){
  const origin=phase;
- if(replayJob||!record||!['ended','settings','songs','difficulty','packs'].includes(origin))throw new DOMException('Replay cancelled','AbortError');
+ if(replayJob||!record||!['ended','settings','songs','difficulty'].includes(origin))throw new DOMException('Replay cancelled','AbortError');
  const controller=new AbortController(),job={origin,controller,onAbort,onEnd,onFrame,onSound,waitFrame,
   captureHeight:[360,720,1080].includes(captureHeight)?captureHeight:0};
  const externalAbort=()=>{if(replayJob===job)cancelReplay();};
@@ -2115,7 +2114,7 @@ async function exportReplayOffscreen(record,choice,{signal,onProgress}={}){
     draw(drawnTime);resultFrame();
    }else if(origin==='settings'){
     setPhase('settings');settings.hidden=false;draw(drawnTime);
-   }else if(['songs','difficulty','packs'].includes(origin)){
+   }else if(['songs','difficulty'].includes(origin)){
     setPhase(origin);el('song-picker').hidden=false;
    }
   }catch{}
@@ -2557,7 +2556,7 @@ function showPicker(heading,buttons,step,from=phase,focusTarget=pickTitle,scroll
   rememberPickerScroll();
   if(pickerEdit)pickerEdit.hidden=false;
   pickTitle.textContent=heading;
-  pickList.setAttribute('aria-label',({packs:'Package一覧',songs:allOpen?'すべてのMap':'曲一覧',difficulty:'Map一覧'})[step]);
+  pickList.setAttribute('aria-label',({songs:allOpen?'すべてのMap':'曲一覧',difficulty:'Map一覧'})[step]);
   pickList.replaceChildren(...buttons);
   // The view's scroll key is set here; the offset itself is restored
   // after the picker is unhidden below (see there).
@@ -2851,13 +2850,14 @@ pickerSortOrder?.addEventListener('click',()=>sortPicker('order',pickerSortOrder
 pickerBackButton?.addEventListener('click',()=>{
  if(phase==='difficulty'&&pendingPickerLaunch===null&&!beginPickerEntry?.betweenBusy?.())pickerBack();
 });
-// Pack manager from the left rail (2026-12-23 voice decision): the same
-// showPacks opening the Settings Pack entry uses, from songs or difficulty.
+// Pack manager from the left rail (2026-12-23 voice decision): the Pack icon
+// beside history opens the manager directly — one tap from songs or
+// difficulty, no detour through the old Pack list screen (removed
+// 2026-12-23; the handover memo said the floating PACKS button and the old
+// Pack list route go). Same direct open as the EDIT-mode Manage Package row.
 pickerPacks?.addEventListener('click',()=>{
  if(phase!=='songs'&&phase!=='difficulty'||pendingPickerLaunch||beginPickerEntry?.betweenBusy?.())return;
- rememberPickerScroll();
- const open=()=>showPacks(activePack);
- if(!beginPickerEntry?.between?.('packs',null,open))open();
+ rememberAll();beatmapImport?.open();
 });
 function leavePicker(){
   ++selectionGeneration;
@@ -2867,20 +2867,11 @@ function leavePicker(){
 }
 function pickerBack(){
   if(phase==='songs'){
-    // B1 (user decision 2026-12-22 22:44 JST): no return from song select
-    // to title at all — no button and no Escape route. In-picker
-    // navigation below (difficulty→songs, packs→songs, songs→packs) stays.
-    if(allOpen)return;
-    rememberPickerScroll();
-    const open=()=>showPacks(activePack);
-    if(!beginPickerEntry?.between?.('packs',null,open))open();
-    return;
-  }
-  if(phase==='packs'){
-    rememberPickerScroll();
-    const open=()=>showAll();
-    if(!beginPickerEntry?.between?.('songs',null,open))open();
-    return;
+   // B1 (user decision 2026-12-22 22:44 JST): no return from song select
+   // to title at all — no button and no Escape route. The old Pack list
+   // screen this used to open is removed (2026-12-23), so there is
+   // nowhere to go back to from here.
+   return;
   }
   if(phase==='difficulty'){
     const song=browsing;
@@ -2910,41 +2901,6 @@ function activatePack(id){
    {kind:'stored',read:()=>sessionPacks.get(id)?.glyphs??readPackGlyphs(id)}:{kind:'none'};
   setImportedGlyphs(pack.glyphs,options);
   return pack;
-}
-function choosePack(id){
-  const pack=packs.get(id);
-  if(!pack)return;
-  if(packageKey(pack)===UNPACKAGED){
-   if(allFilter.size&&!allFilter.has(UNPACKAGED))allFilter.clear();
-   const row=pickerAllMapRows(packs,{...pickerSort.all,sources:allFilter}).find(row=>row.packId===id);
-   allKey=row?.key??null;showAll();return;
-  }
-  allOpen=false;
-  if(!activatePack(id))return;
-  showSongs();
-}
-function showPacks(restorePack=null,{focusAdd=false,focusAll=false}={}){
-  if(phase==='settings')closeSettings(false);
-  allOpen=false;
-  menuPreview.stop();
-  setImportedGlyphs();
-  const rows=[...packs].filter(([,pack])=>packageKey(pack)!==UNPACKAGED).filter(([,pack])=>!pickerSearchActive()||nodeSearchMatch({title:pack.title,author:'',level:''},pickerSearchQuery));
-  const all=pickerButton('ALL',()=>{
-    if(phase!=='packs')return;
-    const open=()=>showAll();
-    if(!beginPickerEntry?.between?.('songs',0,open))open();
-  });
-  const add=pickerButton('Manage Package',()=>{if(phase==='packs')beatmapImport?.open();});
-  const buttons=rows.map(([id,pack],index)=>pickerButton(pack.title,()=>{
-    if(phase!=='packs')return;
-    const open=()=>choosePack(id);
-    if(!beginPickerEntry?.between?.('songs',index+2,open))open();
-  }));
-  showPicker('Package一覧',[all,add,...buttons],'packs',phase,pickTitle,'packs');
-  const restored=rows.findIndex(([id])=>id===restorePack);
-  if(focusAll)focusPicker(all);
-  else if(focusAdd)focusPicker(add);
-  else if(restored>=0)focusPicker(buttons[restored]);
 }
 async function load(parsed,label,id=label,file,job,{remoteProject=null,wantedMap=null,freshLocal=false,ephemeral=false}={}){
   if(!parsed?.charts?.length)throw Error('対応する4キーMapがありません。');
@@ -3120,10 +3076,9 @@ function setEditMode(value){
  editMode=Boolean(value);pickerEdit?.setAttribute('aria-pressed',String(editMode));
 }
 pickerEdit?.addEventListener('click',()=>{
- if((phase==='songs'||phase==='difficulty'||phase==='packs')&&editorOpening?.generation!==selectionGeneration&&!pendingPickerLaunch&&!beginPickerEntry?.betweenBusy?.()){
+ if((phase==='songs'||phase==='difficulty')&&editorOpening?.generation!==selectionGeneration&&!pendingPickerLaunch&&!beginPickerEntry?.betweenBusy?.()){
   setEditMode(!editMode);
-  if(phase==='packs'){showPacks(activePack);pickerEdit.focus({preventScroll:true});}
-  else if(phase==='songs'&&!allOpen)showSongs(null,null,null,pickerEdit);
+  if(phase==='songs'&&!allOpen)showSongs(null,null,null,pickerEdit);
   else if(phase==='songs'&&allOpen)showAll(null,pickerEdit);
   else if(phase==='difficulty'&&browsing)showDifficulties(browsing,null,false,null,pickerEdit);
  }
@@ -3140,7 +3095,7 @@ function renderPracticeOptions(){
  if(pickerSkipIntro){pickerSkipIntro.value=String(skipIntroMs/1000);pickerSkipIntro.setAttribute('aria-label',`SKIP INTRO ${skipIntroMs/1000}秒（曲の先頭からスキップする秒数）`);}
 }
 pickerPractice?.addEventListener('click',()=>{
- if(phase!=='songs'&&phase!=='difficulty'&&phase!=='packs')return;
+ if(phase!=='songs'&&phase!=='difficulty')return;
  practiceMode=cyclePracticeMode(practiceMode);
  writePracticeMode(globalThis.localStorage,practiceMode);
  renderPracticeOptions();
@@ -3171,12 +3126,12 @@ function renderAutoOption(){
  pickerAuto.setAttribute('aria-label',autoPlay?'AUTO：オン（自動プレイ）':'AUTO：オフ');
 }
 pickerAuto?.addEventListener('click',()=>{
- if(!['songs','difficulty','packs'].includes(phase))return;
+ if(!['songs','difficulty'].includes(phase))return;
  autoPlay=!autoPlay;
  renderAutoOption();
 });
 pickerReplayHistory?.addEventListener('click',()=>{
- if(!['songs','difficulty','packs'].includes(phase))return;
+ if(!['songs','difficulty'].includes(phase))return;
  openReplayHistoryDialog();
 });
 renderPracticeOptions();

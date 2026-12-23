@@ -55,14 +55,20 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' renders local and St
   });
   const phase=p=>page.waitForFunction(value=>document.body.dataset.phase===value,p,{timeout:30000});
   const btn=name=>page.getByRole('button',{name,exact:true});
-  const choose=async label=>{await btn(label).click();await phase('songs');};
+  const choose=async packTitle=>{
+    // No Pack list any more: open the pack's song on the all-Map list;
+    // its difficulty screen activates the pack and its glyphs.
+    const escaped=packTitle.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+    await page.getByRole('button',{name:new RegExp(' '+escaped+'$')}).click();
+    await phase('difficulty');
+  };
   const start=async()=>{
     await page.waitForFunction(()=>document.querySelector('#boot-loader').hidden||!document.querySelector('#boot-retry').hidden);
     assert.equal(await page.locator('#boot-loader').isHidden(),true,JSON.stringify(bootErrors));
-    await btn('PRESS START').click();await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
+    await btn('PRESS START').click();await phase('songs');
   };
   await page.goto('http://127.0.0.1:'+server.address().port);
-  await phase('title');await start();await choose('Re:LASER');
+  await phase('title');await start();
   // The probe uses the same module/canvas rendering as the picker, samples actual opaque pixels,
   // and can distinguish byte-for-byte hash-name collisions between imported archives.
   const setup=()=>page.evaluate(async()=>{
@@ -92,7 +98,13 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' renders local and St
   const fallbackHuge=await read('空','#fff',true),fallbackCat=await read('猫','#ff0000',true);
   const load=(name,buffer,mimeType)=>page.locator('#project').setInputFiles({name,buffer,mimeType});
   const pick=async()=>{
-    await phase('songs');await btn('猫雪★☃空').waitFor();
+    // Tapping the row opens the difficulty screen, which is what activates
+    // the pack and its glyphs: the all-Map list itself clears imported
+    // glyphs (one list, many Packs), so probing from the list would only
+    // ever see the fallback font.
+    await phase('songs');
+    await page.getByRole('button',{name:/^猫雪★☃空 EASY 3 A\.sb3$/}).first().tap();
+    await phase('difficulty');
   };
   await load('A.sb3',glyphSb3('left'),'application/zip');await pick();
   await wait('猫','left');await wait('雪','left');
@@ -104,6 +116,11 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' renders local and St
   assert.deepEqual(await read('空','#fff',true),fallbackHuge);
   assert.deepEqual(publicRequests,[]);
   await load('B.sb3',glyphSb3('right'),'application/zip');
+  // As with A: the import lands on the all-Map list, which clears imported
+  // glyphs, so open B's row to activate B before probing its side.
+  await phase('songs');
+  await page.getByRole('button',{name:/^猫雪★☃空 EASY 3 B\.sb3$/}).first().tap();
+  await phase('difficulty');
   await wait('猫','right');await wait('雪','right');assert.deepEqual(await read('猫'),[clear,red]);
   await page.locator('#project').setInputFiles(beatmapFixture('C.sb3',glyphProject()));
   await page.getByText(/C\.sb3: /).waitFor();
@@ -111,16 +128,16 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' renders local and St
   assert.deepEqual(publicRequests,[]);
   // Reload first: no private archive is read on title or while listing packs.
   await page.reload();await phase('title');await setup();
-  await start();await btn('A.sb3').waitFor();
+  await start();await page.getByRole('button',{name:/^猫雪★☃空 EASY 3 A\.sb3$/}).waitFor();
   assert.equal(await page.evaluate(()=>archiveReads),0);
   await choose('A.sb3');await wait('猫','left');await wait('雪','left');
   assert.equal(await page.evaluate(()=>archiveReads),1);
-  await btn('Package一覧に戻る').click();await phase('packs');await choose('B.sb3');await wait('猫','right');
+  await page.keyboard.press('Escape');await phase('songs');await choose('B.sb3');await wait('猫','right');
   assert.equal(await page.evaluate(()=>archiveReads),2);
   assert.deepEqual(publicRequests,[]);
   // A failed asset leaves neither a chart record nor its own glyph sidecar behind.
-  await btn('Package一覧に戻る').click();await phase('packs');
-  await btn('Manage Package').click();await phase('nyaddon');await btn('ScratchプロジェクトURL').click();
+  await page.keyboard.press('Escape');await phase('songs');
+  await page.locator('#picker-packs').tap();await phase('nyaddon');await btn('ScratchプロジェクトURL').click();
   const id=page.getByRole('textbox',{name:'ScratchプロジェクトURL'});
   await id.fill('https://scratch.mit.edu/projects/333/');
   holdGlyph=true;await id.press('Enter');
@@ -155,7 +172,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' renders local and St
   await page.getByText('旧形式のフォントデータはPackageを取り込み直すと使えます。').waitFor();
   assert.deepEqual(await read('猫','#ff0000',true),fallbackCat);
   assert.deepEqual(publicRequests,[glyphA,glyphA]);
-  await btn('Package一覧に戻る').click();await phase('packs');await choose('Scratch #333');
+  await page.keyboard.press('Escape');await phase('songs');await choose('Scratch #333');
   await wait('猫','right');await wait('雪','right');
   assert.deepEqual(publicRequests,[glyphA,glyphA]);
   const ownership=await page.evaluate(async()=>{

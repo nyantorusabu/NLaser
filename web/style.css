@@ -22,7 +22,7 @@ body[data-phase=ended] :is(.track,details,footer){display:none}
 .result{position:absolute;inset:0;pointer-events:none;container-type:size}
 
 body:is([data-phase=starting],[data-phase=playing],[data-phase=paused],[data-phase=ended],[data-phase=replay]) #canvas{height:100dvh;aspect-ratio:auto;touch-action:none}
-body[data-picker-exit] .field,body:is([data-phase=title],[data-phase=songs],[data-phase=difficulty],[data-phase=packs]) .field{display:none}
+body[data-picker-exit] .field,body:is([data-phase=title],[data-phase=songs],[data-phase=difficulty]) .field{display:none}
 body:not([data-phase=title]) .entry{display:none}
 .boot-loader{position:absolute;inset:0;z-index:5;display:grid;place-items:center;background:#fff;color:var(--relaser-ink);color-scheme:light}
 .boot-content{display:grid;justify-items:center;gap:14px;width:min(300px,calc(100% - 40px));text-align:center;animation:ui-boot-in var(--dur-slow) var(--ease-out) both}
@@ -53,12 +53,19 @@ body:not([data-phase=title]) .entry{display:none}
 .song-picker button{opacity:0;-webkit-tap-highlight-color:transparent}
 .song-picker input#picker-skip-intro{position:absolute;opacity:0;min-width:0;min-height:0;margin:0;padding:0;border:0;background:transparent;color:transparent;caret-color:transparent;font-size:16px;z-index:1;appearance:textfield;-moz-appearance:textfield}
 .song-picker input#picker-skip-intro::-webkit-outer-spin-button,.song-picker input#picker-skip-intro::-webkit-inner-spin-button{appearance:none;margin:0}
-body:not([data-phase=songs]):not([data-phase=difficulty]):not([data-phase=packs]) :is(#picker-practice,#picker-skip-intro){display:none}
+body:not([data-phase=songs]):not([data-phase=difficulty]) :is(#picker-practice,#picker-skip-intro){display:none}
 .song-picker button svg{display:none}
 .song-picker:is(.pick-entering,.pick-exiting) :is(button,input,#pick-list,.pick-scroll-rail){pointer-events:none}
 .song-picker:is(.pick-entering,.pick-exiting) .pick-filter-layer{pointer-events:none}
 .song-picker button[id]{position:absolute;min-width:0;min-height:0;padding:0;z-index:1}
 .song-picker #picker-settings{z-index:2}
+/* Short stages: the PACK chip's rect overlaps AUTO's expanded 44px hit
+   target (PACK [36,88,70,24] vs the AUTO circle top at y 107.5), and
+   #picker-auto comes later in the DOM so it wins the overlap — taps on
+   the PACK chip's centre toggled AUTO instead of opening the manager
+   (2026-12-23 real-device playtest). The chip is painted after AUTO, so
+   it is visually on top there; the hit order must match the paint order. */
+.song-picker #picker-packs{z-index:2}
 /* Unified FILTER overlay: Canvas paints it; this layer only holds the
    transparent native controls and the scroll surface. */
 .pick-filter-layer{position:absolute;inset:0;z-index:5}

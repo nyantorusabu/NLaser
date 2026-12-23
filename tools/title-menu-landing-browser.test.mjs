@@ -98,11 +98,12 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' paints the original 
  await advance(4402);assert.equal((await frame(4402)).locked,false);
  assert.equal(await page.locator('#pick-title').evaluate(el=>el===document.activeElement),true);
 
- // The title ring is independent of the two regular, separately-clocked
- // menu legs. Finish them before trying another user action.
- await page.getByRole('button',{name:'Pack一覧',exact:true}).click({timeout:20000});
- await advance(5003);await advance(5037);await phase('packs');await advance(5638);
- await page.getByRole('button',{name:'ALL',exact:true}).click({timeout:20000});
+ // The title ring is independent of the regular, separately-clocked menu
+ // leg. Finish it before trying another user action: into a song's
+ // difficulty screen and back to the Map list.
+ await page.locator('#pick-list button').filter({hasText:'ライアーダンサー'}).first().click({timeout:20000});
+ await advance(5003);await advance(5037);await phase('difficulty');await advance(5638);
+ await page.keyboard.press('Escape');
  await advance(6239);await advance(6273);await phase('songs');await advance(6874);
  await page.setViewportSize({width:720,height:450});
  f=await frame(6874);assert.equal(f.ring,null);assert.equal(f.locked,false);

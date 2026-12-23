@@ -158,22 +158,24 @@ test('Chromium keeps picker and settings scroll positions through animated trans
  const list=page.locator('#pick-list');
  const mark=()=>page.evaluate(()=>window.frames.length);
  const since=async from=>page.evaluate(from=>window.frames.slice(from),from);
- // 1. Pack list transition: the outgoing Map list keeps its scroll until the switch.
- await list.evaluate(el=>el.scrollTop=260);await page.waitForTimeout(80);
+ // 1. Manager transition: the outgoing Map list keeps its scroll until the switch.
+ // The list clamps to its max (8 rows: 564-349=215), so take the kept value
+ // after clamping rather than assuming an absolute offset.
+ await list.evaluate(el=>{el.scrollTop=1e9;});await page.waitForTimeout(80);
+ const kept=await list.evaluate(el=>el.scrollTop);
  let from=await mark();
  await page.locator('#picker-packs').tap();
- await phase(page,'packs');await unlocked(page);
+ await phase(page,'nyaddon');
  let frames=await since(from);
  const outgoing=frames.filter(f=>f.phase==='songs');
  assert.ok(outgoing.length>4,'animation drew outgoing frames');
- assert.ok(outgoing.every(f=>f.scroll===260),'outgoing Map list scroll never snaps to 0');
- const incomingPacks=frames.filter(f=>f.phase==='packs');
- assert.ok(incomingPacks.length>4);
- assert.equal(incomingPacks[0].scroll,0,'Pack list is a fresh screen');
- // 2. Pack song list and difficulty list keep independent positions.
- await page.locator('#pick-list button').filter({hasText:'Re:LASER'}).tap();
+ assert.ok(outgoing.every(f=>f.scroll===kept),'outgoing Map list scroll never snaps to 0');
+ // Back out of the manager lands on the Map list at its kept offset.
+ await page.keyboard.press('Escape');
  await phase(page,'songs');await unlocked(page);
- assert.equal(await page.locator('#pick-title').textContent(),'Re:LASER');
+ assert.equal(await list.evaluate(el=>el.scrollTop),kept,'returning from the manager keeps the Map list offset');
+ // 2. Map list and difficulty list keep independent positions.
+ assert.equal(await page.locator('#pick-title').textContent(),'ALL');
  await list.evaluate(el=>el.scrollTop=120);await page.waitForTimeout(80);
  assert.equal(await list.evaluate(el=>el.scrollTop),120);
  from=await mark();
@@ -206,22 +208,19 @@ test('Chromium keeps picker and settings scroll positions through animated trans
  const backDiff=frames.filter(f=>f.phase==='difficulty');
  assert.ok(backDiff.length>4&&backDiff.every(f=>f.scroll===140),'difficulty list replays at its restored scroll');
  await page.keyboard.press('Escape');await phase(page,'songs');await unlocked(page);
- await page.keyboard.press('Escape');await phase(page,'packs');await unlocked(page);
- // ALL in the Pack list returns to the Map list at its own saved offset.
- from=await mark();
- await page.locator('#pick-list button').filter({hasText:'ALL'}).tap();
- await phase(page,'songs');await unlocked(page);
- assert.equal(await page.locator('#pick-title').textContent(),'ALL');
- frames=await since(from);
- const mapsIncoming=frames.filter(f=>f.phase==='songs');
- assert.ok(mapsIncoming.length>4&&mapsIncoming.every(f=>f.scroll===260),'Map list keeps its own scroll across Pack browsing');
+ // Escape on the Map list is a no-op (B1): the list stays put at its scroll.
+ await page.keyboard.press('Escape');await page.waitForTimeout(200);
+ assert.equal(await page.locator('body').getAttribute('data-phase'),'songs');
+ assert.equal(await list.evaluate(el=>el.scrollTop),120,'Escape on the Map list keeps its scroll');
+ // The next section launches from a kept offset, as before.
+ await list.evaluate(el=>el.scrollTop=260);await page.waitForTimeout(80);
  // 3. Direct Map launch and return from play restore the Map list position.
  from=await mark();
  const mapRow=list.locator('button').nth(5);
  await mapRow.tap();
  await phase(page,'playing');
  frames=await since(from);
- assert.deepEqual([...new Set(frames.map(f=>f.phase))].filter(p=>p==='difficulty'||p==='packs'),[],'a Map row launches without Pack or difficulty screens');
+ assert.deepEqual([...new Set(frames.map(f=>f.phase))].filter(p=>p==='difficulty'||p==='packs'),[],'a Map row launches without a Pack or difficulty screen');
  await shot(page,'ne_fix_scroll_keep_maps.png');
  await tapCanvasBack(page);
  await phase(page,'songs');await page.waitForTimeout(150);
@@ -278,7 +277,7 @@ test('Chromium opens on the Map list with Pack order, Pack filter and direct Map
  assert.equal(await page.locator('#picker-sort-type').textContent(),'Pack順');
  assert.equal(await page.locator('#picker-sort-order').textContent(),'↑');
  assert.equal(await page.locator('#picker-packs').isVisible(),true);
- assert.equal(await page.locator('#pick-back').count(),0,'no title-return button (B1)');
+ assert.equal(await page.locator('#pick-back').isHidden(),true,'no title-return button (B1)');
  assert.equal(await page.locator('#picker-filter').getAttribute('aria-label'),'Pack別に絞り込む');
  assert.equal(await page.locator('#picker-practice').isVisible(),true,'the left rail stays on the Map list');
  assert.equal(await page.locator('#picker-skip-intro').isVisible(),true);
@@ -320,7 +319,7 @@ test('Chromium opens on the Map list with Pack order, Pack filter and direct Map
  await page.waitForFunction(()=>!document.querySelector('#picker-filter-dialog').open);
  assert.equal((await labels()).length,allLabels.length);
  assert.equal(await list.evaluate(el=>el.scrollTop),140,'clearing the filter restores the unfiltered scroll');
- // Sort types unify on the Pack label and keep the list position.
+ // Sort types unify on the Pack順 label and keep the list position.
  const sortType=page.locator('#picker-sort-type'),sortOrder=page.locator('#picker-sort-order');
  await sortType.tap();assert.equal(await sortType.textContent(),'ID');
  await sortType.tap();assert.equal(await sortType.textContent(),'Lv');
@@ -345,24 +344,13 @@ test('Chromium opens on the Map list with Pack order, Pack filter and direct Map
  await tapCanvasBack(page);await phase(page,'songs');
  assert.equal(await page.locator('#pick-title').textContent(),'ALL');
  assert.equal(await page.locator('#pick-list button').filter({hasText:'Able'}).evaluate(el=>el===document.activeElement),true,'the launched Map row regains focus');
- // Secondary Pack list route and its Pack/difficulty screens remain available.
- await page.locator('#picker-packs').tap();await phase(page,'packs');await unlocked(page);
- assert.equal(await page.locator('#pick-title').textContent(),'Package一覧');
- assert.deepEqual(await labels(),['ALL','Manage Package','Re:LASER','Z Package','A Package']);
- await list.locator('button').filter({hasText:'A Package'}).tap();await phase(page,'songs');await unlocked(page);
- assert.equal(await page.locator('#pick-title').textContent(),'A Package');
- assert.equal(await page.locator('#pick-back').count(),0,'no back plate (B1)');
- assert.deepEqual(await labels(),['Able']);
- await page.keyboard.press('Escape');await phase(page,'packs');await unlocked(page);
- await list.locator('button').filter({hasText:'ALL'}).tap();await phase(page,'songs');await unlocked(page);
- assert.equal(await page.locator('#pick-title').textContent(),'ALL');
- await page.locator('#picker-packs').tap();await phase(page,'packs');await unlocked(page);
- await list.locator('button').filter({hasText:'Manage Package'}).tap();await phase(page,'nyaddon');
+ // The Pack chip opens the manager directly: there is no Pack list any more.
+ await page.locator('#picker-packs').tap();await phase(page,'nyaddon');
  assert.equal(await page.locator('#nyaddon').isVisible(),true);
+ await page.keyboard.press('Escape');await phase(page,'songs');await unlocked(page);
+ assert.equal(await page.locator('#pick-title').textContent(),'ALL');
  // B1: there is no Map list → title return any more. Escape in the ALL
  // list is a no-op, so the Map list stays put.
- await page.getByRole('button',{name:'Package一覧に戻る',exact:true}).tap();await phase(page,'packs');await unlocked(page);
- await list.locator('button').filter({hasText:'ALL'}).tap();await phase(page,'songs');await unlocked(page);
  await page.keyboard.press('Escape');await page.waitForTimeout(200);
  assert.equal(await page.locator('body').getAttribute('data-phase'),'songs');
  assert.equal(await page.locator('#song-picker').isHidden(),false);
@@ -412,11 +400,11 @@ test('Chromium keeps the fixed left operation panel and right scrollbar painted 
  await page.evaluate(()=>{window.panelSamples=[];});
  const list=page.locator('#pick-list');
  await list.evaluate(el=>el.scrollTop=200);await page.waitForTimeout(80);
- // Pack list, Pack songs, difficulty and direct-launch exits all keep the fixed panel and scrollbar.
- await page.locator('#picker-packs').tap();
+ // Difficulty and direct-launch exits all keep the fixed panel and scrollbar.
+ await list.locator('button').nth(2).tap();
  await page.waitForTimeout(280);await shot(page,'ne_fix_transition_right_left_outgoing.png');
- await phase(page,'packs');await unlocked(page);
- await list.locator('button').filter({hasText:'Re:LASER'}).tap();
+ await phase(page,'difficulty');await unlocked(page);
+ await page.keyboard.press('Escape');
  await phase(page,'songs');await unlocked(page);
  await list.evaluate(el=>el.scrollTop=100);await page.waitForTimeout(80);
  await list.locator('button').nth(2).tap();
@@ -424,19 +412,15 @@ test('Chromium keeps the fixed left operation panel and right scrollbar painted 
  await phase(page,'difficulty');await unlocked(page);
  await page.keyboard.press('Escape');
  await phase(page,'songs');await unlocked(page);
- await page.keyboard.press('Escape');
- await phase(page,'packs');await unlocked(page);
- await list.locator('button').filter({hasText:'ALL'}).tap();
- await phase(page,'songs');await unlocked(page);
  await page.waitForTimeout(80);
  await list.locator('button').nth(5).tap();
  await phase(page,'playing');
  await tapCanvasBack(page);await phase(page,'songs');await unlocked(page);
  const allSamples=await page.evaluate(()=>window.panelSamples);
- const samples=allSamples.filter(s=>['songs','packs','difficulty'].includes(s.phase)&&!s.pickerHidden);
+ const samples=allSamples.filter(s=>['songs','difficulty'].includes(s.phase)&&!s.pickerHidden);
  const phases=new Set(samples.map(s=>s.phase));
  assert.ok(samples.length>120,'sampled every painted transition frame ('+samples.length+')');
- for(const p of ['songs','packs','difficulty'])assert.ok(phases.has(p),'samples cover '+p);
+ for(const p of ['songs','difficulty'])assert.ok(phases.has(p),'samples cover '+p);
  const blue=[170,204,255],white=[255,255,255],gray=[170,170,170];
  for(const s of samples){
   assert.deepEqual(s.left,blue,'left rail background stays fixed and painted ('+s.phase+' '+s.title+' '+Math.round(s.t)+')');

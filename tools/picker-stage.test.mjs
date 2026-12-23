@@ -38,7 +38,6 @@ test('entry uses the original 0.6-second quadratic offsets and retains the adjac
  assert.deepEqual(sample('difficulty','player')[1],{rows:90,top:-54,left:-36,right:36});
  assert.deepEqual(sample('songs','difficulty')[1],{rows:90,top:0,left:0,right:36});
  assert.deepEqual(sample('songs','title')[1],{rows:90,top:0,left:-36,right:36});
- assert.equal(pickerEntrance('packs','songs',1),null);
 });
 
 test('difficulty exit delays only the highlighted row by 0.15s',()=>{
@@ -53,7 +52,7 @@ test('difficulty exit delays only the highlighted row by 0.15s',()=>{
 
 test('the Maps list has no header; the difficulty screen has the back header',()=>{
  for(const [w,h,mode] of [[480,360,'scratch'],[390,780,'full'],[844,390,'full']]){
-  for(const phase of ['packs','songs','difficulty']){
+  for(const phase of ['songs','difficulty']){
    for(const isAll of [false,true]){
     const layout=pickerLayout(w,h,mode,phase,isAll),ops=[],fills=[];
     // WS1 (B1/B3, user decision 2026-12-22 22:44 JST): no header band, no
@@ -86,15 +85,9 @@ test('the Maps list has no header; the difficulty screen has the back header',()
     // Pack chip live in the left rail, not the list. Roomy stages stack
     // them below PRACTICE; short stages use the free rail gaps.
     const roomy=layout.height>=500;
-    if(phase==='packs'){
-     assert.equal(Object.hasOwn(layout.controls,'picker-sort-type'),false);
-     assert.equal(Object.hasOwn(layout.controls,'picker-sort-order'),false);
-     assert.equal(Object.hasOwn(layout.controls,'picker-packs'),false);
-    }else{
-     assert.deepEqual(layout.controls['picker-sort-type'],roomy?[4,324,48,32]:[4,172,48,22]);
-     assert.deepEqual(layout.controls['picker-sort-order'],roomy?[56,324,48,32]:[56,172,48,22]);
-     assert.deepEqual(layout.controls['picker-packs'],roomy?[4,368,100,32]:[36,88,70,24]);
-    }
+    assert.deepEqual(layout.controls['picker-sort-type'],roomy?[4,324,48,32]:[4,172,48,22]);
+    assert.deepEqual(layout.controls['picker-sort-order'],roomy?[56,324,48,32]:[56,172,48,22]);
+    assert.deepEqual(layout.controls['picker-packs'],roomy?[4,368,100,32]:[36,88,70,24]);
     assert.equal(Object.hasOwn(layout.controls,'picker-filter'),isAll);
     if(isAll)assert.deepEqual(layout.controls['picker-filter'],roomy?[4,280,100,32]:[36,60,70,24]);
     const target={};
@@ -145,7 +138,7 @@ test('the left rail is the original three pen strokes, not one polygon',()=>{
 });
 
 test('AUTO and replay history keep their authored rail anchors',()=>{
- for(const phase of ['packs','songs']){
+ for(const phase of ['songs']){
   const controls=pickerLayout(480,360,'scratch',phase).controls;
   assert.deepEqual(controls['picker-auto'],[57.5,107.5,25,25]);
   assert.deepEqual(controls['picker-replay-history'],[3,60,30,30]);

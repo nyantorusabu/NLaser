@@ -113,9 +113,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' does not reveal the 
  await page.goto('http://127.0.0.1:'+server.address().port);
  const phase=phaseWaiter(page);
  const click=name=>page.getByRole('button',{name}).click();
- await phase('title',45000);await click('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
- await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
- await click('Re:LASER');await phase('songs');await click(/^KILL THE NIGHT$/i);await phase('difficulty');
+ await phase('title',45000);await click('PRESS START');await phase('songs');await click(/^KILL THE NIGHT$/i);await phase('difficulty');
  await click(/^HARD\b/i);await phase('playing',18000);
  const paint=beat=>page.evaluate(ms=>palettePaint(ms),relative(beat));
  const before=await paint(114);

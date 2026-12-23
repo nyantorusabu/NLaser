@@ -125,9 +125,8 @@ test('packed browser keeps a released laser visible during grace, then removes i
     await page.goto('http://127.0.0.1:'+server.address().port);
     await page.waitForFunction(()=>document.body.dataset.titleReady==='true',null,{timeout:20000,polling:25});
     const readyPhase=p=>page.waitForFunction(x=>document.body.dataset.phase===x&&document.querySelector('#song-picker')?.inert===false,p,{polling:25,timeout:12000});
-    await page.getByRole('button',{name:'PRESS START'}).click();await page.waitForFunction(()=>document.body.dataset.phase==='songs',null,{polling:25});await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await page.waitForFunction(()=>document.body.dataset.phase==='packs',null,{polling:25});
-    await readyPhase('packs');
-    await page.getByRole('button',{name:'Re:LASER',exact:true}).click();
+    await page.getByRole('button',{name:'PRESS START'}).click();await page.waitForFunction(()=>document.body.dataset.phase==='songs',null,{polling:25});
+    await readyPhase('songs');
     await readyPhase('songs');
     await page.getByRole('button',{name:/^Kill the Night$/i}).click();
     await readyPhase('difficulty');

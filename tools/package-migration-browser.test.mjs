@@ -68,7 +68,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' transfers a Package,
  const port=(id)=>page.locator('#migration-profile-'+id),context=()=>{
   return page.evaluate(()=>new URL('./pack-library.mjs',location.href).href);
  };
- const init=async(url)=>{await page.goto(url);await wait('title',60000);await click('PRESS START');await wait('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await wait('packs');};
+ const init=async(url)=>{await page.goto(url);await wait('title',60000);await click('PRESS START');await wait('songs');};
  const settings=async(tab='system')=>{await page.locator('#picker-settings').click();await wait('settings');await page.locator('#settings-'+tab).click();};
  const download=async(control)=>{
   await control.click();await port('download').waitFor({state:'visible'});
@@ -123,7 +123,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' transfers a Package,
  assert.match(await port('summary').textContent(),/スコア 1 .*リプレイ 1/);
  await apply();
  // Reload so the real Package picker also hydrates the restored indexed row.
- await init(future);await click('Moving Pack');await wait('songs');await click('Migrating Song');await wait('difficulty');await settings();
+ await init(future);await click('Migrating Song');await wait('difficulty');await settings();
  await click('リプレイ履歴');const mark=await page.evaluate(()=>fixtureAudio.music().length);
  await page.getByRole('button',{name:/リプレイ Migrating Song \/ NORMAL/}).click();await wait('replay');
  await page.waitForFunction(n=>fixtureAudio.music().length>n,mark,{polling:25});

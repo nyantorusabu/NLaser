@@ -103,8 +103,8 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' starts the editor re
  // Editor tools are Canvas-drawn on the one hit layer; drive them by dock rect.
  const etap=id=>tapEditorTool(page,id);
  await phase('title',50000);
- await tap('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
- await tap('Re:LASER');await phase('songs');await tap(title);await phase('difficulty');
+ await tap('PRESS START');await phase('songs');
+await tap(title);await phase('difficulty');
  await tap('EDIT');await tap(/^EASY\b/i);await phase('editor');
  const field=editorCanvas(page);
  const status=page.locator('#chart-editor > [role=status]');

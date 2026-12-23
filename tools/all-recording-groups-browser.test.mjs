@@ -58,11 +58,9 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+': ALL merges only ver
   assert.equal(await page.locator('#pick-title').textContent(),'ALL');
  };
  const local=async(title,data)=>{
-  if(await page.locator('body').getAttribute('data-phase')==='songs'){await tap('Pack一覧');await phase('packs');}
-  await tap('Manage Package');await phase('nyaddon');
+  await page.locator('#picker-packs').tap();await phase('nyaddon');
   await page.locator('#project').setInputFiles({name:title+'.rmpack',mimeType:'application/zip',buffer:data});
   try{await phase('songs',20000);}catch(e){t.diagnostic(await page.locator('#nyaddon').innerText().catch(()=>''));throw e;}
-  await tap('Package一覧に戻る');await phase('packs');
  };
  const history=()=>page.evaluate(async()=>{
   const lib=await import('/play/013/replay-library.mjs');
@@ -111,7 +109,6 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+': ALL merges only ver
  await local('Blue Pack',await pack('Blue Pack',{lane:1,author:'Blue Author'}));
  await local('Violet Pack',await pack('Violet Pack',{lane:3,author:'Violet Author'}));
  await local('Green Pack',await pack('Green Pack',{music:alternate,lane:4,author:'Blue Author'}));
- await tap('ALL');await phase('songs');
  const sameTitle=()=>list.locator('button').evaluateAll(nodes=>nodes.filter(n=>n.getAttribute('aria-label')?.startsWith('同名録音 HARD 8 ')).map(n=>n.getAttribute('aria-label')));
  await page.waitForFunction(()=>[...document.querySelectorAll('#pick-list button')].filter(n=>n.getAttribute('aria-label')?.startsWith('同名録音 HARD 8 ')).length===3);
  assert.deepEqual((await sameTitle()).sort(),[
@@ -125,9 +122,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+': ALL merges only ver
  assert.notEqual(blue.result.locator.packId,violet.result.locator.packId);
  assert.notEqual(green.result.locator.audioDigest,violet.result.locator.audioDigest,'different recording bytes stay distinct');
  // The Pack's own secondary song/difficulty screen still exposes its audio context.
- await tap('Pack一覧');await phase('packs');
- await tap('Violet Pack');await phase('songs');
- await tap('同名録音');await phase('difficulty');
+ await button(/^同名録音 HARD 8 Violet Pack$/).tap();await phase('difficulty');
  assert.equal(await page.locator('#pick-title').textContent(),name);
  await page.locator('#picker-settings').tap();await phase('settings');
  await page.locator('#settings-files').tap();
@@ -137,8 +132,6 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+': ALL merges only ver
  await page.locator('#settings-close').tap();await phase('difficulty');
  assert.equal(await page.locator('#pick-title').textContent(),name);
  await page.keyboard.press('Escape');await phase('songs');
- await page.keyboard.press('Escape');await phase('packs');
- await tap('ALL');await phase('songs');
  await page.locator('#picker-filter').tap();
  assert.equal(await page.getByRole('dialog',{name:'Pack別に絞り込む'}).isVisible(),true);
  await page.getByRole('checkbox',{name:'Violet Pack',exact:true}).check();await tap('適用');

@@ -34,7 +34,7 @@ test('Chromium fast offscreen replay export stays in the background, restores th
   catch(e){throw Error('Expected '+p+'; '+JSON.stringify(await page.evaluate(()=>({phase:document.body?.dataset.phase,status:document.querySelector('#status')?.textContent,notice:document.querySelector('#result-replay-status')?.textContent})))+'; '+errors.join('; '),{cause:e});}};
  const click=name=>page.getByRole('button',{name}).click();
  await page.goto('http://127.0.0.1:'+server.address().port);await page.locator('#boot-loader').waitFor({state:'hidden',timeout:85000});
- await click('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧を開く',exact:true}).click();await phase('packs');await click('Re:LASER');await phase('songs');
+ await click('PRESS START');await phase('songs');
  await click(song);await phase('difficulty');await click(/^EASY\b/i);await phase('playing');await phase('ended');
  const history=()=>page.evaluate(async()=>(await(await import('/replay-library.mjs')).listReplayHistory()).length);
  await page.waitForFunction(async()=>(await(await import('/replay-library.mjs')).listReplayHistory()).length===1);

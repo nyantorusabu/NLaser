@@ -100,8 +100,6 @@ test('nodenote select screens gain a search row; the difficulty screen does not'
  // top-right corner for the rail (2026-12-23 voice decision).
  assert.deepEqual(songs.controls['picker-search'],[111,11,349,28]);
  assert.equal(songs.top,47);assert.equal(songs.first,73);
- const packs=pickerLayout(480,360,'scratch','packs',false,'nodenote');
- assert.deepEqual(packs.controls['picker-search'],[111,11,349,28]);
  const difficulty=pickerLayout(480,360,'scratch','difficulty',false,'nodenote');
  assert.equal(Object.hasOwn(difficulty.controls,'picker-search'),false);
  // The difficulty screen carries the back header now (voice item 4), so

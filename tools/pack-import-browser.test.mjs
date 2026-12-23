@@ -80,8 +80,7 @@ for(const [engine,executablePath] of [['Chromium',process.env.RELASER_CHROMIUM_P
     path:join(process.env.RELASER_SCREENSHOTS,engine.replaceAll(' ','-')+'-'+name+'.png'),
    });
   }
-  const open=async()=>{await btn('Manage Package').click();await wait('nyaddon');await waitNya(page,'file')};
-  const back=async()=>{await btn('Package一覧に戻る').click();await wait('packs');};
+  const open=async()=>{await page.locator('#picker-packs').tap();await wait('nyaddon');await waitNya(page,'file')};
   async function geometry(width,height,mode='native'){
    await page.setViewportSize({width,height});
    return page.evaluate(async({width,height,mode})=>{
@@ -127,13 +126,10 @@ for(const [engine,executablePath] of [['Chromium',process.env.RELASER_CHROMIUM_P
    }
   }
 
-  const songBack=async()=>{await btn('Package一覧に戻る').click();await wait('packs');};
   await page.goto(address);
   await waitTitleReady(page);
-  await clickTitleStart(page);await wait('songs');await page.getByRole('button',{name:'Pack一覧を開く',exact:true}).click();await wait('packs');
-  assert.equal(await pick.locator('button').first().getAttribute('aria-label'),'ALL');
-  assert.equal(await page.locator('#pick-back').isVisible(),false,'pack catalogue stays headerless');
-  await btn('Re:LASER').click();await wait('songs');await songBack();
+  await clickTitleStart(page);await wait('songs');
+  assert.equal(await page.locator('#pick-back').isVisible(),false,'Map list stays headerless');
   await open();
   const portrait=await geometry(390,780);
   assert.deepEqual(portrait.outer,[390,780],'Full Manage Package actually fills portrait');
@@ -153,14 +149,12 @@ for(const [engine,executablePath] of [['Chromium',process.env.RELASER_CHROMIUM_P
   await chooser.setFiles({name:'fixture.rlmap',mimeType:'application/json',buffer:map});
   const standalone=page.getByRole('button',{name:/^Offset Grid /});
   await wait('songs');await standalone.waitFor();
-  await songBack();assert.equal(await btn('Offset Grid').count(),0);
   assert.deepEqual(calls,[]);
 
   await open();
   const bytes=scratchZip([{name:'project.json',bytes:Buffer.from(JSON.stringify(chart('SB3 chart')))}]);
   await page.locator('#project').setInputFiles({name:'fixture.sb3',mimeType:'application/zip',buffer:bytes});
   await wait('songs');await btn('SB3 chart').waitFor();
-  await songBack();await btn('fixture.sb3').waitFor();
 
   await open();await clickNya(page,'store');
   const search=root.getByPlaceholder('Search…');
@@ -202,7 +196,6 @@ for(const [engine,executablePath] of [['Chromium',process.env.RELASER_CHROMIUM_P
   await clickNya(page,'project-48050');
   await wait('songs');await btn('Studio chart').waitFor();
   assert.deepEqual(calls,['list:0','list:24','id:48050','project:48050']);
-  await songBack();await waitNya(page,'project-48050');
 
   await open();await clickNya(page,'id');
   const url=root.getByRole('textbox',{name:'ScratchプロジェクトURL',exact:true});
@@ -214,7 +207,6 @@ for(const [engine,executablePath] of [['Chromium',process.env.RELASER_CHROMIUM_P
   await clickNya(page,'import-id');
   await wait('songs');await btn('URL chart').waitFor();
   assert.deepEqual(calls,['list:0','list:24','id:48050','project:48050','id:48051','project:48051']);
-  await songBack();
   await open();await clickNya(page,'id');
   await page.keyboard.press('Escape');await waitNya(page,'file');
   const beforeSearch=calls.length;
@@ -229,14 +221,14 @@ for(const [engine,executablePath] of [['Chromium',process.env.RELASER_CHROMIUM_P
    const scene=JSON.parse(document.querySelector('#nyaddon canvas').dataset.nyaScene||'{}');
    return document.activeElement===document.querySelector('#nyaddon-title')&&scene.focus==='store';
   }),true);
-  await back();
-  assert.equal(await btn('Manage Package').evaluate(button=>document.activeElement===button),true);
+  await page.keyboard.press('Escape');await wait('songs');
+  assert.equal(await page.locator('#pick-title').textContent(),'ALL');
   await page.locator('#picker-settings').click();await wait('settings');
   assert.equal(await page.locator('#settings #project, #settings #studio, #settings-packs').count(),0);
   await btn('画面').click();
   await page.locator('#option-mode-scratch').click();
   assert.equal(await page.locator('body').getAttribute('data-screen-mode'),'scratch');
-  await page.keyboard.press('Escape');await wait('packs');await open();
+  await page.keyboard.press('Escape');await wait('songs');await open();
   const fixed=await geometry(390,780,'scratch');
   assert.deepEqual(fixed.outer,[390,292.5]);
   compareGeometry(fixed,await geometry(1280,720,'scratch'));
@@ -244,6 +236,6 @@ for(const [engine,executablePath] of [['Chromium',process.env.RELASER_CHROMIUM_P
   const fixedStudio=await geometry(1280,720,'scratch');
   await capture('studio-4x3-desktop');
   compareGeometry(fixedStudio,await geometry(390,780,'scratch'));
-  await page.keyboard.press('Escape');await waitNya(page,'file');await back();
+  await page.keyboard.press('Escape');await waitNya(page,'file');await page.keyboard.press('Escape');await wait('songs');
   assert.deepEqual(failures,[]);
  });

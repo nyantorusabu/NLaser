@@ -49,13 +49,14 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' starts the packaged 
   assert.equal(await page.locator('.entry-content').evaluate(el=>getComputedStyle(el,'::before').content),'none');
   await page.waitForFunction(()=>document.body.dataset.titleReady==='true'&&!document.querySelector('.entry').classList.contains('title-intro'),null,{polling:30,timeout:20000});
   await page.getByRole('button',{name:'PRESS START'}).tap();
-  await wait('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await wait('packs');
+  await wait('songs');
   assert.equal(await page.locator('body').getAttribute('data-screen-mode'),'native');
   const checkPacksBack=async()=>{
    // WS1/B1: the back plate is gone entirely, so there is nothing to focus
-   // or click; Escape/Backspace in packs stay put.
-   assert.equal(await page.locator('#pick-back').count(),0,'no back plate (B1)');
-   assert.equal(await page.locator('#picker-packs').count(),0);
+   // or click; Escape/Backspace on the Map list stay put. The Pack chip
+   // stays: it is the manager entry, not a back plate.
+   assert.equal(await page.locator('#pick-back').isHidden(),true,'no back plate (B1)');
+   assert.equal(await page.locator('#picker-packs').count(),1);
    assert.equal(await page.locator('#song-picker header').count(),0);
    assert.equal(await page.getByRole('button',{name:'戻る',exact:true}).count(),0);
    await page.keyboard.press('Escape');await page.keyboard.press('Backspace');
@@ -68,28 +69,22 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' starts the packaged 
     return pixels.length>0;
    });
    assert.equal(blank,true,'the former top-bar region is completely blank');
-   assert.equal(await page.locator('body').getAttribute('data-phase'),'packs');
+   assert.equal(await page.locator('body').getAttribute('data-phase'),'songs');
   };
   await checkPacksBack();
-  assert.equal(await page.getByRole('button',{name:/^kill the night$/i}).count(),0);
+  await page.getByRole('button',{name:/^kill the night$/i}).first().waitFor({timeout:30000});
+  assert.equal(await page.getByRole('button',{name:/^kill the night$/i}).count(),1,'the Map list shows the catalogue songs');
   assert.deepEqual(scoreRequests,[]);
-  await page.getByRole('button',{name:'Re:LASER',exact:true}).tap();
-  await wait('songs');
-  const songBack=page.getByRole('button',{name:'Package一覧に戻る',exact:true});
-  assert.equal(await songBack.isVisible(),true);
-  await songBack.tap();await wait('packs');
-  assert.equal(await page.getByRole('button',{name:'Re:LASER',exact:true}).evaluate(el=>el===document.activeElement),true);
+  // There is no back-to-packs button any more: the Map list is the list.
+  assert.equal(await page.getByRole('button',{name:'Package一覧に戻る',exact:true}).count(),0);
   await checkPacksBack();
   // Reopen the catalogue in a wide fullscreen layout using the keyboard.
   await page.setViewportSize({width:844,height:390});
-  await page.getByRole('button',{name:'Re:LASER',exact:true}).tap();await wait('songs');
-  await page.keyboard.press('Escape');await wait('packs');
+  await page.keyboard.press('Escape');await wait('songs');
   await checkPacksBack();
   await page.locator('#picker-settings').tap();await wait('settings');
-  await page.locator('#settings-close').tap();await wait('packs');
+  await page.locator('#settings-close').tap();await wait('songs');
   await checkPacksBack();
-  await page.getByRole('button',{name:'Re:LASER',exact:true}).tap();
-  await wait('songs');
   assert.deepEqual(scoreRequests,[]);
   const originalSong=page.getByRole('button',{name:/^kill the night$/i});
   await originalSong.tap();await wait('difficulty');
@@ -115,10 +110,9 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' starts the packaged 
   assert.equal(await page.locator('#play-title').textContent(),'kill the night / hard');
   await page.getByRole('button',{name:'プレイを終了して戻る'}).tap();await wait('difficulty');
   await back.tap();await wait('songs');
-  await songBack.tap();await wait('packs');
 
   // Import a distinguishable second pack and exercise Back in both other modes.
-  await page.getByRole('button',{name:'Manage Package',exact:true}).tap();await wait('nyaddon');
+  await page.locator('#picker-packs').tap();await wait('nyaddon');
   const project=JSON.stringify({targets:[{isStage:true,lists:{chart:['譜面データ/charts',[
    '#Foreign scope/120/0','*EASY/01','1/1/0/1/null',
   ]]}}]});
@@ -128,23 +122,15 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' starts the packaged 
   await imported.tap();await wait('difficulty');
   await back.tap();await wait('songs');
   assert.equal(await imported.evaluate(el=>el===document.activeElement),true);
-  assert.equal(await originalSong.count(),0);
-  await songBack.tap();await wait('packs');
-  const importedPack=page.getByRole('button',{name:'Second pack.sb3',exact:true});
-  assert.equal(await importedPack.evaluate(el=>el===document.activeElement),true);
+  assert.equal(await originalSong.count(),1,'the ALL list keeps the original catalogue beside the import');
 
   for(const [mode,w,h] of [['scratch',390,780],['native',844,390]]){
    await page.setViewportSize({width:w,height:h});
    await page.locator('#picker-settings').tap();await wait('settings');
    await page.locator('#option-mode-'+mode).tap();
-   await page.locator('#settings-close').tap();await wait('packs');
+   await page.locator('#settings-close').tap();await wait('songs');
    assert.equal(await page.locator('body').getAttribute('data-screen-mode'),mode);
    await checkPacksBack();
-   await importedPack.tap();await wait('songs');
-   assert.equal(await imported.isVisible(),true);
-   const {x,y,width,height}=await songBack.boundingBox();
-   await page.touchscreen.tap(x+width/2,y+height/2);await wait('packs');
-   await page.touchscreen.tap(x+width/2,y+height/2);
-   await checkPacksBack();
+   assert.equal(await imported.isVisible(),true,'the imported song survives the mode switch');
   }
 });

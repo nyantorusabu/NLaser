@@ -51,8 +51,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' Re:013 landscape Ful
   if(dir)await page.screenshot({path:join(dir,engine.replaceAll(' ','-')+'-classic-'+name+'.png')});
  };
  await page.goto(addr);await page.locator('#boot-loader').waitFor({state:'hidden',timeout:45000});
- await button('PRESS START').tap();await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
- await button('Manage Package').tap();await phase('nyaddon');
+ await button('PRESS START').tap();await phase('songs'); await page.locator('#picker-packs').tap();await phase('nyaddon');
  const map=await chart();
  await page.locator('#project').setInputFiles({name:'test.rlmap',mimeType:'application/octet-stream',buffer:Buffer.from(await map.arrayBuffer())});
  await phase('songs');
