@@ -165,7 +165,10 @@ body[data-screen-mode=scratch] #chart-editor{inset:auto;top:50%;left:50%;transla
 #chart-editor .editor-panel-scroll input::-webkit-outer-spin-button,#chart-editor .editor-panel-scroll input::-webkit-inner-spin-button{appearance:none;margin:0}
 
 #pick-list>button{position:relative}
-.pick-info{position:absolute;right:4px;top:8px;width:56px;height:44px;border-radius:10px;cursor:pointer;touch-action:manipulation}
+/* The rows run to the stage's right edge, under the scroll rail, so the
+   list (and its buttons) is 20 units wider than the rail's left edge:
+   right:24px keeps this hit target on the Canvas i chip (right-32). */
+.pick-info{position:absolute;right:24px;top:8px;width:56px;height:44px;border-radius:10px;cursor:pointer;touch-action:manipulation}
 #picker-info-dialog{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:80;border:0;border-radius:16px;padding:0;width:min(440px,calc(100vw - 28px));max-height:min(92dvh,650px);color:var(--relaser-ink);background:#fff;box-shadow:0 20px 50px #15113266;overflow:hidden}
 #picker-info-dialog form{display:flex;flex-direction:column;max-height:min(92dvh,650px);margin:0}
 #picker-info-title{display:block;padding:14px 18px;background:var(--relaser-light);color:#fff;font:16px MenuPixel,MenuJapanese,system-ui,sans-serif;letter-spacing:.04em}

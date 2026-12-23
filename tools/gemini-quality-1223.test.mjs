@@ -53,7 +53,7 @@ test('the EDIT id chip sits fully inside the card',()=>{
   {name:'START!',level:'–',record:'',editId:'1'},
   {name:'MODをつくる',level:'1',record:'',editId:'add'},
  ]}));
- // First row centre is layout.first (177 with the difficulty header),
+ // First row centre is layout.first (130 with the difficulty header),
  // second 60 below; card top is centre-25. A 7-unit glyph centred on its
  // baseline must clear the top edge: baseline 16 above the centre puts
  // the glyph top (baseline-3.5) 5.5 units inside the card.
@@ -68,17 +68,19 @@ test('the EDIT id chip sits fully inside the card',()=>{
  assert.ok(ids.some(([,t])=>t==='ID:add'));
 });
 
-test('the classic card ends round and clear of the scroll rail',()=>{
+test('the classic card runs under the scroll rail to the right edge',()=>{
  const {ctx,ops}=recordingCtx();
  const layout=pickerLayout(480,360,'scratch','songs');
  drawPicker(ctx,layout,pickerState({rows:[{name:'シャイニングスター',level:'13',packageTitle:'Re:LASER'}]}));
  // The card path's right cap centres 25 units before its end; the end is
- // 8 units left of the rail (right=460), never flush into it.
+ // the stage's right edge (480), so the cap hides under the rail band
+ // the way the original's row lines run past 480.
  const arcs=ops.filter(o=>o[0]==='arc');
- assert.ok(arcs.some(([,x,,r])=>x===427&&r===25),`right cap at 427, got ${JSON.stringify(arcs)}`);
- assert.equal(arcs.some(([,x])=>x>435),false);
- // No straight fillRect runs the card into the rail.
- assert.equal(ops.some(o=>o[0]==='fillRect'&&o[3]===460),false);
+ assert.ok(arcs.some(([,x,,r])=>x===455&&r===25),`right cap at 455, got ${JSON.stringify(arcs)}`);
+ // The rail band paints over the card's right end, after the rows.
+ const capAt=ops.findIndex(o=>o[0]==='arc'&&o[1]===455);
+ const railAt=ops.findIndex(o=>o[0]==='fillRect'&&o[1]===460&&o[2]===0&&o[3]===20&&o[4]===360);
+ assert.ok(capAt>=0&&railAt>capAt,'rail band covers the card end');
 });
 
 test('the selected row focus follows the capsule, not a rectangle',()=>{
@@ -89,7 +91,7 @@ test('the selected row focus follows the capsule, not a rectangle',()=>{
  assert.ok(strokes.length>=1);
  // The focus ring is stroked from the capsule path (two arcs), and no
  // rectangular strokeRect is drawn for the selected row.
- assert.ok(ops.some(o=>o[0]==='arc'&&o[1]===427));
+ assert.ok(ops.some(o=>o[0]==='arc'&&o[1]===455));
  assert.equal(ops.some(o=>o[0]==='strokeRect'),false);
 });
 

@@ -13,7 +13,7 @@ export function nodeLabel(ctx,value,x,y,size,max,align='left',color=NODE_CHROME.
 }
 
 const ink='#25324d';
-const ROW=60, RADIUS=25, LEFT=111, RAIL_START=59, RAIL_END_PAD=21;
+const ROW=60, RADIUS=25, LEFT=111, RAIL_START=15, RAIL_END_PAD=21;
 // MENU.sortSong/aT] and MENU.sortDifficults/a%x. Stable strict Scratch
 // comparisons preserve the authored order for ties in either direction.
 export const UNPACKAGED=Symbol('Unpackaged');
@@ -118,20 +118,24 @@ export function pickerLayout(w,h,mode,phase,isAll=false,uiStyle='nelaser'){
  // (songs) and the list starts below it. The difficulty screen is
  // the ready panel, which has no search, so its list stays at the top.
  // 2026-12-23 voice decision (items 3+4): the difficulty screen DOES get
- // a header back — the original's topBar, the expanded chosen-song bar
- // (full width, stage y 45..145; BACK icon stage x 100, title stage x 160,
+ // a header back — the original's topBar (MENU.draw.topBar: full width,
+ // stage y 0..95; BACK icon stage (100, 45), title stage (160, 60),
  // size 15). The whole bar is the back control (UI.easyButton "back"
- // 480×100). The difficulty pills start below it (top=151, first centre
- // 177); the Maps list header stays removed.
+ // 480×100). The difficulty pills start below it (top=104, first centre
+ // 130, the original MENU.scroll.nanido rest position); the Maps list
+ // header stays removed.
+ // The scrollbar track starts at 15, not 59: the original's 59 was the
+ // top of its scroll_bar button below the right-bar sort tab, and that
+ // tab moved to the left rail, so the track runs to the top instead.
  const hasSearch=flat&&!isDifficulty;
- const top=isDifficulty?151:hasSearch?47:11;
+ const top=isDifficulty?104:hasSearch?47:11;
  const right=width-20;
- const header=isDifficulty?[0,45,width,100]:null;
+ const header=isDifficulty?[0,0,width,95]:null;
  const railTop=0;
  const railStart=RAIL_START;
  return {sx,sy,px,py,width,height,mode,wipeWidth:width,wipeHeight:height,edge,top,right,first:top+26,isDifficulty,isSongs,header,railTop,
   rail:[railStart,Math.max(0,height-railStart-RAIL_END_PAD)],
-  rows:[edge+LEFT,top,right-edge-LEFT,height-top],
+  rows:[edge+LEFT,top,width-edge-LEFT,height-top],
   controls:{
    // NODENOTE search row: the real select panel's Search section, as one
    // field across the list (title / author / level terms). The sort tab
@@ -141,7 +145,7 @@ export function pickerLayout(w,h,mode,phase,isAll=false,uiStyle='nelaser'){
    // Difficulty header (2026-12-23 voice decision, items 3+4): the whole
    // bar is the back control. It sits before the rail buttons in the DOM
    // so the rail controls keep their taps where they overlap it.
-   ...(isDifficulty?{'picker-back':[0,45,width,100]}:{}),
+   ...(isDifficulty?{'picker-back':[0,0,width,95]}:{}),
    // Left rail, 2026-12-23 voice decision (supersedes B3): the FILTER chip
    // and the sort chips move off the list into the rail — the top-right
    // sort buttons are too hard to tap on a phone — and the Pack manager
@@ -156,10 +160,17 @@ export function pickerLayout(w,h,mode,phase,isAll=false,uiStyle='nelaser'){
    // shape to shrink away: the 2026-12-23 standing rule forbids reshaping
    // a menu element, and the short rail has no free band that fits the
    // chips at their accepted size without moving an authored anchor.
-   // Both skins share these rects.
+   // Both skins share these rects. Roomy chips fit inside the dock (its
+   // fill ends at stage x 82.5): FILTER/PACK are 76 wide, the sort pair
+   // 36+32 with a 10-unit gap so their 44px coarse hit targets just
+   // touch instead of overlapping. Narrowing them is a deliberate
+   // 2026-12-24 change for the dock overflow, not a reshape of an
+   // original element — the chips are Ne:Laser additions. Short stages
+   // keep the voice-decision rects (known overlaps stay pinned in the
+   // overflow audit); there is no dock fill in their band to fit into.
    ...(height>=500
-    ?{...(isAll?{'picker-filter':[4,280,100,32]}:{}),
-      ...((isDifficulty||isSongs)?{'picker-sort-type':[4,324,48,32],'picker-sort-order':[56,324,48,32],'picker-packs':[4,368,100,32]}:{})}
+    ?{...(isAll?{'picker-filter':[4,280,76,32]}:{}),
+      ...((isDifficulty||isSongs)?{'picker-sort-type':[4,324,36,32],'picker-sort-order':[50,324,32,32],'picker-packs':[4,368,76,32]}:{})}
     :{...(isAll?{'picker-filter':[36,60,70,24]}:{}),
       ...((isDifficulty||isSongs)?{'picker-sort-type':[4,172,48,22],'picker-sort-order':[56,172,48,22],'picker-packs':[36,88,70,24]}:{})}),
    // NODENOTE owns a flat EDIT plate drawn from this rect, so the plate is
@@ -173,7 +184,7 @@ export function pickerLayout(w,h,mode,phase,isAll=false,uiStyle='nelaser'){
    // history shortcut takes the original scoreboard circle slot above it so
    // it stays inside the rail column without moving any authored anchor.
    // History and AUTO leave the rail on difficulty: the header bar
-   // (stage y 45..145) covers their band, so they would be invisible
+   // (stage y 0..95) covers their band, so they would be invisible
    // controls there. They stay on songs.
    ...(!isDifficulty?{'picker-auto':[57.5,107.5,25,25],'picker-replay-history':[3,60,30,30]}:{}),
    // MENU.draw.leftBar pg/ph, pm/Ji and po/Jm: the classic skin places
@@ -257,9 +268,8 @@ export function poly(ctx,color,points){
 }
 export function capsulePath(ctx,center,y,right,r=RADIUS){
  // A row capsule is round at both ends: the left cap centres on `center`
- // and the right cap ends at `right`, 8 units clear of the scroll rail
- // (the flat skins already end there). The straight right edge the old
- // capsule drew ran flush into the scrollbar.
+ // and the right cap ends at `right`. Callers pass the stage's right
+ // edge, so the cap hides under the scroll rail like the original's rows.
  ctx.beginPath();
  ctx.moveTo(center,y-r);
  ctx.lineTo(right-r,y-r);
@@ -287,6 +297,35 @@ export function drawPicker(ctx,L,state){
  // WS1: no header on any picker screen. The left operation panel and
  // right scroll rail stay fixed and are painted below; the rows start at
  // the top edge (top=11).
+ // Difficulty header (2026-12-23 voice decision, items 3+4): the original's
+ // topBar — the chosen song expanded into a full-width bar, the whole bar
+ // a back control. It rides motion.top, so it slides down from above the
+ // stage on entry (pickerEntrance top:-600·ramp, WASM route frame on the
+ // adjacent route) and up on exit. Blue normally, active on hover/focus,
+ // like a selected row; the BACK icon is the original BACKicon art at
+ // stage (100, 45), the title at stage (160, 60), size 15, white,
+ // left-aligned. It paints BEFORE the left rail: in the original the
+ // leftBar (layer 1..1.3) sits above the topBar (layer 0..0.1), so the
+ // settings gear overlaps the header's left end instead of hiding under it.
+ if(L.header){
+  const [hx,hy,hw,hh]=L.header,barY=hy+(motion.top??0);
+  const hot=state.hover==='picker-back'||state.focus==='picker-back';
+  // The original's topBar (MENU.draw.topBar, project.json 2.17) shows the
+  // chosen song's title once settled, but "song select" while the back
+  // control is active and while the difficulty screen exits to songs
+  // (nanido_out_tosenkyoku); leaving for play keeps the title
+  // (nanido_out_toplay). The WASM route frame's phase is 0 on the
+  // outgoing leg, so that leg is the exit. The bar is purple (#6666ff)
+  // in the back state and light blue (#aaccff) settled — the same two
+  // colours as a selected/unselected row. The original's data string is
+  // lowercase "song select"; its pixel font shows it as the capitals in
+  // the comparison video, so the bar draws "SONG SELECT".
+  const backShown=hot||motion.phase===0;
+  ctx.fillStyle=backShown?active:blue;ctx.fillRect(hx,barY,hw,hh);
+  drawOriginalArt(ctx,'back',100,barY+45,650,{color:'#ffffff'});
+  if(state.headerTitle)text(ctx,backShown?'SONG SELECT':state.headerTitle,160,barY+60,15,Math.max(0,right-168),'left',white);
+  if(state.focus==='picker-back')focus(ctx,hx,barY,hw,hh);
+ }
  // Fixed left operation panel: OFFSET, SKIP INTRO, PRACTICE and the EDIT disk
  // ignore the row/rail transition motion and stay painted on every selection
  // screen, including the Paint/Pack list.
@@ -382,36 +421,10 @@ export function drawPicker(ctx,L,state){
   text(ctx,state.editMode?'ON':'OFF',44,height-10,14,60,'center',nodeInk);
   if(state.focus==='picker-edit')focus(ctx,...L.controls['picker-edit']);
  }
- // Difficulty header (2026-12-23 voice decision, items 3+4): the original's
- // topBar — the chosen song expanded into a full-width bar, the whole bar
- // a back control. It rides motion.top, so it slides down from above the
- // stage on entry (pickerEntrance top:-600·ramp, WASM route frame on the
- // adjacent route) and up on exit. Blue normally, active on hover/focus,
- // like a selected row; the BACK icon is the original BACKicon art at
- // stage x 100, the title at stage x 160, size 15, white, left-aligned.
- if(L.header){
-  const [hx,hy,hw,hh]=L.header,barY=hy+(motion.top??0);
-  const hot=state.hover==='picker-back'||state.focus==='picker-back';
-  // The original's topBar (MENU.draw.topBar, project.json 2.17) shows the
-  // chosen song's title once settled, but "song select" while the back
-  // control is active and while the difficulty screen exits to songs
-  // (nanido_out_tosenkyoku); leaving for play keeps the title
-  // (nanido_out_toplay). The WASM route frame's phase is 0 on the
-  // outgoing leg, so that leg is the exit. The bar is purple (#6666ff)
-  // in the back state and light blue (#aaccff) settled — the same two
-  // colours as a selected/unselected row. The original's data string is
-  // lowercase "song select"; its pixel font shows it as the capitals in
-  // the comparison video, so the bar draws "SONG SELECT".
-  const backShown=hot||motion.phase===0;
-  ctx.fillStyle=backShown?active:blue;ctx.fillRect(hx,barY,hw,hh);
-  drawOriginalArt(ctx,'back',100,barY+50,650,{color:'#ffffff'});
-  if(state.headerTitle)text(ctx,backShown?'SONG SELECT':state.headerTitle,160,barY+50,15,Math.max(0,right-168),'left',white);
-  if(state.focus==='picker-back')focus(ctx,hx,barY,hw,hh);
- }
- ctx.save();ctx.beginPath();ctx.rect(0,top,right,height-top);ctx.clip();
+ ctx.save();ctx.beginPath();ctx.rect(0,top,width,height-top);ctx.clip();
  // A wider capsule travels farther to leave the same clip. Keep the
  // authored clock and easing, but normalize travel to the actual list width.
- const rowTravel=(right-edge-LEFT)/(480-20-LEFT);
+ const rowTravel=(width-edge-LEFT)/(480-20-LEFT);
  const visibleStart=Math.max(0,Math.floor(state.scroll/ROW));
  const visibleEnd=Math.min(state.rows.length,Math.ceil((state.scroll+height-top)/ROW)+1);
  for(let i=visibleStart;i<visibleEnd;i++){
@@ -428,9 +441,11 @@ export function drawPicker(ctx,L,state){
   // chart (the card itself still plays it). No spanner in edit mode,
   // where the i button owns the edit path, and none while exiting.
   const spannerShown=nodeRow&&isDifficulty&&!state.editMode&&selected&&!exiting;
-  // The classic card ends 8 units before the scroll rail, like the flat
-  // skins, with a round right cap instead of a straight cut into the rail.
-  const cardRight=right-8;
+  // The classic card runs to the stage's right edge, under the scroll
+  // rail: the original's row lines run past 480 and the rail band paints
+  // over them, so the round right cap hides under the rail and the row
+  // reads as cut straight into it. Same for the flat skins.
+  const cardRight=width;
   let labelEnd=cardRight-(row.info?44:8);
   let flatPoints=null;
   if(nodeRow){
@@ -505,10 +520,13 @@ export function drawPicker(ctx,L,state){
   ctx.restore();
  }
  ctx.restore();
- // The right scroll rail (sort chip and scrollbar) stays fixed during
- // transitions so the scrollbar never leaves the screen edge.
+ // The right scroll rail stows with the rows on transitions, like the
+ // original's rightBar (230 -> 374 on the way out, back on the way in):
+ // motion.right, clamped to the original's 144-unit maximum (the
+ // exit-to-play motion runs a full second, so its raw 400 would overshoot).
+ const railShift=Math.max(0,Math.min(144,motion.right??0));
  ctx.save();
- ctx.fillStyle=side;ctx.fillRect(right,L.railTop,20,height-L.railTop);
+ ctx.fillStyle=side;ctx.fillRect(right+railShift,L.railTop,20,height-L.railTop);
  // WS4: the NODENOTE search field chrome. The DOM <input> sits over this
  // rect with a transparent background; the Canvas owns the white field,
  // the ink border and the focus ring, the input owns the text.
@@ -535,7 +553,7 @@ export function drawPicker(ctx,L,state){
   // The sort chip reads 'Pack順', not bare 'Pack': the rail already has a
   // PACK button for the Pack manager one row below, and the bare word
   // twice meant two different things. The label matches the chip's
-  // aria-label; size 8 keeps 'Pack順' inside the 48-unit chip.
+  // aria-label; size 8 keeps 'Pack順' inside the 36-unit chip.
   text(ctx,state.sortType||'ID',tx+tw/2,ty+th/2,state.sortType==='Pack順'?8:(['name'].includes(state.sortType)?7:11),tw-4,'center',
    flat?nodeInk:state.hover===type?active:side);
   drawOriginalArt(ctx,state.sortOrder==='↓'?'sort-down':'sort-up',ox+ow/2,oy+oh/2,
@@ -575,7 +593,7 @@ export function drawPicker(ctx,L,state){
 
  const [railStart,railHeight]=L.rail;
  if(railHeight>0){
-  const x=right+10;
+  const x=right+10+railShift;
   ctx.fillStyle=white;ctx.fillRect(x-4,railStart,8,railHeight);
   ctx.fillStyle=side;ctx.fillRect(x-2,railStart+2,4,railHeight-4);
   const total=state.rows.length*ROW;
@@ -860,7 +878,11 @@ export function mountPickerStage(root,canvas,getWasm,options={}){
     if(list.style.getPropertyValue(name)!==clip)list.style.setProperty(name,clip);
    }
   }
-  place(rail,[L.right,L.railTop,20,L.height-L.railTop]);
+  // The DOM rail follows the Canvas rail's transition shift (clamped like
+  // the paint side); the picker is inert mid-transition, so this only
+  // keeps the hit region on the painted rail.
+  const railShift=Math.max(0,Math.min(144,motion?.right??0));
+  place(rail,[L.right+railShift,L.railTop,20,L.height-L.railTop]);
   for(const [id,r] of Object.entries(L.controls))place(elements[id],r);
   // History and AUTO leave the rail on difficulty (the header bar covers
   // their band); hide their hit regions there so no invisible control

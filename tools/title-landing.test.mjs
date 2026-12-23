@@ -85,7 +85,9 @@ test('title landing ring plays on the first entry, is suppressed on a repeat, an
   assert.equal(root.inert,true,'the picker locks while the landing plays');
   assert.equal(ringAt().length,1,'one blue ring stroke on the first entry');
   assert.ok(ringAt()[0].width>=280&&ringAt()[0].width<=300,`ring pen starts near 300, got ${ringAt()[0].width}`);
-  assert.ok(rowSlide().some(x=>x>300&&x<=360),`rows start near 360, got ${rowSlide()}`);
+  // The authored 360-unit slide is normalised to the actual list width
+  // (rows run to the stage edge now: 369/349), so it starts near 381.
+  assert.ok(rowSlide().some(x=>x>300&&x<=390),`rows start near 381, got ${rowSlide()}`);
 
   await sleep(200);strokes.length=0;translates.length=0;runFrames();
   assert.equal(ringAt().length,1,'the ring still draws mid-landing');
@@ -103,7 +105,7 @@ test('title landing ring plays on the first entry, is suppressed on a repeat, an
   enter('songs','title');
   assert.equal(ringAt().length,0,'no ring on a repeat entry before the reset');
   assert.equal(root.inert,false,'a repeat entry does not lock the picker');
-  assert.ok(rowSlide().some(x=>x>300&&x<=360),'the row slide itself still runs');
+  assert.ok(rowSlide().some(x=>x>300&&x<=390),'the row slide itself still runs');
 
   // The reset re-arms the landing, as each return to the title does.
   enter.resetTitleLanding();

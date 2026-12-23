@@ -104,7 +104,7 @@ test('nodenote select screens gain a search row; the difficulty screen does not'
  assert.equal(Object.hasOwn(difficulty.controls,'picker-search'),false);
  // The difficulty screen carries the back header now (voice item 4), so
  // its rows start below the header band.
- assert.equal(difficulty.top,151);assert.equal(difficulty.first,177);
+ assert.equal(difficulty.top,104);assert.equal(difficulty.first,130);
  const classic=pickerLayout(480,360,'scratch','songs',false,'nelaser');
  assert.equal(Object.hasOwn(classic.controls,'picker-search'),false);
  assert.equal(classic.top,11);
@@ -121,8 +121,10 @@ test('picker draws the search field and the difficulty spanner on hover',()=>{
  const dLayout=pickerLayout(480,360,'scratch','difficulty',false,'nodenote');
  drawPicker(hovered.ctx,dLayout,{offset:'+350',scroll:0,focus:'',selected:-1,hovered:0,uiStyle:'nodenote',
   rows:[{name:'EASY',level:'1'},{name:'HARD',level:'9'}],pickerArt:true});
- // The spanner is a dim rect at the hovered card's right end.
- assert.ok(hovered.ops.some(([op,x,y,w,h])=>op==='fillRect'&&w===40&&h===50&&x>380&&y===152),
+ // The spanner is a dim rect at the hovered card's right end: the card
+ // runs to the stage edge now, so the spanner sits at 422 (card right
+ // 462 less its 40 width), and the first row centre is 130.
+ assert.ok(hovered.ops.some(([op,x,y,w,h])=>op==='fillRect'&&w===40&&h===50&&x===422&&y===105),
   'spanner rect on the hovered difficulty card');
  const idle=recordingCtx();
  drawPicker(idle.ctx,dLayout,{offset:'+350',scroll:0,focus:'',selected:-1,hovered:-1,uiStyle:'nodenote',

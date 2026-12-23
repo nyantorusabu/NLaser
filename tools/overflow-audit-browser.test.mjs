@@ -8,6 +8,10 @@
 // JST per the standing rule (a menu element keeps its accepted form; the
 // repo's own picker tests pin the voice-decision rects). The overlaps are
 // pinned below as known open items so no new overlap can slip in unnoticed.
+// The ROOMY chips are the exception, narrowed 2026-12-24 on the user's
+// direct instruction that the rail chips must fit inside the dock (the
+// dock fill ends at stage x 82.5; the chips are Ne:Laser additions, not
+// original menu elements). Short stages keep the voice-decision rects.
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';

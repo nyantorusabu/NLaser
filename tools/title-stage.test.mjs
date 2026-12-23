@@ -33,7 +33,7 @@ test('Full gives the original UI a larger unscaled logical plane',()=>{
   const fixed=pickerLayout(480,360,'scratch','difficulty'),full=pickerLayout(w,h,'native','difficulty');
   assert.deepEqual(full.rows.slice(0,2),fixed.rows.slice(0,2));
   assert.equal(full.rows[1]+full.rows[3],full.height);
-  assert.equal(full.rows[0]+full.rows[2],full.width-20);
+  assert.equal(full.rows[0]+full.rows[2],full.width);
   assert.equal(full.sx,full.sy);
   assert.equal(full.px,0);assert.equal(full.py,0);
   assert.ok(Math.abs(full.sx*full.width-w)<1e-8&&Math.abs(full.sy*full.height-h)<1e-8);
