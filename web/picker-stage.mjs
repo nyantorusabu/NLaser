@@ -148,16 +148,24 @@ export function pickerLayout(w,h,mode,phase,isAll=false,uiStyle='nelaser'){
    // gets a rail icon beside history for the same reason. Roomy stages
    // (portrait Full) stack them below PRACTICE in the empty band before
    // the EDIT disk, centres 44 apart so each 44px coarse target just
-   // touches the next; short stages (360 tall) use the free gaps beside
-   // history and above SKIP INTRO, at visual size (no centred 44px
-   // expansion there — the gaps are too tight for it). Both skins share
-   // these rects.
+   // touches the next. Short stages (360 tall) keep the voice-decision
+   // rects below. They overlap the authored rail in two places — the sort
+   // chips sit over the top of the SKIP INTRO label (NE:LASER) and over
+   // the OFFSET value/buttons (NODENOTE), and PACK sits over the top of
+   // the AUTO circle — and that overlap is a known open item, not a
+   // shape to shrink away: the 2026-12-23 standing rule forbids reshaping
+   // a menu element, and the short rail has no free band that fits the
+   // chips at their accepted size without moving an authored anchor.
+   // Both skins share these rects.
    ...(height>=500
     ?{...(isAll?{'picker-filter':[4,280,100,32]}:{}),
       ...((isDifficulty||isSongs)?{'picker-sort-type':[4,324,48,32],'picker-sort-order':[56,324,48,32],'picker-packs':[4,368,100,32]}:{})}
     :{...(isAll?{'picker-filter':[36,60,70,24]}:{}),
       ...((isDifficulty||isSongs)?{'picker-sort-type':[4,172,48,22],'picker-sort-order':[56,172,48,22],'picker-packs':[36,88,70,24]}:{})}),
-   'picker-edit':[0,Math.max(0,height-90),110,90],
+   // NODENOTE owns a flat EDIT plate drawn from this rect, so the plate is
+   // exactly the grey side panel's width (88); the classic skin paints its
+   // EDIT disk from a fixed centre and keeps the 110-wide hit rect.
+   'picker-edit':uiStyle==='nodenote'?[0,Math.max(0,height-90),88,90]:[0,Math.max(0,height-90),110,90],
    // 2.17 MENU.draw.leftBar/o|: centre (30,25), size 60×50. The flat skin owns its full rectangular plate.
    'picker-settings':uiStyle==='nodenote'?[0,0,62,58]:[0,0,60,50],
    // Original MENU.draw.leftBar pi: AUTO easyButton centre (x+60,y+60) with
@@ -791,9 +799,11 @@ export function mountPickerStage(root,canvas,getWasm,options={}){
   const dw=Math.round(w*scale),dh=Math.round(h*scale);
   if(canvas.width!==dw||canvas.height!==dh){canvas.width=dw;canvas.height=dh;}
   const coarse=window.matchMedia('(pointer: coarse)').matches;
+  const placed=[];
   const place=(el,[x,y,bw,bh])=>{
    if(!el)return;
    let left=L.px+x*L.sx,top=L.py+y*L.sy,width=bw*L.sx,height=bh*L.sy;
+   const vLeft=left,vTop=top,vWidth=width,vHeight=height;
    // AUTO / history stay at their authored visual size; only the transparent
    // hit target expands to the 44px touch minimum on coarse pointers. The
    // rail chips (FILTER / sort / Pack) expand the same way, but only when
@@ -805,9 +815,32 @@ export function mountPickerStage(root,canvas,getWasm,options={}){
     if(width<min){left-=(min-width)/2;width=min;}
     if(height<min){top-=(min-height)/2;height=min;}
    }
+   // A coarse target must never hang off the canvas or over a neighbour:
+   // the history expansion otherwise crosses the left edge (the 30-unit
+   // circle at x=3 expands past 0), the settings button's bottom edge in
+   // NODENOTE tall (the visual gap there is 2px, the expansion needs 5),
+   // and the FILTER chip directly beside it. Only the transparent hit
+   // target is clamped; the painted control keeps its authored size and
+   // position. The visual rects never overlap (pickerLayout), so any
+   // overlap with an already-placed control is expansion-only, and the
+   // side to pull back is the side the visual rect sits on.
+   if(left<0){width+=left;left=0;}
+   if(top<0){height+=top;top=0;}
+   if(left+width>w)width=Math.max(0,w-left);
+   if(top+height>h)height=Math.max(0,h-top);
+   for(const [pl,pt,pw,ph] of placed){
+    if(left<pl+pw&&pl<left+width&&top<pt+ph&&pt<top+height&&
+      !(vLeft<pl+pw&&pl<vLeft+vWidth&&vTop<pt+ph&&pt<vTop+vHeight)){
+     if(vTop+vHeight<=pt)height=Math.max(0,pt-top);
+     else if(vTop>=pt+ph){const nb=pt+ph;height-=nb-top;top=nb;}
+     else if(vLeft+vWidth<=pl)width=Math.max(0,pl-left);
+     else if(vLeft>=pl+pw){const nr=pl+pw;width-=nr-left;left=nr;}
+    }
+   }
    const s=el.style;for(const [k,v] of Object.entries({left,top,width,height})){
     const px=v+'px';if(s[k]!==px)s[k]=px;
    }
+   placed.push([left,top,width,height]);
   };
   place(list,L.rows);
   if(document.body.dataset.uiStyle==='nodenote'&&(L.isSongs||L.isDifficulty)){
