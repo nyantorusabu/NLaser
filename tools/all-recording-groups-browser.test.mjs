@@ -7,6 +7,7 @@ import {pathToFileURL} from 'node:url';
 import {parseRows} from '../web/charts.mjs';
 import {writeNativeMap} from '../web/native-map.mjs';
 import {packageZipFixture} from './package-format-fixture.mjs';
+import {tapCanvasResultBack} from './canvas-button-fixture.mjs';
 import {routeScratchFixtureAudio,initWithFixtureAudio,phaseWaiter,wav} from './scratch-audio-fixture.mjs';
 
 const deps=process.env.RELASER_BROWSER_DEPS,wpe=process.env.RELASER_WEBKIT_PATH;
@@ -87,7 +88,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+': ALL merges only ver
   assert.equal(result.locator.packId,JSON.parse(key)[0]);
   assert.equal(result.locator.difficulty,'HARD');
   assert.equal(result.replay.result.counts[0],1);
-  await page.locator('#result-back').tap();await phase('songs');
+  await tapCanvasResultBack(page);await phase('songs');
   assert.equal(await list.locator('button[data-map-key]').evaluateAll((items,k)=>items.find(button=>button.dataset.mapKey===k)===document.activeElement,key),true);
   return {result,key};
  };

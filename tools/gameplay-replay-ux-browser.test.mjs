@@ -7,6 +7,7 @@ import {join} from 'node:path';import {pathToFileURL} from 'node:url';
 import {execFileSync} from 'node:child_process';import {mkdtemp,rm} from 'node:fs/promises';import {tmpdir} from 'node:os';
 import {parseProject} from '../web/charts.mjs';import {fixtureOriginal} from './original-pack.mjs';
 import {routeScratchFixtureAudio,wav} from './scratch-audio-fixture.mjs';
+import {canvasBackLayoutInPage, clickCanvasResultAction, clickCanvasResultBack, resultActionLayoutInPage} from './canvas-button-fixture.mjs';
 const deps=process.env.RELASER_BROWSER_DEPS;
 const song='UX map',asset='d299e29ce831c8417aa4256b1be64657.wav';
 // 5 notes at 100..500 ms (bpm 300); real 1-second WAV fixture.
@@ -52,15 +53,16 @@ test('Chromium Auto Play, Full HUD, replay history shortcuts and fast export mod
  await page.waitForFunction(async()=>(await(await import('/replay-library.mjs')).listReplayHistory()).length===1);
  const recordsAfterNormal=await playRecords();
  assert.equal(Object.keys(recordsAfterNormal).length,1);
- // Result actions are icon-only pills with explicit labels (download icon).
- assert.equal(await page.locator('#result-replay-history').isVisible(),true);
- assert.equal(await page.locator('#result-replay').isVisible(),true);
- assert.equal(await page.locator('#result-download').isVisible(),true);
- assert.equal(await page.locator('#result-download').getAttribute('aria-label'),'リプレイを書き出す');
- assert.equal(await page.locator('#result-download').textContent(),'');
+ // Result actions are icon-only pills (download icon among them); the Canvas
+ // layout for a completed attempt is history, replay, download, right-aligned.
+ // The download pill's label lived only in its aria-label — icon-only Canvas
+ // pills carry no DOM text (see plan WS7 for the a11y note).
+ const resultActions=await resultActionLayoutInPage(page);
+ assert.deepEqual(resultActions.map(a=>a.id),['history','replay','download']);
+ assert.ok(resultActions[0].cx<resultActions[1].cx&&resultActions[1].cx<resultActions[2].cx,'result pills are laid out left to right');
 
  // 2. Picker: AUTO toggle + direct replay history shortcut; portrait Full.
- await page.locator('#result-back').click();await phase('difficulty');
+ await clickCanvasResultBack(page);await phase('difficulty');
  await page.setViewportSize({width:393,height:851});
  await page.evaluate(()=>{const radio=document.querySelector('input[name=screen-mode][value=native]');radio.checked=true;radio.dispatchEvent(new Event('change',{bubbles:true}));});
  await page.waitForTimeout(150);
@@ -79,17 +81,17 @@ test('Chromium Auto Play, Full HUD, replay history shortcuts and fast export mod
  // 3. Auto Play in portrait Full: all JUST, AUTO visible, no saved score/replay.
  await click(/^EASY\b/i);await phase('playing');
  await page.waitForTimeout(1200); // preroll READY phase in portrait Full
- const stop=await page.locator('#stop').boundingBox();
- assert.ok(stop.x+stop.width/2<70&&stop.y+stop.height/2<70,'back button is anchored to the top-left corner');
- assert.ok(stop.width>=44&&stop.height>=44,'44px touch target');
+ const back=await canvasBackLayoutInPage(page);
+ assert.ok(back.cx<70&&back.cy<70,'back button is anchored to the top-left corner');
+ assert.ok(back.halfX*2>=44&&back.halfY*2>=44,'44px touch target');
  const layout=await page.evaluate(async()=>{
   const c=document.querySelector('#canvas'),r=c.getBoundingClientRect(),ratio=c.width/r.width;
-  const {pauseButtonLayout}=await import('/pause-stage.mjs');
+  const {pauseButtonLayout,backButtonLayout}=await import('/pause-stage.mjs');
   const {progressHover}=await import('/playfield.mjs');
   const p=pauseButtonLayout(c.width,c.height,'native',{pixelRatio:ratio});
   const hover=(y)=>progressHover(r.left+r.width/2,r.top+y,r,'native',{top:0,right:0,bottom:0,left:0});
-  const stop=document.querySelector('#stop').getBoundingClientRect();
-  const stopBottom=(stop.bottom-r.top)*ratio;
+  const b=backButtonLayout(c.width,c.height,'native',{pixelRatio:ratio});
+  const stopBottom=b.cy+b.halfY;
   return {pause:p,canvas:[c.width,c.height],ratio,topHit:hover(5),topEdge:hover(0.5),below:hover(40),stopBottom};
  });
  assert.ok(layout.pause.cx+layout.pause.halfX<=layout.canvas[0]*.25,'pause button sits in the left column');
@@ -101,14 +103,20 @@ test('Chromium Auto Play, Full HUD, replay history shortcuts and fast export mod
  await phase('ended');
  assert.deepEqual(await counts(),['5','0','0','1000000'],'Auto Play hits every note as JUST');
  assert.equal(await page.locator('#result-replay-status').textContent(),'オートプレイ — 記録は保存されません。');
- assert.deepEqual(await page.evaluate(()=>['result-replay','result-download'].map(id=>document.getElementById(id).hidden)),[true,true]);
+ // AUTO hides the replay/download pills: tapping where they would sit is a
+ // no-op (phase stays ended, no dialog opens), while history stays live
+ // (section 4 clicks it open right after this).
+ await clickCanvasResultAction(page,'replay');
+ await page.waitForTimeout(300);
+ assert.equal(await page.evaluate(()=>document.body.dataset.phase),'ended');
+ assert.equal(await page.evaluate(()=>!!(document.querySelector('#replay-history-dialog')?.open||document.querySelector('#replay-export-dialog')?.open)),false);
  assert.equal(await history(),1,'Auto Play adds no replay history');
  assert.deepEqual(await playRecords(),recordsAfterNormal,'Auto Play never overwrites the saved best record');
- assert.equal(await page.locator('#result-replay-history').isVisible(),true,'result history shortcut remains available');
+ assert.ok((await resultActionLayoutInPage(page)).some(a=>a.id==='history'),'result history shortcut remains available');
 
  // 4. Result history shortcut → dialog → download icon → export modal (all HUD off, 16:9).
  await page.setViewportSize({width:480,height:360});
- await page.locator('#result-replay-history').click();
+ await clickCanvasResultAction(page,'history');
  await page.waitForFunction(()=>document.querySelector('#replay-history-dialog')?.open);
  await page.waitForFunction(()=>document.querySelectorAll('#replay-history-dialog-list .replay-history-play').length===1);
  await page.locator('#replay-history-dialog-list .replay-download-icon').click();
@@ -142,7 +150,7 @@ test('Chromium Auto Play, Full HUD, replay history shortcuts and fast export mod
 
  // 5. Re-open the export modal: the last choice persisted, then switch back to
  //    the 4:3 default and all HUD groups on. This time from the history row.
- await page.locator('#result-replay-history').click();
+ await clickCanvasResultAction(page,'history');
  await page.waitForFunction(()=>document.querySelector('#replay-history-dialog')?.open);
  await page.waitForFunction(()=>document.querySelectorAll('#replay-history-dialog-list .replay-history-play').length===1);
  await page.locator('#replay-history-dialog-list .replay-download-icon').click();
@@ -172,7 +180,7 @@ test('Chromium Auto Play, Full HUD, replay history shortcuts and fast export mod
  await page.waitForFunction(()=>!document.querySelector('#replay-history-dialog')?.open);
 
  // 6. Picker history shortcut can also play a saved replay and return to the picker.
- await page.locator('#result-back').click();await phase('difficulty');
+ await clickCanvasResultBack(page);await phase('difficulty');
  await page.locator('#picker-replay-history').click();
  await page.waitForFunction(()=>document.querySelector('#replay-history-dialog')?.open);
  await page.waitForFunction(()=>document.querySelectorAll('#replay-history-dialog-list .replay-history-play').length===1);

@@ -1,4 +1,5 @@
 import {wav,routeScratchFixtureAudio} from './scratch-audio-fixture.mjs';
+import {tapCanvasBack} from './canvas-button-fixture.mjs';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {createServer} from 'node:http';
@@ -134,7 +135,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' keeps picker sort se
   assert.equal(await page.locator('#play-title').textContent(),'Zulu / Beta');
   assert.deepEqual(fetched,['/api/original-catalogue'],'play uses its already prepared score');
   assert.deepEqual(await page.evaluate(()=>pickerPhases),['difficulty','starting','playing'],'a Level row launches directly from the Map list');
-  await page.locator('#stop').tap();await phase('songs');
+  await tapCanvasBack(page);await phase('songs');
   // Launched from ALL, so stopping returns to the ALL list with its sort.
   await expect('ID','↑',allRows);
  });

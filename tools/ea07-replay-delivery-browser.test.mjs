@@ -1,6 +1,7 @@
 import {test} from 'node:test';import assert from 'node:assert/strict';
 import {createServer} from 'node:http';import {once} from 'node:events';import {join} from 'node:path';import {pathToFileURL} from 'node:url';
 import {writeFile,mkdir} from 'node:fs/promises';import {scratchZip} from './sb3-audio-fixture.mjs';
+import {clickCanvasResultBack, clickCanvasResultAction, resultActionLayoutInPage} from './canvas-button-fixture.mjs';
 import {wav,routeScratchFixtureAudio,phaseWaiter} from './scratch-audio-fixture.mjs';
 const deps=process.env.RELASER_BROWSER_DEPS,wpe=process.env.RELASER_WEBKIT_PATH;
 const build=process.env.NE_REPLAY_BUNDLE,root=process.env.NE_REPLAY_PROOF;
@@ -77,23 +78,23 @@ for(const engine of ['chromium','webkit'])test(engine+' original game controls, 
   await page.locator('#settings-close').click();await phase('songs');await page.getByRole('button',{name:title,exact:true}).click();await phase('difficulty');
   report.ua=await page.evaluate(()=>navigator.userAgent);
   const ids=[];ids.push(await play(1));const first=await latest();assert.equal(first.frames.filter(x=>x[2]).length,2);
-  await page.locator('#result-replay').click();await phase('replay');await phase('ended');assert.deepEqual(await stat(),report.plays[0].result);
-  await exportAt(()=>page.locator('#result-download').click(),'ended',360,first,'result');
-  await page.locator('#result-back').click();await phase('difficulty');
   await page.setViewportSize(flipped?pc:portrait);await settings();await page.locator('#settings-system').click();await page.locator('#option-replay-video').click();assert.match(await page.locator('#option-replay-video').textContent(),/720p/);
+  await clickCanvasResultAction(page,'replay');await phase('replay');await phase('ended');assert.deepEqual(await stat(),report.plays[0].result);
+  await exportAt(()=>clickCanvasResultAction(page,'download'),'ended',360,first,'result');
+  await clickCanvasResultBack(page);await phase('difficulty');
   await page.locator('#replay-history-toggle').click();
   const saved=page.getByRole('button',{name:'WebMで保存 '+title+' / HARD',exact:true});
   await exportAt(()=>saved.click(),'settings',720,first,'history');
   await page.setViewportSize(flipped?portrait:pc);await page.locator('#option-replay-video').click();assert.match(await page.locator('#option-replay-video').textContent(),/1080p/);
   if(!await saved.isVisible())await page.locator('#replay-history-toggle').click();
   await exportAt(()=>saved.click(),'settings',1080,first,'history');await difficulty();
-  for(let i=2;i<=6;i++){ids.push(await play(i));await page.locator('#result-back').click();await phase('difficulty');}
+  for(let i=2;i<=6;i++){ids.push(await play(i));await clickCanvasResultBack(page);await phase('difficulty');}
   assert.deepEqual((await hist()).map(x=>x.id),ids.slice(-5).reverse());
   await settings();await page.locator('#settings-system').click();
   await page.locator('#option-replay-keep').fill('0');await page.locator('#option-replay-keep').press('Tab');
   await page.waitForFunction(async()=>(await(await import('./replay-library.mjs')).listReplayHistory()).length===0);
   await difficulty();await play(7,0);
-  assert.ok(await page.locator('#result-replay').isVisible());await page.locator('#result-replay').click();await phase('replay');await phase('ended');assert.equal((await hist()).length,0);
+  assert.deepEqual((await resultActionLayoutInPage(page)).map(a=>a.id),['history','replay','download']);await clickCanvasResultAction(page,'replay');await phase('replay');await phase('ended');assert.equal((await hist()).length,0);
   report.retentionZeroCurrentReplay=true;assert.deepEqual(errors,[]);t.diagnostic(JSON.stringify({engine,files:report.exports.map(x=>x.name),sizes:report.plays.map(x=>x.size)}));
  }finally{await writeFile(join(root,engine+'-ui.json'),JSON.stringify(report,null,2));}
 });

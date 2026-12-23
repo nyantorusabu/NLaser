@@ -5,6 +5,7 @@ import {once} from 'node:events';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {routeScratchFixtureAudio,initWithFixtureAudio,phaseWaiter} from './scratch-audio-fixture.mjs';
+import {clickCanvasBack} from './canvas-button-fixture.mjs';
 import {beatmapFixture} from './sb3-audio-fixture.mjs';
 
 const chart={targets:[{isStage:true,lists:{chart:['譜面データ/charts',[
@@ -69,7 +70,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' plays the packaged c
     await page.evaluate(()=>fixturePlayClock.rebase());
     await page.getByRole('button',{name:/^NORMAL\b/i}).click();await wait('playing');
   };
-  const stop=async()=>{await page.locator('#stop').click();await wait('difficulty');};
+  const stop=async()=>{await clickCanvasBack(page);await wait('difficulty');};
   const open=async title=>{
     await page.getByRole('button',{name:title,exact:true}).click();await wait('difficulty');
     await start();

@@ -6,6 +6,7 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {parseProject} from '../web/charts.mjs';
 import {fixtureOriginal} from './original-pack.mjs';
+import {clickCanvasResultAction} from './canvas-button-fixture.mjs';
 import {routeScratchFixtureAudio,initWithFixtureAudio,phaseWaiter} from './scratch-audio-fixture.mjs';
 
 const deps=process.env.RELASER_BROWSER_DEPS,wpe=process.env.RELASER_WEBKIT_PATH;
@@ -110,7 +111,7 @@ for(const [engine,mode] of [['Chromium','scratch'],['WPE WebKit','native']]){
   assert.ok(trace.filter(row=>row[4]?.[0]===0).length>15,'physical position samples for moving link');
   assert.ok(trace.filter(row=>row[4]?.[0]===1).length<8,'stationary finger stops covering the moving link');
   const sourceCount=await page.evaluate(()=>fixtureAudio.music().length);
-  await page.locator('#result-replay').click();await wait('replay');
+  await clickCanvasResultAction(page,'replay');await wait('replay');
   await page.waitForFunction(n=>fixtureAudio.music().length>n,sourceCount,{polling:25});
   await page.evaluate(()=>{fixtureAudio.time+=9;});
   await wait('ended');

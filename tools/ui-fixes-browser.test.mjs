@@ -6,6 +6,7 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {parseProject} from '../web/charts.mjs';
 import {fixtureOriginal,withBootFixtureAudio} from './original-pack.mjs';
+import {tapCanvasBack} from './canvas-button-fixture.mjs';
 import {routeScratchFixtureAudio,wav} from './scratch-audio-fixture.mjs';
 
 const deps=process.env.RELASER_BROWSER_DEPS,shots=process.env.RELASER_UI_FIX_SCREENSHOTS;
@@ -222,7 +223,7 @@ test('Chromium keeps picker and settings scroll positions through animated trans
  frames=await since(from);
  assert.deepEqual([...new Set(frames.map(f=>f.phase))].filter(p=>p==='difficulty'||p==='packs'),[],'a Map row launches without Pack or difficulty screens');
  await shot(page,'ne_fix_scroll_keep_maps.png');
- await page.locator('#stop').tap();
+ await tapCanvasBack(page);
  await phase(page,'songs');await page.waitForTimeout(150);
  assert.equal(await list.evaluate(el=>el.scrollTop),260,'Map list returns at the tapped row position');
  assert.equal(await page.locator('#pick-title').textContent(),'ALL');
@@ -341,7 +342,7 @@ test('Chromium opens on the Map list with Pack order, Pack filter and direct Map
  assert.equal(await page.locator('#play-title').textContent(),'Able / HARD');
  assert.deepEqual(await page.evaluate(()=>phaseLog),['starting','playing']);
  assert.ok(!(await page.evaluate(()=>phaseLog)).includes('difficulty'));
- await page.locator('#stop').tap();await phase(page,'songs');
+ await tapCanvasBack(page);await phase(page,'songs');
  assert.equal(await page.locator('#pick-title').textContent(),'ALL');
  assert.equal(await page.locator('#pick-list button').filter({hasText:'Able'}).evaluate(el=>el===document.activeElement),true,'the launched Map row regains focus');
  // Secondary Pack list route and its Pack/difficulty screens remain available.
@@ -430,7 +431,7 @@ test('Chromium keeps the fixed left operation panel and right scrollbar painted 
  await page.waitForTimeout(80);
  await list.locator('button').nth(5).tap();
  await phase(page,'playing');
- await page.locator('#stop').tap();await phase(page,'songs');await unlocked(page);
+ await tapCanvasBack(page);await phase(page,'songs');await unlocked(page);
  const allSamples=await page.evaluate(()=>window.panelSamples);
  const samples=allSamples.filter(s=>['songs','packs','difficulty'].includes(s.phase)&&!s.pickerHidden);
  const phases=new Set(samples.map(s=>s.phase));

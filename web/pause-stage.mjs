@@ -36,31 +36,96 @@ const STAGE = {
   ],
 };
 
-// Canvas-space layout of the in-field Pause button, below the top-left back
-// button (#stop). `pixelRatio` is backing pixels per CSS pixel so the touch
-// target is at least 44 CSS px even on the small 480x360 canvas. The button
-// mirrors #stop's own placement (web/style.css): 4:3 centres #stop at
-// (50%-210u, 50%-150u) with a 40-unit hit box (44 CSS px on coarse
-// pointers); Full anchors it 30 units from the safe-area left/top edges.
-// Pause sits directly under it with the same 6-unit gap #stop keeps from
-// its neighbour, so the two never overlap and the top-right corner is free
-// for the title/difficulty/Just% column.
-export function pauseButtonLayout(w, h, mode = 'native', {pixelRatio = 1, safe = {}} = {}) {
+// Canvas-space layout of the top-left back button (#stop): the same 40-unit
+// hit box (44 CSS px on coarse pointers) at the CSS position — 4:3 centres
+// it at (50%-210u, 50%-150u), Full anchors it 30 units from the safe-area
+// left/top edges (web/style.css). The Pause button hangs below it with a
+// 6-unit gap.
+export function backButtonLayout(w, h, mode = 'native', {pixelRatio = 1, safe = {}} = {}) {
   const ratio = Number.isFinite(pixelRatio) && pixelRatio > 0 ? pixelRatio : 1;
   const scale = Math.min(w / 480, h / 360);
   const half = Math.max(20 * scale, 22 * ratio);
-  const stopHalf = half, gap = 6 * scale;
-  let stopCx, stopCy;
+  let cx, cy;
   if (mode === 'native') {
     const sx = Number.isFinite(safe.left) ? safe.left : 0;
     const sy = Number.isFinite(safe.top) ? safe.top : 0;
-    stopCx = Math.max(sx + stopHalf, sx + 30 * scale);
-    stopCy = Math.max(sy + stopHalf, sy + 30 * scale);
+    cx = Math.max(sx + half, sx + 30 * scale);
+    cy = Math.max(sy + half, sy + 30 * scale);
   } else {
-    stopCx = Math.max(stopHalf, w / 2 - 210 * scale);
-    stopCy = Math.max(stopHalf, h / 2 - 150 * scale);
+    cx = Math.max(half, w / 2 - 210 * scale);
+    cy = Math.max(half, h / 2 - 150 * scale);
   }
-  return {cx: stopCx, cy: stopCy + stopHalf + gap + half, halfX: half, halfY: half, unitX: scale, unitY: scale};
+  return {cx, cy, halfX: half, halfY: half, unitX: scale, unitY: scale};
+}
+
+export function hitBackButton(x, y, layout) {
+  return Math.abs(x - layout.cx) <= layout.halfX && Math.abs(y - layout.cy) <= layout.halfY;
+}
+
+// The back arrow is the #stop SVG path (M1 13 14 1v8h17v22H6v-8h7v5h4v-8h5v-3h-8v8z),
+// as plain Canvas path commands so the Node tests can run it with a stub
+// context. 32 units in the 40-unit hit box; colour from the caller
+// (stage-ink while loading, the playfield colour while playing). Hover is
+// the CSS :hover opacity (.5); the CSS :active/:hover scale (.9) is not
+// drawn, matching the Pause button's hover-only feedback.
+const BACK_ARROW = [[1, 13], [14, 1], [14, 9], [31, 9], [31, 31], [6, 31], [6, 23], [13, 23], [13, 28], [17, 28], [17, 20], [22, 20], [22, 17], [14, 17], [14, 25]];
+export function drawBackButton(ctx, w, h, {mode = 'native', color = '#ffffff', hovered = false, focused = false, pixelRatio = 1, safe = {}} = {}) {
+  const L = backButtonLayout(w, h, mode, {pixelRatio, safe});
+  if (!(L.unitX > 0) || !(L.unitY > 0)) return;
+  ctx.save();
+  ctx.fillStyle = color;
+  ctx.globalAlpha = hovered ? .5 : .3;
+  ctx.beginPath();
+  BACK_ARROW.forEach(([x, y], i) => {
+    const px = L.cx + (x - 16) * L.unitX, py = L.cy + (y - 16) * L.unitY;
+    if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+  });
+  ctx.closePath(); ctx.fill();
+  ctx.restore();
+  if (focused) drawHudFocusRing(ctx, L);
+}
+
+// The NODENOTE play window's ↻ (web/style.css #play-window-reset): a 28-unit
+// system glyph at 30% opacity (.5 on hover), one hit box right of the back
+// button with the same 6-unit gap. NODENOTE only; the caller gates it.
+export function resetButtonLayout(w, h, mode = 'native', opts = {}) {
+  const back = backButtonLayout(w, h, mode, opts);
+  return {cx: back.cx + 2 * back.halfX + 6 * back.unitX, cy: back.cy, halfX: back.halfX, halfY: back.halfY, unitX: back.unitX, unitY: back.unitY};
+}
+
+export function hitResetButton(x, y, layout) {
+  return Math.abs(x - layout.cx) <= layout.halfX && Math.abs(y - layout.cy) <= layout.halfY;
+}
+
+export function drawResetButton(ctx, w, h, {mode = 'native', hovered = false, focused = false, pixelRatio = 1, safe = {}} = {}) {
+  const L = resetButtonLayout(w, h, mode, {pixelRatio, safe});
+  if (!(L.unitX > 0) || !(L.unitY > 0)) return;
+  ctx.save();
+  ctx.globalAlpha = hovered ? .5 : .3;
+  nodeText(ctx, '↻', L.cx, L.cy, 28 * L.unitX, 2 * L.halfX, 'center', '#ffffff');
+  ctx.restore();
+  if (focused) drawHudFocusRing(ctx, L);
+}
+
+// Keyboard focus ring for the play HUD buttons: the global
+// button:focus-visible outline (2px var(--accent), offset 3px).
+function drawHudFocusRing(ctx, L) {
+  ctx.save();
+  ctx.strokeStyle = '#a8c9fa'; ctx.lineWidth = 2;
+  ctx.strokeRect(L.cx - L.halfX - 3, L.cy - L.halfY - 3, 2 * L.halfX + 6, 2 * L.halfY + 6);
+  ctx.restore();
+}
+
+// Canvas-space layout of the in-field Pause button, below the top-left back
+// button. `pixelRatio` is backing pixels per CSS pixel so the touch
+// target is at least 44 CSS px even on the small 480x360 canvas. Pause
+// sits directly under the back button with the same 6-unit gap, so the two
+// never overlap and the top-right corner is free for the title/difficulty/
+// Just% column.
+export function pauseButtonLayout(w, h, mode = 'native', opts = {}) {
+  const back = backButtonLayout(w, h, mode, opts);
+  const gap = 6 * back.unitX;
+  return {cx: back.cx, cy: back.cy + back.halfY + gap + back.halfY, halfX: back.halfX, halfY: back.halfY, unitX: back.unitX, unitY: back.unitY};
 }
 
 export function hitPauseButton(x, y, layout) {

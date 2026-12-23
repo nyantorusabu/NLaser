@@ -6,6 +6,7 @@ import {test} from 'node:test';import {once} from 'node:events';import {createSe
 import {join} from 'node:path';import {pathToFileURL} from 'node:url';
 import {parseProject} from '../web/charts.mjs';import {fixtureOriginal} from './original-pack.mjs';
 import {routeScratchFixtureAudio,wav} from './scratch-audio-fixture.mjs';
+import {clickCanvasResultAction, resultActionLayoutInPage} from './canvas-button-fixture.mjs';
 const deps=process.env.RELASER_BROWSER_DEPS;
 const song='Replay hooks',asset='d299e29ce831c8417aa4256b1be64657.wav';
 const catalogue=parseProject({targets:[{isStage:true},{name:'main',lists:{charts:['songsdata',['#'+song+'/300/0','*EASY/1','0.5/1/0/1/null','1/2/0/1/null','1.5/3/0/1/null']]},sounds:[{name:song,md5ext:asset}]}]});
@@ -41,7 +42,7 @@ test('Chromium fast offscreen replay export stays in the background, restores th
  const before=await resultText();
  // Export through the settings modal. Keep polling the app phase during the
  // whole encode: the full-screen 'replay' phase must never appear.
- await page.locator('#result-download').click();
+ await clickCanvasResultAction(page,'download');
  await page.waitForFunction(()=>document.querySelector('#replay-export-dialog')?.open);
  const saved=page.waitForEvent('download',{timeout:60000});void saved.catch(()=>{});
  const seenPhase=new Set();
@@ -62,9 +63,9 @@ test('Chromium fast offscreen replay export stays in the background, restores th
  assert.deepEqual(restored,normal,'result Canvas backing store restored after offscreen export');
  assert.equal(await page.evaluate(()=>document.getElementById('results').hidden),false);
  assert.equal(await page.locator('#result-replay-status').textContent(),'リプレイ動画を書き出しました。');
- assert.equal(await page.locator('#result-download').isVisible(),true);
+ assert.ok((await resultActionLayoutInPage(page)).some(a=>a.id==='download'),'download pill is laid out');
  // Cancellation closes the progress modal, saves no file and restores status.
- await page.locator('#result-download').click();
+ await clickCanvasResultAction(page,'download');
  await page.waitForFunction(()=>document.querySelector('#replay-export-dialog')?.open);
  await page.locator('#replay-export-start').click();
  await page.waitForFunction(()=>document.querySelector('#replay-export-progress')?.open);

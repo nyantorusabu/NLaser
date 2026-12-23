@@ -6,6 +6,7 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {readFile} from 'node:fs/promises';
 import {wav} from './scratch-audio-fixture.mjs';
+import {clickCanvasResultBack} from './canvas-button-fixture.mjs';
 import {noteLayoutHash} from '../web/play-records.mjs';
 import {waitEditorSaveIdle} from './editor-test-route.mjs';
 
@@ -114,7 +115,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' keeps edited-chart r
   const editedKey1=keys.find(k=>k.includes('"edited"')&&k.includes(firstHash));
   assert.ok(editedKey1,JSON.stringify(keys));
   assert.ok(!keys.some(k=>!k.includes('"edited"')),'source record must not be written by the edited copy play');
-  await page.locator('#result-back').click();
+  await clickCanvasResultBack(page);
   await phase('songs');await ensureAll();
   // Play the untouched source chart: it keeps the legacy (non-edited) record key.
   await page.locator('#pick-list button[aria-label*="Offset Grid EASY 1 Unpackaged"]:not([aria-label*="編集コピー"])').first().click();
@@ -123,7 +124,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' keeps edited-chart r
   const sourceKey=keys.find(k=>!k.includes('"edited"')&&k.includes('"Offset Grid"'));
   assert.ok(sourceKey,JSON.stringify(keys));
   assert.ok(keys.includes(editedKey1));
-  await page.locator('#result-back').click();
+  await clickCanvasResultBack(page);
   await phase('songs');await ensureAll();
   // Change the edited layout again (add another note), save and play: a new layout key appears.
   await tap('EDIT');

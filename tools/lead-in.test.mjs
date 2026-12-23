@@ -3,6 +3,7 @@ import {readFileSync} from 'node:fs';
 import {parseProject} from '../web/charts.mjs';
 import {fixtureOriginal} from './original-pack.mjs';
 import {wav} from './scratch-audio-fixture.mjs';
+import {clickCanvasResultBack} from './canvas-button-fixture.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
@@ -153,7 +154,7 @@ test('packed KILL THE NIGHT / Hard renders the lead-in and uses the original pla
   assert.deepEqual((await sample(11200)).labels,['11','/','118']);
   assert.deepEqual((await sample(118547)).labels,['118','/','118']);
   assert.equal((await sample(119120)).phase,'ended');
-  await page.locator('#result-back').click();
+  await clickCanvasResultBack(page);
   assert.deepEqual((await sample(119200)).labels,[]);
   await page.locator('#pick-list button').first().click();
   await page.waitForFunction(()=>document.body.dataset.phase==='playing',{},{polling:25});

@@ -7,6 +7,7 @@ import {pathToFileURL} from 'node:url';
 import {parseProject} from '../web/charts.mjs';
 import {fixtureOriginal,withBootFixtureAudio} from './original-pack.mjs';
 import {wav} from './scratch-audio-fixture.mjs';
+import {tapCanvasResultBack} from './canvas-button-fixture.mjs';
 
 const deps=process.env.RELASER_BROWSER_DEPS,webkitPath=process.env.RELASER_WEBKIT_PATH;
 const bundle=process.env.RELASER_SLIDE_BUNDLE;
@@ -144,6 +145,6 @@ for(const engine of ['Chromium (trusted touch)','WPE WebKit (synthetic pointer)'
    return {hits,result};
   }
   const slide=await run('slide');
-  await page.locator('#result-back').tap();await wait('difficulty');
+  await tapCanvasResultBack(page);await wait('difficulty');
   assert.deepEqual(await run('taps'),slide);
  });

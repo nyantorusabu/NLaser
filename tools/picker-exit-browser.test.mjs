@@ -1,3 +1,4 @@
+import {tapCanvasBack} from './canvas-button-fixture.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -82,7 +83,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' animates nanido_out 
   await page.waitForLoadState('networkidle');
   const step=ms=>page.evaluate(ms=>window.stepUi(ms),ms);
   const wait=phase=>page.waitForFunction(x=>document.body.dataset.phase===x,phase,{polling:25,timeout:7000});
-  const picker=page.locator('#song-picker'), stop=page.locator('#stop');
+  const picker=page.locator('#song-picker');
   // WS1: in ALL the song list has one row per song with every chart in
   // its label; tapping it opens the difficulty screen, whose rows are the
   // charts (first EASY, last HARD).
@@ -112,12 +113,16 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' animates nanido_out 
   assert.deepEqual(await pixel(),[[102,102,255],[255,255,255]]);
   assert.equal(await picker.evaluate(el=>el.inert),true);
   assert.equal(await picker.isVisible(),true);
-  assert.equal(await stop.isVisible(),false);
+  // The back button lives on the game Canvas inside .field, so its
+  // visibility follows the field: hidden while the picker exit animates,
+  // shown once the field appears.
+  const fieldHidden=()=>page.evaluate(()=>getComputedStyle(document.querySelector('.field')).display==='none');
+  assert.equal(await fieldHidden(),true);
   assert.deepEqual(await page.evaluate(()=>chartStarts),[]);
   await step(850);
   assert.equal(await picker.isVisible(),false);
-  assert.equal(await stop.isVisible(),true);
-  await stop.tap();await wait('songs');releaseCancelledAudio();
+  assert.equal(await fieldHidden(),false);
+  await tapCanvasBack(page);await wait('songs');releaseCancelledAudio();
   // The first launch started its audio once (the cached load is not held
   // any more); the second click added no further start.
   assert.equal((await page.evaluate(()=>chartStarts)).length,1);

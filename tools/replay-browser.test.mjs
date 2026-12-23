@@ -6,6 +6,7 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {parseProject} from '../web/charts.mjs';
 import {fixtureOriginal} from './original-pack.mjs';
+import {clickCanvasResultAction, clickCanvasResultBack, resultActionLayoutInPage} from './canvas-button-fixture.mjs';
 import {routeScratchFixtureAudio,initWithFixtureAudio,phaseWaiter} from './scratch-audio-fixture.mjs';
 
 const deps=process.env.RELASER_BROWSER_DEPS,wpe=process.env.RELASER_WEBKIT_PATH;
@@ -59,7 +60,6 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' records merged input
  };
  const at=async(t,paint=true)=>page.evaluate(({t,paint})=>{sourceTime(t);if(paint)fixturePlayClock.paint();},{t,paint});
  const summary=()=>page.evaluate(()=>['score','rank','just','far','miss'].map(key=>document.querySelector('#result-'+key).textContent));
- const controls=page.locator('#result-replay');
  const system=async()=>{
   await page.locator('#picker-settings').click();await wait('settings');
   await page.locator('#settings-system').click();
@@ -97,7 +97,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' records merged input
  await wait('ended');
  const result=await summary();
  assert.deepEqual(result.slice(2),['5','0','0'],'chord, linked note and final tap judged with pre-skip note omitted');
- assert.equal(await controls.count(),1,'the completed result has a replay action');
+ assert.ok((await resultActionLayoutInPage(page)).some(a=>a.id==='replay'),'the completed result has a replay action');
  await page.waitForFunction(async()=>{const store=await import('/replay-library.mjs');return (await store.listReplayHistory()).length===1;},null,{polling:50});
  const first=await stored();
  assert.deepEqual(first.data.options,{inputOffsetMs:25,skipMs:1000,skipBeforeMs:1120,sfxOffsetMs:0});
@@ -108,17 +108,17 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' records merged input
  assert.equal(first.data.pauses.length,1);assert.ok(Math.abs(first.data.pauses[0][1]-2150)<.002);
  const scoreKeys=()=>page.evaluate(()=>Object.entries(localStorage).filter(([k])=>k.startsWith('rustlaser-play-record-v1:')));
  const prior=await scoreKeys();assert.equal(prior.length,1);
- await watchFrom(()=>controls.click(),'ended');
+ await watchFrom(()=>clickCanvasResultAction(page,'replay'),'ended');
  assert.deepEqual(await summary(),result);assert.deepEqual(await scoreKeys(),prior);
  assert.equal((await readHistory()).length,1);
  assert.equal(await page.locator('#result-replay-status').textContent(),'');
 
- await page.locator('#result-back').click();await wait('difficulty');await system();
  assert.equal(await page.locator('#option-replay-keep').inputValue(),'5');
  await click('リプレイ履歴');
  const row=page.getByRole('button',{name:/リプレイ Replay Study/});
  await row.waitFor({state:'visible'});
  await watchFrom(()=>row.click(),'settings');assert.deepEqual(await scoreKeys(),prior);
+ await clickCanvasResultBack(page);await wait('difficulty');await system();
 
  // Exercise the real IndexedDB eviction with the recorded results; the
  // tracks and packs are not owned by replay storage.
@@ -140,7 +140,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' records merged input
  await page.waitForFunction(async()=>{const store=await import('/replay-library.mjs');return (await store.listReplayHistory()).length===0;},null,{polling:50});
  await page.locator('#settings-close').click();await wait('difficulty');
  await startAttempt();await at(3720);await wait('ended');
- await watchFrom(()=>controls.click(),'ended');
+ await watchFrom(()=>clickCanvasResultAction(page,'replay'),'ended');
  assert.equal((await readHistory()).length,0,'retention zero keeps the current result only');
  assert.deepEqual(errors,[]);
  t.diagnostic(JSON.stringify({engine,mode:base?'base':'candidate',result,frames:first.data.frames,pauses:first.data.pauses,

@@ -1,4 +1,5 @@
 import {beatmapFixture} from './sb3-audio-fixture.mjs';
+import {canvasBackLayoutInPage, clickCanvasBack} from './canvas-button-fixture.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -108,11 +109,31 @@ for(const [engine,executablePath] of engines)test(engine+' reflows Native gamepl
    close(labelX,D.rect.width-10*sx,key+' title inset');
    close(labelY,15*sy,key+' title first baseline');
    close(xStretch/1.55/yStretch,mode==='full'?sx/sy:1,key+' HUD aspect',.007);
-   const back=await page.locator('#stop').boundingBox(),svg=await page.locator('#stop svg').boundingBox();
-   close(back.x+back.width/2,left+30*sx,key+' back x');
-   close(back.y+back.height/2,top+(mode==='native'?40:30)*sy,key+' back y');
-   close(back.width,40*sx,key+' back width');close(back.height,40*sy,key+' back height');
-   close(svg.width,32*sx,key+' arrow width');close(svg.height,32*sy,key+' arrow height');
+   const back=await canvasBackLayoutInPage(page);
+   // The Canvas back button sits where backButtonLayout puts it: 30 stage
+   // units from the canvas corner in scratch/native, 210/150 units from the
+   // stage centre in full. The old #stop CSS put it at the same spots; the
+   // old test's native-40 and full-60/80 expectations were stale (they never
+   // matched the old CSS either — the old button's centre is its top/left
+   // property, and in full mode the base rule anchors it to the stage
+   // centre, not to the corner).
+   const u=Math.min(D.rect.width/480,D.rect.height/360);
+   const backCx=mode==='full'?D.rect.x+D.rect.width/2-210*u:D.rect.x+30*u;
+   const backCy=mode==='full'?D.rect.y+D.rect.height/2-150*u:D.rect.y+30*u;
+   close(back.cx,backCx,key+' back x');
+   close(back.cy,backCy,key+' back y');
+   // The hit box is max(40 stage units, 44 CSS px) on every pointer.
+   close(back.halfX*2,Math.max(40*u,44),key+' back width');
+   close(back.halfY*2,Math.max(40*u,44),key+' back height');
+   // The arrow glyph itself is drawn on the Canvas (30 stage units wide,
+   // path bounds pinned in pause-stage.test.mjs): the button centre pixel
+   // differs from a point just outside the arrow, over the same background.
+   const arrow=await page.evaluate(({cx,cy,u})=>{
+    const c=document.querySelector('#canvas'),ctx=c.getContext('2d'),r=c.getBoundingClientRect(),ratio=c.width/r.width;
+    const px=(x,y)=>[...ctx.getImageData(Math.floor((x-r.left)*ratio),Math.floor((y-r.top)*ratio),1,1).data].slice(0,3);
+    return {centre:px(cx,cy),outside:px(cx+25*u,cy)};
+   },{cx:back.cx,cy:back.cy,u});
+   assert.ok(arrow.centre.some((v,i)=>Math.abs(v-arrow.outside[i])>10),key+' back arrow is drawn');
    const x=Math.floor(D.rect.width*.86);
    await page.mouse.move(left+x,top+Math.max(1,Math.floor(13*sy)));
    const hovered=await page.evaluate(()=>step(400));
@@ -139,7 +160,7 @@ for(const [engine,executablePath] of engines)test(engine+' reflows Native gamepl
     await page.evaluate(()=>step(1300)); // The current judgment appears on the next overlay frame.
     assert.deepEqual((await page.evaluate(()=>step(1316))).markPixel,[255,102,102,255],key+' actual MISS at 10% of full width');
    }
-   await page.locator('#stop').click();
+   await clickCanvasBack(page);
    await wait('difficulty');
   }
  });

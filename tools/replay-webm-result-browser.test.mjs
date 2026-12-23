@@ -5,6 +5,7 @@ import {test} from 'node:test';import {once} from 'node:events';import {createSe
 import {mkdtemp,rm} from 'node:fs/promises';import {tmpdir} from 'node:os';import {join} from 'node:path';import {pathToFileURL} from 'node:url';
 import {execFileSync} from 'node:child_process';
 import {parseProject} from '../web/charts.mjs';import {fixtureOriginal} from './original-pack.mjs';
+import {clickCanvasResultBack} from './canvas-button-fixture.mjs';
 import {routeScratchFixtureAudio,wav} from './scratch-audio-fixture.mjs';
 const deps=process.env.RELASER_BROWSER_DEPS,wp=process.env.RELASER_WEBKIT_PATH;
 const song='Replay export test',asset='d299e29ce831c8417aa4256b1be64657.wav';
@@ -35,7 +36,7 @@ for(const engine of ['chromium','webkit'])test(engine+' packed game: result → 
  await phase('playing');await phase('ended');const score=()=>page.locator('#result-score').textContent();
  const a=await score();const history=()=>page.evaluate(async()=>(await (await import('/replay-library.mjs')).listReplayHistory()).length);
  await page.waitForFunction(async()=>(await (await import('/replay-library.mjs')).listReplayHistory()).length===1);assert.equal(await history(),1);
- const control=page.locator('#result-download');assert.ok(await control.isVisible());
+ assert.ok((await resultActionLayoutInPage(page)).some(a=>a.id==='download'),'download pill is laid out');
  assert.equal(await control.getAttribute('aria-label'),'リプレイを書き出す');
  const saved=page.waitForEvent('download',{timeout:90000});void saved.catch(()=>{});
  await control.click();
@@ -64,10 +65,10 @@ for(const engine of ['chromium','webkit'])test(engine+' packed game: result → 
 
  // Repeat through System → saved history after leaving the original result.
  // This exercises a fresh seek/schedule and the selected 720p setting.
- await page.locator('#result-back').click();await phase('difficulty');
  await page.locator('#picker-settings').click();await phase('settings');await page.locator('#settings-system').click();
  await page.locator('#option-replay-video').click();await page.locator('#replay-history-toggle').click();
  const historySave=page.getByRole('button',{name:'リプレイを書き出す '+song+' / EASY',exact:true});
+ await clickCanvasResultBack(page);await phase('difficulty');
  const again=page.waitForEvent('download',{timeout:90000});void again.catch(()=>{});
  await historySave.click();
  await page.waitForFunction(()=>document.querySelector('#replay-export-dialog')?.open);

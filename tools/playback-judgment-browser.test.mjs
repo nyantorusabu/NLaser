@@ -1,4 +1,5 @@
 import {beatmapFixture} from './sb3-audio-fixture.mjs';
+import {clickCanvasBack} from './canvas-button-fixture.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -64,7 +65,7 @@ test('packed play draws each judgment at the note position and resets on replay'
   await page.keyboard.up('f');
   assert.deepEqual(await draw(3200),{early:true,late:true,miss:false});
   assert.deepEqual(await draw(3216),{early:true,late:true,miss:true});
-  await page.locator('#stop').click();
+  await clickCanvasBack(page);
   await page.evaluate(()=>rebase());
   await page.locator('#pick-list button').first().click();
   await page.waitForFunction(()=>document.body.dataset.phase==='playing',null,{polling:25});

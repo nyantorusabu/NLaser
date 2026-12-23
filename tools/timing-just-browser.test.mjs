@@ -4,6 +4,7 @@ import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {clickCanvasBack, clickCanvasResultBack} from './canvas-button-fixture.mjs';
 import {routeScratchFixtureAudio,initWithFixtureAudio,phaseWaiter} from './scratch-audio-fixture.mjs';
 import {beatmapFixture} from './sb3-audio-fixture.mjs';
 
@@ -117,7 +118,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' colors timing-bar ti
   assert.equal(shot.arcs.filter(a=>Math.abs(a.y-336)<1e-6).length,0);
   assert.equal(rowText(shot,326,-1000,1000),'');
   assert.equal(rowText(shot,346,-1000,1000),'');
-  await page.locator('#stop').click();await phase('difficulty');
+  await clickCanvasBack(page);await phase('difficulty');
 
   // Enable both display options from Settings -> 表示 (persisted).
   await settings();
@@ -260,7 +261,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' colors timing-bar ti
   assert.equal(record[3],68.53);
   assert.equal(record[2],1);
 
-  await page.locator('#result-back').click();await phase('difficulty');
+  await clickCanvasResultBack(page);await phase('difficulty');
   await page.waitForFunction(()=>!document.querySelector('#song-picker').inert,null,{polling:25});
   const row=page.getByRole('button',{name:/^normal\b/i});
   assert.match(await row.getAttribute('data-record'),/Just 68\.53%$/);

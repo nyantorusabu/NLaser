@@ -29,7 +29,7 @@ import {readPacks,savePack,saveEditorPack,putPack,readPackArchive,readPackRecord
 import {chartCamera} from './camera-events.mjs';
 import {compileGuides,createGuideTrack} from './chart-guides.mjs';
 import {chartColors} from './color-events.mjs';
-import {drawResultStage,resultMotion} from './result-stage.mjs';
+import {drawResultStage,resultMotion,resultBackLayout,resultActionLayout,hitResultButton} from './result-stage.mjs';
 import {loadOriginalArt} from './original-art.mjs';
 import {playbackTimeMs,playEntryOpacity,LEAD_IN_BEATS,bpmAtBeat,resumeCountInPlan,firstNoteCountPlan,initialCountSchedule,firstCountDigit,skipIntroStart,tempoBeatSpanMs,presentedContextTime} from './playback-clock.mjs';
 import {waveformPeaks} from './editor-waveform.mjs';
@@ -37,7 +37,7 @@ import {metronomePlan} from './editor-metronome.mjs';
 import {PRACTICE_FADE_MS,PRACTICE_LABELS,cyclePracticeMode,normalizeSkipIntroSeconds,practiceFadeAlpha,practiceFailure,practiceRestartTargetMs,readPracticeMode,readSkipIntroMs,writePracticeMode,writeSkipIntroMs} from './practice-mode.mjs';
 import {cameraProjection, laneX, noteEdges, authoredNoteDepth, DEFAULT_SCROLL, normalizeScrollSpeed, LANE_START, LANE_END, drawPlayHud, formatScore, judgmentLife, playHudColor, drawPlaybackProgress, drawTimingErrorBar, formatTimingErrorMs, addPlaybackJudgment, progressHover, readTimingBarPreference, writeTimingBarPreference, addTimingTick, visitAuthoredNote, visitAuthoredLink, compileDrawableLinks, visitDrawableLinks, paintNotePen, touchLayoutBoundaries, normalizeTouchLayout, touchContactMask, sampleTouchRearm} from './playfield.mjs';
 import {MAX_EXACT_TOUCH_IDS,NOTE_TOUCH_SLOT,indexTouchChains,jointTargets,coveredProjectedLinks,pickProjectedNote,pickLinkStart,chainRelayTargets,touchCanvasPoint,touchLineRescue} from './note-touch.mjs';
-import {drawPauseButton,hitPauseButton,pauseButtonLayout,drawPauseStage,drawResumeCountIn,pauseStageLayout,pauseOptionAt,PAUSE_OPTIONS,countInState} from './pause-stage.mjs';
+import {drawPauseButton,hitPauseButton,pauseButtonLayout,drawPauseStage,drawResumeCountIn,pauseStageLayout,pauseOptionAt,PAUSE_OPTIONS,countInState,backButtonLayout,hitBackButton,drawBackButton,resetButtonLayout,hitResetButton,drawResetButton} from './pause-stage.mjs';
 import {formatJustPercent,roundJustPercent,createJustPercentTracker,JUST_PERCENT_MISS_MS,readJustDisplayPreference,writeJustDisplayPreference} from './just-percent.mjs';
 import {createNyaitterAccountClient,consumeNyaitterLinkOutcome} from './nyaitter-account.mjs';
 import {readReplayExportPrefs,writeReplayExportPrefs,replayExportFrame,replayExportFrameLabel,replayExportTimeline,replayExportJudgementTime,replayExportAudioPlan} from './replay-export.mjs';
@@ -117,7 +117,6 @@ const {mountCloudSettings}=await import('./cloud-settings.mjs');
 const accountPanel=el('settings-account-panel');
 const settingsCloud=mountCloudSettings({root:accountPanel,client:accountClient});
 const accountSettings=mountAccountSettings(accountPanel,accountClient,settingsCloud);
-const pads=[...document.querySelectorAll('[data-lane]')];
 const keys=['KeyD','KeyF','KeyJ','KeyK'];
 const allowedKey=code=>typeof code==='string'&&/^(?:Key[A-Z]|Digit[0-9]|Arrow(?:Left|Up|Right|Down)|Space)$/.test(code);
 const shortKey=code=>({ArrowLeft:'←',ArrowUp:'↑',ArrowRight:'→',ArrowDown:'↓',Space:'SPACE'}[code]??code.slice(-1));
@@ -126,7 +125,7 @@ try{
  if(Array.isArray(saved)&&saved.length===4&&new Set(saved).size===4&&saved.every(allowedKey))keys.splice(0,4,...saved);
 }catch{}
 const labels=keys.map(shortKey);
-const stop=el('stop'), pauseStatus=el('pause-status'), settings=el('settings'), start=el('start'), status=el('status'), pickTitle=el('pick-title'), pickList=el('pick-list');
+const pauseStatus=el('pause-status'), settings=el('settings'), start=el('start'), pickTitle=el('pick-title'), pickList=el('pick-list');
 const practice=demo();
 const pickerSort={all:{type:'pack',order:'min'},songs:{type:'ID',order:'min'},difficulty:{type:'ID',order:'min'}};
 // WS4: the NODENOTE search query (songs/packs only; the difficulty screen
@@ -181,6 +180,7 @@ function restorePickerLaunch(launch){
 }
 const fieldDefaults={accent:'#f4e28b',field:'#16132a'};
 let audio, musicGain, activeSource, activeBuffer, audioOrigin=0, audioStartMs=0, activeSkipMs=0, wasm, chart, camera, colors, guides, records, drawOrder, zValues, drawableLinks, endTime, animation=0, phase='idle', mask=0, inputOffset=0, lastHUD='', drawnTime=0, songs=[], selectedSong=null, browsing=null, importRequest=0, startGeneration=0;
+let backHover=false, resetHover=false, hudFocusId=null, resultHoverId=null, resultFocusId=null;
 let pausedInfo=null, pauseGeneration=0, currentPlay=null, pauseFocus=0, pauseButtonHover=false;
 let practiceFade=null, skipIntroMs=0, practiceMode='off';
 try{skipIntroMs=readSkipIntroMs(globalThis.localStorage);}catch{}
@@ -285,7 +285,10 @@ for(const radio of document.querySelectorAll('input[name="screen-mode"]')){
 }
 let resultSummary=null,resultEpoch=0,resultBackdrop=0,playerEpoch=0,recordingPlay=null,recordingFallback=null;
 let recordAttempt=null,completedReplay=null,replayJob=null,replayView=null,replayExportJob=null,replayNotice='',historyLoad=0;
-const replayButton=el('result-replay'),downloadButton=el('result-download');
+// The result screen's buttons are Canvas-drawn with Canvas-owned hit
+// handling (no DOM buttons): visibility is plain state, and the disabled
+// state (a replay job running) gates activation in the Canvas handler.
+let replayActionState={replay:false,download:false};
 const rankedArchivalDigests=new WeakMap();
 const resultScores=mountResultBoard(el('results'),scoreboards,{
  watch:async(shared,board)=>{
@@ -293,6 +296,7 @@ const resultScores=mountResultBoard(el('results'),scoreboards,{
   return startReplay({replay:shared.replay,locator:completedReplay.locator},{publishedRevision:shared.revision});
  },
  returnFocus:error=>replayMessage(error.message),
+ onClose:()=>{resultFocusId='launcher';if(phase==='ended')draw(drawnTime);},
  onVisualChange:()=>{if(phase==='ended')draw(drawnTime);},
  canInteract:()=>phase==='ended'&&!replayJob&&!replayExportJob,
 });
@@ -305,16 +309,43 @@ const canvasPoint=e=>{
   const ratio=rect.width>0&&rect.height>0?canvas.width/rect.width:1;
   return {x:(e.clientX-rect.left)*ratio,y:(e.clientY-rect.top)*(rect.height>0?canvas.height/rect.height:1),ratio};
 };
-const pauseButtonAt=(x,y,ratio)=>hitPauseButton(x,y,pauseButtonLayout(canvas.width,canvas.height,screenMode,{pixelRatio:ratio,safe:screenMode==='native'?safeCanvasInsets():{}}));
+const hudLayoutOpts=ratio=>({pixelRatio:ratio,safe:screenMode==='native'?safeCanvasInsets():{}});
+const backButtonAt=(x,y,ratio)=>hitBackButton(x,y,backButtonLayout(canvas.width,canvas.height,screenMode,hudLayoutOpts(ratio)));
+const resetButtonAt=(x,y,ratio)=>hitResetButton(x,y,resetButtonLayout(canvas.width,canvas.height,screenMode,hudLayoutOpts(ratio)));
+const pauseButtonAt=(x,y,ratio)=>hitPauseButton(x,y,pauseButtonLayout(canvas.width,canvas.height,screenMode,hudLayoutOpts(ratio)));
+const coarsePointer=()=>globalThis.matchMedia?.('(pointer:coarse)').matches??false;
+const resultButtonAt=(x,y,ratio)=>{
+  const opts={pixelRatio:ratio,coarse:coarsePointer()};
+  if(hitResultButton(x,y,resultBackLayout(canvas.width,canvas.height,screenMode,opts)))return 'back';
+  for(const L of resultActionLayout(canvas.width,canvas.height,screenMode,resultReplayActions(),opts))
+    if(hitResultButton(x,y,L))return L.id;
+  const board=resultScores?.layout?.(canvas.width,canvas.height,screenMode);
+  if(board?.launcher&&hitResultButton(x,y,board.launcher))return 'launcher';
+  if(board?.center&&hitResultButton(x,y,board.center))return 'center';
+  return null;
+};
 const pauseOptionFromPoint=(x,y)=>pauseOptionAt(pauseStageLayout(canvas.width,canvas.height,screenMode),x,y);
 canvas.addEventListener('pointermove',e=>{
   const {x,y,ratio}=canvasPoint(e);
   modPointer={x,y};
-  if(phase==='playing'){
-    const over=pauseButtonAt(x,y,ratio);
+  if(phase==='starting'||phase==='playing'||phase==='replay'){
+    const overBack=backButtonAt(x,y,ratio);
+    const overReset=document.body.dataset.uiStyle==='nodenote'&&resetButtonAt(x,y,ratio);
+    const overPause=phase==='playing'?pauseButtonAt(x,y,ratio):false;
     if(e.pointerType==='mouse'){
-      progressPointer=over?null:progressHover(e.clientX,e.clientY,canvas.getBoundingClientRect(),screenMode,screenMode==='native'?safeCss:{});
-      if(over!==pauseButtonHover){pauseButtonHover=over;canvas.style.cursor=over?'pointer':'';}
+      if(overBack!==backHover||overReset!==resetHover||overPause!==pauseButtonHover){
+        backHover=overBack;resetHover=overReset;pauseButtonHover=overPause;
+        canvas.style.cursor=(overBack||overReset||overPause)?'pointer':'';
+        // No animation loop runs while loading: repaint the one-shot
+        // starting frame so the hover state shows.
+        if(phase==='starting')draw(0);
+      }
+      if(phase==='playing')progressPointer=(overBack||overReset||overPause)?null:progressHover(e.clientX,e.clientY,canvas.getBoundingClientRect(),screenMode,screenMode==='native'?safeCss:{});
+    }
+  } else if(phase==='ended'){
+    if(e.pointerType==='mouse'){
+      const id=resultButtonAt(x,y,ratio);
+      if(id!==resultHoverId){resultHoverId=id;canvas.style.cursor=id?'pointer':'';}
     }
   } else if(phase==='paused'&&pausedInfo&&!pausedInfo.resuming&&e.pointerType!=='touch'){
     const id=pauseOptionFromPoint(x,y);
@@ -323,17 +354,30 @@ canvas.addEventListener('pointermove',e=>{
     canvas.style.cursor=index>=0?'pointer':'';
   }
 });
-canvas.addEventListener('pointerleave',()=>{progressPointer=null;if(pauseButtonHover){pauseButtonHover=false;canvas.style.cursor='';}if(phase==='paused')canvas.style.cursor='';});
+canvas.addEventListener('pointerleave',()=>{
+  progressPointer=null;
+  const hadHudHover=backHover||resetHover||pauseButtonHover;
+  backHover=resetHover=pauseButtonHover=false;
+  resultHoverId=null;
+  canvas.style.cursor='';
+  if(phase==='starting'&&hadHudHover)draw(0);
+});
 canvas.addEventListener('pointercancel',()=>{progressPointer=null;});
-// The Pause button and the PAUSED menu live on the game Canvas: hit-test the
-// same layout that draws them, before the field's touch-lane handler runs.
+// The play HUD, pause menu and result buttons all live on the game Canvas:
+// hit-test the same layouts that draw them, before the field's touch-lane
+// handler runs.
 canvas.addEventListener('pointerdown',e=>{
   if(e.pointerType==='mouse'&&e.button!==0)return;
   const {x,y,ratio}=canvasPoint(e);
-  if(phase==='playing'){
-    if(pauseButtonAt(x,y,ratio)){e.preventDefault();e.stopPropagation();pausePlay();}
+  if(phase==='starting'||phase==='playing'||phase==='replay'){
+    if(backButtonAt(x,y,ratio)){e.preventDefault();e.stopPropagation();leavePlay();return;}
+    if(document.body.dataset.uiStyle==='nodenote'&&resetButtonAt(x,y,ratio)){e.preventDefault();e.stopPropagation();retryPlay();return;}
+    if(phase==='playing'&&pauseButtonAt(x,y,ratio)){e.preventDefault();e.stopPropagation();pausePlay();}
   } else if(phase==='paused'&&pausedInfo&&!pausedInfo.resuming){
     const id=pauseOptionFromPoint(x,y);
+  } else if(phase==='ended'){
+    const id=resultButtonAt(x,y,ratio);
+    if(id){e.preventDefault();e.stopPropagation();activateResultButton(id);}
     if(id){e.preventDefault();e.stopPropagation();activatePauseOption(id);}
   }
 });
@@ -349,16 +393,55 @@ const setPhase=(p)=>{phase=p;document.body.dataset.phase=p;if(p==='title'){menuP
  // just the first one per page load. Without this the ring was one-shot
  // because resetTitleLanding was defined but never called.
  beginPickerEntry?.resetTitleLanding?.();}else menuPreview.wake();};
-stop.addEventListener('click',leavePlay);
-// WS4: the NODENOTE play window's ↻ restarts the chart from the
-// beginning. The real ↻ resets the window position; there is no movable
-// window in-screen, so restart is the in-screen equivalent.
-el('play-window-reset')?.addEventListener('click',()=>{if(document.body.dataset.uiStyle==='nodenote')retryPlay();});
-stop.addEventListener('pointerenter',()=>{progressPointer=null;});
-el('result-back').addEventListener('click',leaveResult);
-replayButton.addEventListener('click',event=>{event.stopPropagation();void requestReplay(completedReplay);});
-downloadButton.addEventListener('click',event=>{event.stopPropagation();if(completedReplay)openReplayExportDialog(completedReplay);});
-el('result-replay-history')?.addEventListener('click',event=>{event.stopPropagation();openReplayHistoryDialog();});
+// Keyboard access to the Canvas buttons: Tab (or Up/Down on the play HUD,
+// Left/Right on the result row) cycles the visible buttons, Enter/Space
+// activates the focused one. The pause menu keeps its own ArrowUp/Down +
+// Enter handling; Tab is not hijacked while a replay overlay or the
+// scoreboard panel is open, since those keep their own DOM focus.
+function hudFocusItems(){
+  const items=['back'];
+  if(document.body.dataset.uiStyle==='nodenote')items.push('reset');
+  if(phase==='playing')items.push('pause');
+  return items;
+}
+function resultFocusItems(){
+  const items=['back',...resultReplayActions().map(a=>a.id)];
+  const board=resultScores?.layout?.(canvas.width,canvas.height,screenMode);
+  if(board?.launcher)items.push('launcher');
+  if(board?.center)items.push('center');
+  return items;
+}
+function activateHudFocus(){
+  if(hudFocusId==='back')leavePlay();
+  else if(hudFocusId==='reset')retryPlay();
+  else if(hudFocusId==='pause'&&phase==='playing')pausePlay();
+}
+document.addEventListener('keydown',e=>{
+  if(e.defaultPrevented||e.ctrlKey||e.altKey||e.metaKey)return;
+  if(['INPUT','SELECT','TEXTAREA'].includes(e.target?.tagName))return;
+  if(replayOverlay?.open||resultScores?.open)return;
+  const cycle=(items,current,dir)=>{
+    if(!items.length)return null;
+    const i=items.indexOf(current);
+    return items[(i<0?(dir>0?0:items.length-1):i+dir+items.length)%items.length];
+  };
+  if(phase==='playing'||phase==='starting'||phase==='replay'){
+    if(e.code==='Tab'||e.code==='ArrowUp'||e.code==='ArrowDown'){
+      e.preventDefault();
+      hudFocusId=cycle(hudFocusItems(),hudFocusId,e.shiftKey||e.code==='ArrowUp'?-1:1);
+      if(phase==='starting')draw(0);
+    } else if((e.code==='Enter'||e.code==='NumpadEnter'||e.code==='Space')&&hudFocusId&&!e.repeat){
+      e.preventDefault();activateHudFocus();
+    }
+  } else if(phase==='ended'){
+    if(e.code==='Tab'||e.code==='ArrowLeft'||e.code==='ArrowRight'){
+      e.preventDefault();
+      resultFocusId=cycle(resultFocusItems(),resultFocusId,e.shiftKey||e.code==='ArrowLeft'?-1:1);
+    } else if((e.code==='Enter'||e.code==='NumpadEnter'||e.code==='Space')&&resultFocusId&&!e.repeat){
+      e.preventDefault();activateResultButton(resultFocusId);
+    }
+  }
+});
 document.addEventListener('keydown',e=>{
   if(e.defaultPrevented||e.code!=='Escape'||phase==='editor'||resultScores?.open)return;
   if(filterDraft){closeAllFilter(false);return;}
@@ -395,9 +478,9 @@ function clearPickerLoading(){
  document.body.removeAttribute?.('data-picker-exit');
  pickList.removeAttribute?.('aria-busy');
 }
-function clearHud(){judgeNJust=0;effects=[];playbackJudgments.length=0;progressPointer=null;backColor=null;stop.style.color='';hud={combo:0,points:0,miss:0,far:0};justTracker.reset();lastTimingError=null;timingTicks=[];el('combo').textContent='';el('play-score').textContent='';el('play-just-percent').textContent='';el('play-timing-error').textContent='';}
+function clearHud(){judgeNJust=0;effects=[];playbackJudgments.length=0;progressPointer=null;backColor=null;hud={combo:0,points:0,miss:0,far:0};justTracker.reset();lastTimingError=null;timingTicks=[];el('combo').textContent='';el('play-score').textContent='';el('play-just-percent').textContent='';el('play-timing-error').textContent='';}
 function stopPlayCues(){noteCues?.stop();resumeCues.stop();initialDisplay=null;if(countOutput)countOutput.textContent='';}
-function stops(msg){autoMask=0;++startGeneration;cancelAnimationFrame(animation);++pauseGeneration;pausedInfo=null;pauseFocus=0;pauseButtonHover=false;currentPlay?.rankedController?.abort();currentPlay=null;resultScores?.set(null);stopPlayCues();stopTutorialMod();stopHow2Mod();resultSummary=null;recordingPlay=null;recordingFallback=null;recordAttempt=null;completedReplay=null;replayNotice='';playEntryEpoch=null;practiceFade=null;audioStartMs=0;activeSkipMs=0;stop.style.opacity='';canvas.style.cursor='';pauseStatus.textContent='';setPhase('idle');el('results').hidden=true;try{activeSource?.stop()}catch{}activeSource=null;activeBuffer=null;clearInput();camera?.reset();colors?.reset();clearHud();draw(0);if(msg)change(msg);}
+function stops(msg){autoMask=0;++startGeneration;cancelAnimationFrame(animation);++pauseGeneration;pausedInfo=null;pauseFocus=0;pauseButtonHover=false;backHover=resetHover=false;hudFocusId=resultFocusId=resultHoverId=null;currentPlay?.rankedController?.abort();currentPlay=null;resultScores?.set(null);stopPlayCues();stopTutorialMod();stopHow2Mod();resultSummary=null;recordingPlay=null;recordingFallback=null;recordAttempt=null;completedReplay=null;replayNotice='';playEntryEpoch=null;practiceFade=null;audioStartMs=0;activeSkipMs=0;canvas.style.cursor='';pauseStatus.textContent='';setPhase('idle');el('results').hidden=true;try{activeSource?.stop()}catch{}activeSource=null;activeBuffer=null;clearInput();camera?.reset();colors?.reset();clearHud();draw(0);}
 function leavePlay(){
   if(phase==='replay'){cancelReplay();return;}
   if(phase!=='playing'&&phase!=='starting'&&phase!=='paused')return;
@@ -445,7 +528,7 @@ function pausePlay(){
   try{activeSource?.stop()}catch{}
   activeSource=null;
   clearInput();
-  playEntryEpoch=null;stop.style.opacity='';pauseButtonHover=false;canvas.style.cursor='';
+  playEntryEpoch=null;pauseButtonHover=false;canvas.style.cursor='';
   pausedInfo={t,resuming:false,generation:pauseGeneration,resumeAt:0,resumeMs:0,resumeBeats:LEAD_IN_BEATS,beat:0,bpm:chart.bpm};
   pauseFocus=0;
   setPhase('paused');
@@ -643,6 +726,17 @@ function draw(t,palette,presentedAt,target=null){
   for(const {y,color} of palette?.circles??[]){
     const scale=Math.min(w/480,h/360);
     ctx.fillStyle=color;ctx.beginPath();ctx.arc(w/2,h/2-y*scale,600*scale,0,2*Math.PI);ctx.fill();
+  if(scene==='starting'&&!target){
+    // The loading screen is the field background plus the back button: the
+    // canvas is no longer hidden while audio loads, so the button is drawn
+    // here in stage-ink, exactly as the old HTML #stop showed it. No lane
+    // grid: the loading screen stays the plain dark field. The caller paints
+    // this once on entering 'starting' (no animation loop runs while loading).
+    const ratio=canvas.width/(canvas.clientWidth||canvas.width);
+    drawBackButton(ctx,w,h,{mode,color:'#25324d',hovered:backHover,focused:hudFocusId==='back',pixelRatio:ratio,safe});
+    if(document.body.dataset.uiStyle==='nodenote')drawResetButton(ctx,w,h,{mode,hovered:resetHover,focused:hudFocusId==='reset',pixelRatio:ratio,safe});
+    return;
+  }
   }
   if(!camera)return;
   const base=active?wasm.position(t):0;
@@ -753,7 +847,7 @@ function draw(t,palette,presentedAt,target=null){
   }
   if(scene==='playing'||scene==='paused'||scene==='replay'){
     const uiColor=playHudColor(palette?.background??fieldDefaults.field);
-    if(!target&&backColor!==uiColor){backColor=uiColor;stop.style.color=uiColor;}
+    if(!target&&backColor!==uiColor){backColor=uiColor;}
     // WS4 (B2): the NODENOTE play window is a window inside the screen.
     // Drawn first so the HUD and progress draw over its edges.
     if(document.body.dataset.uiStyle==='nodenote'){
@@ -787,6 +881,15 @@ function draw(t,palette,presentedAt,target=null){
     if(scene==='playing'&&!target&&!practiceFade){
       const ratio=canvas.clientWidth>0?canvas.width/canvas.clientWidth:1;
       drawPauseButton(ctx,w,h,{mode,color:uiColor,hovered:pauseButtonHover,pixelRatio:ratio,safe});
+    if((scene==='playing'||scene==='replay')&&!target){
+      // The back button (and the NODENOTE ↻ beside it) are Canvas-drawn in
+      // the playfield colour, like the old HTML #stop which took uiColor.
+      // Hidden while paused, as the old display rule hid #stop then; the
+      // white entry veil below draws over them, as the old opacity fade did.
+      const ratio=canvas.clientWidth>0?canvas.width/canvas.clientWidth:1;
+      drawBackButton(ctx,w,h,{mode,color:uiColor,hovered:backHover,focused:hudFocusId==='back',pixelRatio:ratio,safe});
+      if(document.body.dataset.uiStyle==='nodenote')drawResetButton(ctx,w,h,{mode,hovered:resetHover,focused:hudFocusId==='reset',pixelRatio:ratio,safe});
+    }
     }
     if(scene==='paused'&&pausedInfo){
       if(pausedInfo.resuming){
@@ -801,9 +904,8 @@ function draw(t,palette,presentedAt,target=null){
       const opacity=playEntryOpacity(audio.currentTime-playEntryEpoch);
       if(opacity>0){
         ctx.save();ctx.globalAlpha=opacity;ctx.fillStyle='#fff';ctx.fillRect(0,0,w,h);ctx.restore();
-        stop.style.opacity=String(1-opacity);
       }else{
-        playEntryEpoch=null;stop.style.opacity='';
+        playEntryEpoch=null;
       }
     }
     if(scene==='playing'&&initialDisplay){
@@ -836,9 +938,11 @@ function draw(t,palette,presentedAt,target=null){
       gameMs:performance.now()-playerEpoch,reduced,mode,
       showJustPercent:resultSummary.showJustPercent??(justDisplayEnabled||judgeDisplay.mode==='per'),justPercent:resultSummary.justPercentText,
       replayActions:resultReplayActions(),
+      hudHover:resultHoverId,hudFocus:resultFocusId,
+      pixelRatio:canvas.width/(canvas.clientWidth||canvas.width),coarse:coarsePointer(),
       replayNotice,uiStyle:document.body.dataset.uiStyle,
     });
-    resultScores?.draw(ctx,w,h,mode);
+    resultScores?.draw(ctx,w,h,mode,{hoverId:resultHoverId,focusId:resultFocusId});
     // The original result keeps the completed seekbar and judgement marks
     // above the blue title bar. It is not a new seek control.
     if(chart!==practice){
@@ -864,7 +968,6 @@ function updateKeys(){
   for(const k of held)mask|=1<<k;
   for(const bits of fingers.values())mask|=bits;
   if(phase==='playing')pressed|=mask&~previous;
-  pads.forEach((p,k)=>p.classList.toggle('active',!!(mask&(1<<k))));
 }
 function clearInput(){
   held.clear();fingers.clear();fieldPointers.clear();exactPresses.clear();noteTouchView=null;pressed=0;
@@ -878,16 +981,6 @@ document.addEventListener('keydown',e=>{
   if(!held.has(i)&&!e.repeat){held.add(i);updateKeys();}
 });
 document.addEventListener('keyup',e=>{held.delete(keys.indexOf(e.code));updateKeys();});
-pads.forEach((p,start)=>{
- p.addEventListener('pointerdown',e=>{if(phase!=='playing'||tapLayout==='note')return;e.preventDefault();p.setPointerCapture(e.pointerId);fingers.set(e.pointerId,1<<start);updateKeys();});
- p.addEventListener('pointermove',e=>{
-   if(!fingers.has(e.pointerId))return;
-   const next=document.elementFromPoint(e.clientX,e.clientY)?.closest('[data-lane]');
-   if(next){const bits=1<<Number(next.dataset.lane);if(fingers.get(e.pointerId)!==bits){fingers.set(e.pointerId,bits);updateKeys();}}
- });
- for(const type of ['pointerup','pointercancel','lostpointercapture'])p.addEventListener(type,e=>{fingers.delete(e.pointerId);updateKeys();});
- p.addEventListener('click',e=>{if(phase==='playing'&&e.detail===0&&!e.pointerType&&!(mask&(1<<start)))pressed|=1<<start;});
-});
 function updateTouchLane({pointerId,clientX,clientY},rect){
   const insideY=rect.height>0&&clientY>=rect.top&&clientY<rect.bottom;
   const bits=insideY?touchContactMask(clientX,rect,touchDividers,tapLayout,screenMode):0;
@@ -971,7 +1064,7 @@ function sampleExactTouch(at=now()){
 }
 fieldElement.addEventListener('pointerdown',e=>{
   const playing=phase==='playing',recontact=tapLayout==='note'&&phase==='paused'&&pausedInfo?.resuming;
-  if(!tapEnabled||(!playing&&!recontact)||!['touch','pen'].includes(e.pointerType)||e.target.closest?.('#stop'))return;
+  if(!tapEnabled||(!playing&&!recontact)||!['touch','pen'].includes(e.pointerType))return;
   e.preventDefault();fieldElement.setPointerCapture(e.pointerId);
   setFieldTouch(e,playing);
 });
@@ -1368,13 +1461,21 @@ async function loadReplayTarget(locator){
 }
 function resultReplayActions(){
  if(phase!=='ended')return [];
- return [!el('result-replay-history').hidden?{id:'history'}:null,!replayButton.hidden?{id:'replay'}:null,!downloadButton.hidden?{id:'download'}:null].filter(Boolean);
+ return [{id:'history'},replayActionState.replay?{id:'replay'}:null,replayActionState.download?{id:'download'}:null].filter(Boolean);
 }
 function refreshReplayButtons(){
- replayButton.hidden=!completedReplay;
- replayButton.disabled=Boolean(replayJob||replayExportJob);
- downloadButton.hidden=!completedReplay||typeof replayExporter!=='function';
- downloadButton.disabled=Boolean(replayJob||replayExportJob);
+ replayActionState={replay:Boolean(completedReplay),download:Boolean(completedReplay)&&typeof replayExporter==='function'};
+ if(phase==='ended')draw(drawnTime);
+}
+function activateResultButton(id){
+ if(id==='back'){leaveResult();return;}
+ if(id==='history'){openReplayHistoryDialog();return;}
+ if(id==='launcher'||id==='center'){resultScores?.activate?.(id);return;}
+ // The old HTML replay/download buttons were disabled while a replay job
+ // ran; the Canvas handler gates the same way.
+ if(replayJob||replayExportJob)return;
+ if(id==='replay')void requestReplay(completedReplay);
+ else if(id==='download'&&completedReplay)openReplayExportDialog(completedReplay);
 }
 function replayMessage(text){
  if(phase==='ended'){
@@ -1454,7 +1555,6 @@ async function startReplay(record,{beforeStart,onFrame,onSound,onEnd,onAbort,sig
   }
   el('results').hidden=true;
   setPhase('replay');syncCanvasGeometry();
-  stop.setAttribute('aria-label','リプレイを終了');
   replayView={playback,record,job,held:0,last:record.replay.frames[0][0],ready:false};
   clearInput();clearHud();lastHUD='';wasm.reset();camera.reset();colors?.reset();
   draw(replayView.last);
@@ -1517,7 +1617,6 @@ function finishReplay(error=null){
  if(started){
   try{activeSource?.stop();}catch{}
   activeSource=null;clearInput();
-  stop.setAttribute('aria-label','プレイを終了して戻る');
  }
  if(!started){refreshReplayButtons();return;}
  if(job.origin==='ended'){
@@ -1533,7 +1632,7 @@ function finishReplay(error=null){
   }
   resultBackdrop=drawnTime;resultEpoch=performance.now();setPhase('ended');el('results').hidden=false;syncCanvasGeometry();
   refreshReplayButtons();
-  (replayButton.hidden?el('result-back'):replayButton).focus({preventScroll:true});resultFrame();
+  resultFocusId=replayActionState.replay?'replay':'back';resultHoverId=null;resultFrame();
  }else if(job.origin==='settings'){
   const from=job.returnState;
   selectedSong=from?.selectedSong??null;selectedTrack=from?.selectedTrack??null;
@@ -1844,7 +1943,7 @@ async function exportReplayOffscreen(record,choice,{signal,onProgress}={}){
  const saved={
   chart,guides,camera,colors,records,drawOrder,zValues,drawableLinks,endTime,chartEndMs,autoNotes,
   selectedSong,selectedTrack,activePack,songs,inputOffset,drawnTime,lastHUD,progressPointer,backColor,
-  stopColor:stop.style.color,hud:{...hud},effects:effects.slice(),timingTicks:timingTicks.slice(),
+  hud:{...hud},effects:effects.slice(),timingTicks:timingTicks.slice(),
   playbackJudgments:playbackJudgments.slice(),lastTimingError,
  };
  const switched=Boolean(target)&&target.score!==chart;
@@ -1919,7 +2018,7 @@ async function exportReplayOffscreen(record,choice,{signal,onProgress}={}){
    playbackJudgments.length=0;playbackJudgments.push(...saved.playbackJudgments);
    timingTicks.length=0;timingTicks.push(...saved.timingTicks);
    lastTimingError=saved.lastTimingError;inputOffset=saved.inputOffset;progressPointer=saved.progressPointer;
-   backColor=saved.backColor;stop.style.color=saved.stopColor;lastHUD=saved.lastHUD;drawnTime=saved.drawnTime;
+   backColor=saved.backColor;lastHUD=saved.lastHUD;drawnTime=saved.drawnTime;
    if(origin==='ended'){
     setPhase('ended');el('results').hidden=false;syncCanvasGeometry();
     resultBackdrop=drawnTime;resultEpoch=performance.now();
@@ -3445,7 +3544,6 @@ function renderRebind(){
     control.textContent=labels[i];
     control.setAttribute?.('aria-label',`レーン${i+1}のキー: ${labels[i]}`);
     control.setAttribute?.('aria-pressed',String(i===pendingRebind));
-    if (pads[i])pads[i].textContent=labels[i];
   }
 }
 function cancelRebind(){

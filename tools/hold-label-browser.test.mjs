@@ -7,6 +7,7 @@ import {pathToFileURL} from 'node:url';
 import {parseProject} from '../web/charts.mjs';
 import {fixtureOriginal} from './original-pack.mjs';
 import {initWithFixtureAudio,phaseWaiter,routeScratchFixtureAudio} from './scratch-audio-fixture.mjs';
+import {clickCanvasResultBack} from './canvas-button-fixture.mjs';
 
 const deps=process.env.RELASER_BROWSER_DEPS,wpe=process.env.RELASER_WEBKIT_PATH;
 const oldBundle=process.env.NE013_HOLD_LABEL_BASE_BUNDLE;
@@ -102,7 +103,7 @@ for(const [engine,mode] of [['Chromium','scratch'],['WPE WebKit','native']]){
     await frames(1520,2480);await page.keyboard.down('j');
     const tap=await sample(2500);await page.keyboard.up('j');
     const heldResult=await result(3100);
-    await page.locator('#result-back').click();await wait('difficulty');await page.keyboard.press('Escape');await wait('songs');
+    await clickCanvasResultBack(page);await wait('difficulty');await page.keyboard.press('Escape');await wait('songs');
     await begin('Broken Hold');
     await sample(980,false);
     await page.keyboard.down('d');await page.keyboard.down('f');

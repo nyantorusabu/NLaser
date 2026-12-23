@@ -15,57 +15,13 @@ button{background:transparent;border:0;color:inherit;padding:8px 12px;font:inher
 button:focus-visible,a:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 button:disabled{opacity:.5;cursor:default}
 .field{position:relative;background:#16132a}
+#canvas:focus{outline:none} /* The focused Canvas button draws its own ring; no DOM outline. */
 canvas{display:block;width:100%;height:auto;aspect-ratio:800/475}
 .hud{position:absolute;inset:0;pointer-events:none;container-type:size}
 .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
-:is(#stop,#result-back,#play-window-reset){--stage-unit:min(calc(100cqw / 480),calc(100cqh / 360));--hit:calc(40 * var(--stage-unit));display:none;position:absolute;left:calc(50% - 210 * var(--stage-unit));top:calc(50% - 150 * var(--stage-unit));translate:-50% -50%;width:var(--hit);height:var(--hit);place-items:center;border:0;padding:0;background:transparent;color:#fff;pointer-events:auto;touch-action:manipulation}
-#play-window-reset{left:calc(50% - 210 * var(--stage-unit) + var(--hit) + 6 * var(--stage-unit));font:700 calc(28 * var(--stage-unit)) system-ui,sans-serif;opacity:.3}
-#play-window-reset:active{opacity:.5}
-@media(hover:hover){#play-window-reset:hover{opacity:.5}}
-#stop svg{width:calc(32 * var(--stage-unit));height:auto;fill:currentColor;opacity:.3;pointer-events:none}
-#stop:active svg{scale:.9;opacity:.5}
-@media(hover:hover){#stop:hover svg{scale:.9;opacity:.5}}
-@media(pointer:coarse){:is(#stop,#result-back){--hit:max(44px,calc(40 * var(--stage-unit)));left:max(calc(var(--hit) / 2),calc(50% - 210 * var(--stage-unit)));top:max(calc(var(--hit) / 2),calc(50% - 150 * var(--stage-unit)))}
-#play-window-reset{left:max(calc(var(--hit) / 2 + var(--hit) + 6 * var(--stage-unit)),calc(50% - 210 * var(--stage-unit) + var(--hit) + 6 * var(--stage-unit)))}}
-
-.keys{display:none;grid-template-columns:repeat(4,1fr);gap:3px;margin:auto;width:66%;touch-action:none;user-select:none}
-.keys button{background:#231e3c;border:0;border-top:2px solid #62578f;color:#e1d5f6;min-height:63px;font:800 1rem ui-monospace,monospace;touch-action:none}
-.keys button.active{border-color:var(--accent);background:#3c3157;color:var(--accent)}
-body[data-phase=ended] :is(.track,.keys,details,footer,#status){display:none}
+body[data-phase=ended] :is(.track,details,footer){display:none}
 .result{position:absolute;inset:0;pointer-events:none;container-type:size}
-#result-back{display:block}
-#result-replay-actions{--unit:min(calc(100cqw / 480),calc(100cqh / 360));position:absolute;top:calc(10 * var(--unit));right:calc(9 * var(--unit));display:flex;gap:calc(5 * var(--unit));pointer-events:auto}
-#result-replay-actions button{width:calc(64 * var(--unit));height:calc(37 * var(--unit));border:0;border-radius:calc(5 * var(--unit));background:transparent;padding:0;touch-action:manipulation}
-body[data-screen-mode=native] #result-replay-actions{top:calc(env(safe-area-inset-top,0px) + 10 * var(--unit));right:calc(env(safe-area-inset-right,0px) + 9 * var(--unit))}
-@media(pointer:coarse){#result-replay-actions{top:max(0px,calc(28.5 * var(--unit) - 22px))}#result-replay-actions button{height:max(44px,calc(37 * var(--unit)));min-width:44px}
- body[data-screen-mode=native] #result-replay-actions{top:max(calc(env(safe-area-inset-top,0px) + var(--unit) * 4),calc(env(safe-area-inset-top,0px) + 28.5 * var(--unit) - 22px))}}
-#result-replay-actions button:focus-visible{outline:2px solid white;outline-offset:1px}
-#result-replay-actions button:hover:not(:disabled){background:#ffffff22}
-.replay-retention{position:relative;flex:none}
-.replay-retention input{position:absolute;inset:0;width:100%;height:100%;box-sizing:border-box;cursor:text}
-#replay-history-list{display:flex;flex-direction:column;gap:6px}
-#replay-history-list:empty{display:none}
 
-body[data-screen-mode=native] :is(#result-back,#stop){
- left:max(calc(env(safe-area-inset-left,0px) + var(--hit) / 2),calc(env(safe-area-inset-left,0px) + 30 * var(--stage-unit)));
- top:max(calc(env(safe-area-inset-top,0px) + var(--hit) / 2),calc(env(safe-area-inset-top,0px) + 30 * var(--stage-unit)))
-}
-body[data-screen-mode=native] #play-window-reset{
- left:max(calc(env(safe-area-inset-left,0px) + var(--hit) / 2 + var(--hit) + 6 * var(--stage-unit)),calc(env(safe-area-inset-left,0px) + 30 * var(--stage-unit) + var(--hit) + 6 * var(--stage-unit)));
- top:max(calc(env(safe-area-inset-top,0px) + var(--hit) / 2),calc(env(safe-area-inset-top,0px) + 30 * var(--stage-unit)))
-}
-@media(pointer:coarse){
- body[data-screen-mode=native] #result-back{--hit:calc(66 * var(--stage-unit))}
- body[data-screen-mode=native] :is(#result-back,#stop){
-  left:max(calc(env(safe-area-inset-left,0px) + var(--hit) / 2),calc(env(safe-area-inset-left,0px) + 30 * var(--stage-unit)));
-  top:max(calc(env(safe-area-inset-top,0px) + var(--hit) / 2),calc(env(safe-area-inset-top,0px) + 30 * var(--stage-unit)))
- }
-}
-body:is([data-phase=playing],[data-phase=paused],[data-phase=replay],[data-picker-exit]) #status{display:none}
-body[data-phase=starting] #canvas{visibility:hidden}
-body[data-phase=starting] #stop{color:var(--stage-ink)}
-body:is([data-phase=starting],[data-phase=playing],[data-phase=replay]) #stop{display:grid}
-body[data-ui-style=nodenote]:is([data-phase=starting],[data-phase=playing],[data-phase=replay]) #play-window-reset{display:grid}
 body:is([data-phase=starting],[data-phase=playing],[data-phase=paused],[data-phase=ended],[data-phase=replay]) #canvas{height:100dvh;aspect-ratio:auto;touch-action:none}
 body[data-picker-exit] .field,body:is([data-phase=title],[data-phase=songs],[data-phase=difficulty],[data-phase=packs]) .field{display:none}
 body:not([data-phase=title]) .entry{display:none}
@@ -180,7 +136,7 @@ body[data-screen-mode=scratch]:is([data-picker-exit],:not([data-phase=playing],[
 }
 body[data-screen-mode=scratch] :is(.entry,.song-picker,.result,.settings-stage){height:100%;min-height:0}
 
-body[data-phase=editor] :is(.entry,.field,.song-picker,#status,.keys){display:none}
+body[data-phase=editor] :is(.entry,.field,.song-picker,#status){display:none}
 body[data-phase=editor]{position:fixed;inset:0;overflow:hidden}
 body[data-phase=editor] main{min-height:0}
 #chart-editor{position:fixed;inset:0;width:100%;height:100dvh;overflow:hidden;background:#fff;overscroll-behavior-y:none}

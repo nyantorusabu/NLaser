@@ -7,6 +7,7 @@ import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {clickCanvasResultBack, clickCanvasBack} from './canvas-button-fixture.mjs';
 import {routeScratchFixtureAudio,initWithFixtureAudio,phaseWaiter,wav} from './scratch-audio-fixture.mjs';
 import {scratchZip} from './sb3-audio-fixture.mjs';
 import {JUDGE_COLORS} from '../web/judge-display.mjs';
@@ -144,7 +145,7 @@ test('Chromium judgement display modes: Just / E-LJust + colour, Ms, Per, NJust 
  assert.ok(textFor(glyphs,{fill:colors.purple,phase:'ended'}).includes('NJUST'),'NJUST row is purple on result');
  assert.ok(textFor(glyphs,{fill:colors.yellow,phase:'ended'}).includes('FAR'),'FAR is yellow on result');
  assert.ok(textFor(glyphs,{fill:colors.red,phase:'ended'}).includes('MISS'),'MISS is red on result');
- await page.locator('#result-back').click();await phase('difficulty');
+ await clickCanvasResultBack(page);await phase('difficulty');
 
  // Ms + colour OFF: signed millisecond popups and timing readout.
  await settingsDisplay();
@@ -166,7 +167,7 @@ test('Chromium judgement display modes: Just / E-LJust + colour, Ms, Per, NJust 
  glyphs=await pressAt('j',1440); // -60 ms (NJust range, still Just window)
  assert.equal(await page.locator('#play-timing-error').textContent(),'-60ms');
  assert.ok(textFor(glyphs,{fill:'#000000',phase:'playing'}).includes('-60ms'));
- await page.locator('#stop').click();await phase('difficulty');
+ await clickCanvasBack(page);await phase('difficulty');
 
  // Per: running Just% popup and HUD row (visible even with the old toggle off).
  await settingsDisplay();
@@ -180,7 +181,7 @@ test('Chromium judgement display modes: Just / E-LJust + colour, Ms, Per, NJust 
  assert.equal(await page.locator('#play-just-percent').textContent(),'Just% 100.00%');
  assert.equal(await page.locator('#play-timing-error').textContent(),'Just% 100.00%');
  assert.ok(textFor(glyphs,{fill:'#000000',phase:'playing'}).includes('Just%100.00%'),'Per popup shows the running Just%');
- await page.locator('#stop').click();await phase('difficulty');
+ await clickCanvasBack(page);await phase('difficulty');
 
  // Persist E/LJust + colour ON across reload from Settings -> 表示.
  await settingsDisplay();

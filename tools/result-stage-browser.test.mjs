@@ -1,4 +1,5 @@
 import {beatmapFixture} from './sb3-audio-fixture.mjs';
+import {canvasButtonPoint, tapCanvasResultBack} from './canvas-button-fixture.mjs';
 import {wav} from './scratch-audio-fixture.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -160,24 +161,27 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' renders a whole char
   const full=await page.evaluate(()=>resultPixels());
   assert.deepEqual(full.header,[102,102,255,255]);
   assert.deepEqual([full.width,full.height],[740,320]);
-  const back=await page.locator('#result-back').boundingBox();
+  const back=await canvasButtonPoint(page,'result-back');
   const resultCanvas=await page.locator('#canvas').boundingBox();
-  assert.ok(Math.abs(back.x+back.width/2-(resultCanvas.x+resultCanvas.width/16))<1);
-  assert.ok(Math.abs(back.y+back.height/2-(resultCanvas.y+resultCanvas.height/12))<1);
-  await page.locator('#result-back').tap();await wait('difficulty');
+  assert.ok(Math.abs(back.x-(resultCanvas.x+resultCanvas.width/16))<1);
+  assert.ok(Math.abs(back.y-(resultCanvas.y+resultCanvas.height/12))<1);
+  await tapCanvasResultBack(page);await wait('difficulty');
   assert.deepEqual(await page.evaluate(()=>resultSoundEvents.map(x=>x[0])),['start','stop']);
   assert.equal(await page.evaluate(()=>resultSoundEvents.at(-1)[1]),7.4);
   assert.equal(await page.locator('#pick-title').textContent(),'リザルトテスト');
   const rgbWhite=[255,255,255,255],rgbBlue=[170,204,255,255];
   const frame0=await page.evaluate(()=>pickerPixels());
   assert.deepEqual(frame0,{high:rgbWhite,low:rgbWhite,inert:true});
-  // A second Back or direct queued click cannot overtake/restart the return.
+  // A second Back (a pointerdown at the back button's spot) or direct queued
+  // click cannot overtake/restart the return. The Canvas pointer handler
+  // takes no back action outside the ended phase, like the old hidden
+  // button's leaveResult guard.
   await page.keyboard.press('Escape');
-  await page.evaluate(()=>{
-   document.querySelector('#result-back').click();
+  await page.evaluate((back)=>{
+   document.querySelector('#canvas').dispatchEvent(new PointerEvent('pointerdown',{clientX:back.x,clientY:back.y,bubbles:true}));
    document.querySelector('#pick-list button').click();
    stepResult(7.7);
-  });
+  },back);
   await page.waitForFunction(()=>pickerPixels().high[0]===170,undefined,{polling:25});
   assert.deepEqual(await page.evaluate(()=>pickerPixels()),{high:rgbBlue,low:rgbWhite,inert:true});
   await page.evaluate(()=>stepResult(8.0));
@@ -207,7 +211,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' renders a whole char
   assert.equal((await data()).offset,'-');
   const noSample=await page.evaluate(()=>resultPixels());
   assert.ok(noSample.gold>0&&noSample.red===0);
-  await page.locator('#result-back').tap();await wait('difficulty');
+  await tapCanvasResultBack(page);await wait('difficulty');
   assert.equal(await page.locator('#pick-title').textContent(),'遅延テスト');
   assert.equal(await page.evaluate(()=>pickerPixels().inert),false,'reduced motion returns immediately');
 

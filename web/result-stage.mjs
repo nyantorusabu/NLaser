@@ -62,7 +62,41 @@ export function resultCountRows(counts=[0,0,0],{judgeMode='just',njust=0}={}){
   {id:'miss',label:'MISS',value:counts[2]??0,labelX:10,x:115,y:346,group:'miss'},
  ];
 }
-export function drawResultStage(ctx,w,h,state,frame,{gameMs=0,reduced=false,mode='scratch',showJustPercent=false,justPercent='',replayActions=[],replayNotice='',uiStyle='nelaser'}={}){
+// Canvas-space hit boxes for the result screen's own buttons, in canvas
+// pixels. The back arrow is drawn at stage (30,30) in a 32-unit box; the
+// action pills are drawn at y=28 as 64x36 capsules. Hit boxes follow the
+// drawn art: in Full on a notched phone the old HTML hit areas sat one
+// safe-area inset away from the drawn icons, while the Canvas hit sits on
+// the art itself. Coarse pointers keep the CSS 44 CSS px minimum; the back
+// button is 66 units in Full on coarse pointers (web/style.css).
+export function resultBackLayout(w,h,mode='native',{pixelRatio=1,coarse=false}={}){
+ const {sx,sy,px,py}=uiStageViewport(w,h,mode);
+ const ratio=Number.isFinite(pixelRatio)&&pixelRatio>0?pixelRatio:1;
+ const scale=Math.min(sx,sy);
+ const half=mode==='native'&&coarse?33*scale:Math.max(20*scale,22*ratio);
+ return {id:'back',cx:px+30*sx,cy:py+30*sy,halfX:half,halfY:half};
+}
+export function normalizeResultAction(a){
+ return typeof a==='string'?{id:a==='WEBM'?'download':a==='リプレイ'?'replay':'label',label:a}:a;
+}
+export function resultActionLayout(w,h,mode,actions=[],{pixelRatio=1,coarse=false}={}){
+ const {width,sx,sy,px,py}=uiStageViewport(w,h,mode);
+ const ratio=Number.isFinite(pixelRatio)&&pixelRatio>0?pixelRatio:1;
+ const scale=Math.min(sx,sy);
+ const step=70,pillWidth=64;
+ const list=actions.map(normalizeResultAction);
+ const reserved=list.length?list.length*step-6:0;
+ return list.map((action,i)=>{
+  const x=width-9-reserved+i*step+pillWidth/2;
+  return {id:action.id,cx:px+x*sx,cy:py+28.5*sy,
+   halfX:Math.max(32*scale,coarse?22*ratio:0),
+   halfY:coarse?Math.max(18.5*scale,22*ratio):18.5*scale};
+ });
+}
+export function hitResultButton(x,y,layout){
+ return Math.abs(x-layout.cx)<=layout.halfX&&Math.abs(y-layout.cy)<=layout.halfY;
+}
+export function drawResultStage(ctx,w,h,state,frame,{gameMs=0,reduced=false,mode='scratch',showJustPercent=false,justPercent='',replayActions=[],replayNotice='',uiStyle='nelaser',hudHover=null,hudFocus=null,pixelRatio=1,coarse=false}={}){
 
  const [characterY,angle,wingY,ax,ay,bx,by,cx,cy,dx,dy,scoreDiameter]=frame;
  const {width,height,sx,sy,px,py}=uiStageViewport(w,h,mode);
@@ -96,19 +130,35 @@ export function drawResultStage(ctx,w,h,state,frame,{gameMs=0,reduced=false,mode
  ctx.restore();
  ctx.fillStyle=flat?NODE_CHROME.ink:BLUE;ctx.fillRect(0,0,width,57);
  drawOriginalArt(ctx,'back',30,30,400,{color:WHITE});
- const actions=replayActions.map(a=>typeof a==='string'?{id:a==='WEBM'?'download':a==='リプレイ'?'replay':'label',label:a}:a);
+ const actions=replayActions.map(normalizeResultAction);
+ const backL=resultBackLayout(w,h,mode,{pixelRatio,coarse});
+ const actionL=resultActionLayout(w,h,mode,actions,{pixelRatio,coarse});
+ // Hover and focus ride on the drawn art: hover is the old
+ // #result-replay-actions button:hover #ffffff22 wash, focus is the old
+ // :focus-visible 2px white outline. Layouts are converted back to stage
+ // units here; the caller hit-tests the same layouts in canvas pixels.
+ if(hudFocus==='back'){
+  ctx.strokeStyle=WHITE;ctx.lineWidth=2;
+  ctx.strokeRect(30-backL.halfX/sx-1,30-backL.halfY/sy-1,2*backL.halfX/sx+2,2*backL.halfY/sy+2);
+ }
  const step=70,pillWidth=64,pillHeight=36;
  const reserved=actions.length?actions.length*step-6:0;
  text(ctx,state.title,64,20,24,width-84-reserved,'left',WHITE);
  text(ctx,state.difficulty,63,45,16,width-83-reserved,'left',WHITE);
  actions.forEach((action,i)=>{
   const x=width-9-reserved+i*step+pillWidth/2;
+  if(hudHover===action.id){ctx.fillStyle='#ffffff22';ctx.beginPath();ctx.roundRect(x-pillWidth/2,28-pillHeight/2,pillWidth,pillHeight,5);ctx.fill();}
   roundStroke(ctx,x-(pillWidth-pillHeight)/2,28,x+(pillWidth-pillHeight)/2,28,pillHeight,WHITE);
   const iconColor=flat?NODE_CHROME.ink:BLUE;
   if(action.id==='download')drawDownloadIcon(ctx,x,28,iconColor);
   else if(action.id==='replay')drawPlayIcon(ctx,x,28,iconColor);
   else if(action.id==='history')drawHistoryIcon(ctx,x,28,iconColor);
   else text(ctx,action.label??'?',x,28,11,80,'center',iconColor);
+  if(hudFocus===action.id){
+   const L=actionL[i];
+   ctx.strokeStyle=WHITE;ctx.lineWidth=2;
+   ctx.strokeRect(x-L.halfX/sx-1,28.5-L.halfY/sy-1,2*L.halfX/sx+2,2*L.halfY/sy+2);
+  }
  });
  const sourceHeight=state.sourceLabel?18:0;
  if(sourceHeight){

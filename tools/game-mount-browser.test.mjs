@@ -8,6 +8,7 @@ import {pathToFileURL} from 'node:url';
 import {parseProject} from '../web/charts.mjs';
 import {fixtureOriginal} from './original-pack.mjs';
 import {routeScratchFixtureAudio,phaseWaiter} from './scratch-audio-fixture.mjs';
+import {clickCanvasBack} from './canvas-button-fixture.mjs';
 
 const deps=process.env.RELASER_BROWSER_DEPS,wpe=process.env.RELASER_WEBKIT_PATH;
 const asset='d299e29ce831c8417aa4256b1be64657.wav';
@@ -64,7 +65,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' boots, plays and ope
  assert.equal(page.url(),origin+GAME_FAMILY_MOUNT+'?boot=1#keep');
  await click('PRESS START');await wait('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await wait('packs');await click('Re:LASER');await wait('songs');
  await click('Mount Fixture');await wait('difficulty');await click('EASY 2');await wait('playing');
- await page.locator('#stop').click();await wait('difficulty');
+ await clickCanvasBack(page);await wait('difficulty');
  await page.goto(origin+GAME_FAMILY_MOUNT+'index.html?preserve=1&nyaitter-link=denied#state');
  await wait('settings',45000);
  assert.equal(page.url(),origin+GAME_FAMILY_MOUNT+'index.html?preserve=1#state');

@@ -178,7 +178,7 @@ test('mobile opens on the title, enters the original catalogue and plays four la
   const canvas=page.locator('#canvas');
   const box=await canvas.boundingBox();
   assert.ok(box.height>box.width,'this viewport must not be letterboxed to 4:3');
-  assert.equal(await page.locator('.keys').isVisible(),false);
+  assert.equal(await page.locator('.keys').count(),0,'the dead touch-key buttons are gone; lanes are Canvas hit areas');
   // Initial play waits four seconds; the test fixture starts its clock at
   // zero and uses chart-relative times below. Four beats apply to Resume only.
   const stepSong=ms=>page.evaluate(ms=>advance(4+ms/1000),ms);
@@ -222,7 +222,7 @@ test('mobile opens on the title, enters the original catalogue and plays four la
   assert.deepEqual((await page.evaluate(()=>touchFrames.at(-1))).slice(1),[6,6]);
   await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
   await canvas.evaluate(el=>{el.style.height='';el.style.marginTop='';});
-  await page.getByRole('button',{name:'プレイを終了して戻る'}).tap();
+  await clickCanvasBack(page);
   await wait('difficulty');
   assert.equal(downloads,0,'the prepared catalogue is reused; no per-chart endpoint is needed for play');
   const measure=()=>canvas.evaluate(el=>({css:el.clientWidth/el.clientHeight,internal:el.width/el.height,width:el.width,height:el.height}));
@@ -232,7 +232,7 @@ test('mobile opens on the title, enters the original catalogue and plays four la
   await page.waitForFunction(()=>Math.abs(document.querySelector('#canvas').width/document.querySelector('#canvas').height-4/3)<.01,{},{timeout:3000,polling:20});
   const scratch=await measure();
   assert.ok(Math.abs(scratch.css-4/3)<.01);
-  await page.getByRole('button',{name:'プレイを終了して戻る'}).tap();
+  await clickCanvasBack(page);
   await wait('difficulty');
   await mode('native');
   await page.getByRole('button',{name:/^hard/i}).tap();

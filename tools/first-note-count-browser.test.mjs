@@ -4,6 +4,7 @@ import {createServer} from 'node:http';
 import {once} from 'node:events';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {tapCanvasBack} from './canvas-button-fixture.mjs';
 import {wav,routeScratchFixtureAudio,initWithFixtureAudio,phaseWaiter} from './scratch-audio-fixture.mjs';
 import {scratchZip} from './sb3-audio-fixture.mjs';
 const deps=process.env.RELASER_BROWSER_DEPS, wpe=process.env.RELASER_WEBKIT_PATH;
@@ -113,7 +114,7 @@ for(const engine of ['Chromium','WPE'])test(engine+' real import, Settings contr
     // Real paused menu → retry; only the new attempt's four counts survive.
     const seen=await page.evaluate(()=>fixtureAudio.sources.length);await page.keyboard.press('ArrowDown');await page.keyboard.press('Enter');await phase('playing');
     const restarted=await page.evaluate(seen=>{const a=fixtureAudio.sources.slice(seen),i=a.findIndex(s=>s.buffer?.duration>1&&!s.loop);return {hits:a.slice(0,i).filter(s=>s.when>0&&s.buffer.duration<1).length,old:fixtureAudio.sources.slice(0,seen).filter(s=>!s.loop&&s.when>0).every(s=>s.stopped)}} ,seen);
-    assert.deepEqual(restarted,{hits:4,old:true});await page.locator('#stop').tap();await phase('difficulty');
+    assert.deepEqual(restarted,{hits:4,old:true});await tapCanvasBack(page);await phase('difficulty');
     assert.equal(await page.evaluate(()=>fixtureAudio.cues().every(s=>s.stopped)),true);
    }else{
     for(const [i] of c.ms.entries()){
@@ -134,7 +135,7 @@ for(const engine of ['Chromium','WPE'])test(engine+' real import, Settings contr
     assert.equal(await page.locator('#result-just').textContent(),'2');assert.equal(await page.locator('#result-miss').textContent(),'0');
     const rec=await page.evaluate(async()=>{const db=await import('/play/013/replay-library.mjs'),rows=await db.listReplayHistory();return rows.length?await db.readReplay(rows[0].id):null});
     assert.ok(rec);assert.equal(rec.frames.filter(f=>f[2]!==0).length,2);
-    const seen=await page.evaluate(()=>fixtureAudio.sources.length);await page.locator('#result-replay').click();await phase('replay');await page.waitForFunction(n=>fixtureAudio.sources.slice(n).some(s=>s.buffer?.duration>1&&!s.loop),seen);
+    const seen=await page.evaluate(()=>fixtureAudio.sources.length);await clickCanvasResultAction(page,'replay');await phase('replay');await page.waitForFunction(n=>fixtureAudio.sources.slice(n).some(s=>s.buffer?.duration>1&&!s.loop),seen);
     assert.equal(await page.evaluate(n=>{const a=fixtureAudio.sources.slice(n),i=a.findIndex(s=>s.buffer?.duration>1&&!s.loop);return a.slice(0,i).filter(s=>s.when>0&&s.buffer.duration<1).length},seen),0);
     assert.equal(await page.locator('#play-start-count').textContent(),'');
    }

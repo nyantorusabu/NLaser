@@ -520,6 +520,66 @@
   top-left anchor. Restored in web/playfield.mjs drawPlayHud to
   projection.point([0,60,0]) / ([0,37,0]) with the live factor z. Tests:
   tools/playfield.test.mjs pins combo/score to the projected points and
+- HTML → Canvas, play/pause/result screens 2026-12-23 (user instruction,
+  voice call 15:27 JST, app-wide rule; include in the same publish as the
+  score/FC/AJ fix): audit of web/index.html, web/style.css, web/app.mjs,
+  web/result-stage.mjs, web/scoreboard-result.mjs, web/pause-stage.mjs.
+  Converted: #stop (back) and #play-window-reset (↻, NODENOTE only) →
+  drawBackButton / drawResetButton in web/pause-stage.mjs (the old #stop
+  SVG path as Canvas commands, 30x30 units in the 40-unit hit box, hover
+  alpha .5 else .3, 2px #a8c9fa focus ring; keyboard Tab cycles
+  back/reset/pause, Enter/Space activates; the canvas takes one tab stop);
+  the dead .keys div (display:none always, unreachable handlers) deleted;
+  result back + replay/history/download pills → Canvas-drawn with Canvas
+  hit-testing (resultBackLayout / resultActionLayout / hitResultButton in
+  web/result-stage.mjs; hover wash #ffffff22, focus 2px white outline);
+  scoreboard launcher/submit pills → layout() / draw() / activate() in
+  web/scoreboard-result.mjs. The pause screen itself was already fully
+  Canvas (PAUSED modal + Pause button); the B4 modal stands, rendered in
+  Canvas. Starting phase: the canvas was visibility:hidden and #stop was
+  the only visible UI — now the canvas draws background + back button
+  (stage-ink #25324d) in a one-shot frame on entering starting. Kept:
+  .sr-only live regions (screen-reader announcements, no Canvas
+  equivalent); #status toasts untouched (deleted app-wide by the editor
+  agent, not converted). Out of scope here: replay history/export/progress
+  overlays (already Canvas-drawn), the scoreboard dialog panel (HTML list,
+  transport-gated), settings/picker/title/editor/nyaddon screens. Side
+  fix: in Full/native on a notched phone the old result HTML hit areas
+  were offset from the drawn icons by the safe-area insets (CSS added
+  env(safe-area-inset-*) to the buttons; uiStageViewport in native mode
+  has px=py=0, so the art ignores safe insets) — Canvas hit-testing now
+  sits on the drawn art itself. Known limitation: the result pills'
+  aria-labels (e.g. 'リプレイを書き出す') have no Canvas equivalent —
+  icon-only pills carry no accessible name now; keyboard focus + focus
+  ring remain. Tests: tools/canvas-button-fixture.mjs (click/tap/layout
+  helpers for browser tests); tools/pause-stage.test.mjs (back/reset
+  layouts, hit, arrow path bounds, focus ring);
+  tools/result-stage.test.mjs (new; back/action layouts, hit,
+  coarse/safe cases); 32 browser test files updated from DOM clicks to
+  the fixture helpers (the replay-webm fixture page keeps its own
+  #result-download button — a self-contained fixture, not the app's UI);
+  pause-output-clock now reads held lanes from the judge gate (one extra
+  frame while the touch is down; clearing proven by the post-resume
+  judged[0].inputs [0,0]); resume-count-sfx exits during a count-in via
+  Escape → pause menu → EXIT instead of the hidden #stop programmatic
+  click.
+  Evidence: targeted node tests (pause-stage + result-stage + playfield)
+  18 pass / 0 fail / 5 skipped (browser fixtures); node-only regression
+  (all tools/*.test.mjs except *-browser, which skip here) 481 pass /
+  3 fail / 62 skipped — the 3 fails are not this change: core.test
+  (the shipped original index is empty, `export default [];`, because
+  web-dist was built without RELASER_REFERENCE — needs the Oracle
+  build) and song-audio-grouping x2 (pre-existing baseline). The
+  no-dialog scoreboard test was updated, not weakened: the Canvas
+  launcher has no DOM button to carry aria-expanded, so the test now
+  asserts the real equivalent — focus moves into the panel heading on
+  open and returns via onClose on close. A full `node --test
+  tools/*.test.mjs` run could not complete on this VM: three agents'
+  concurrent full-suite runs thrashed it (8 GB RAM, 159 MB free,
+  442 MB swap used, load ~3-4 on 1.5 CPUs) and the first attempt stalled
+  15+ min on a child starved in epoll_wait; the node-only subset above
+  is the regression signal, and the browser tests skip in this
+  environment anyway.
   the title to the flush-right edge.
 - Pause button MOVED 2026-12-23 (user instruction, voice call 15:17 JST,
   button only — do NOT rework the pause screen/modal, B4 intact): the

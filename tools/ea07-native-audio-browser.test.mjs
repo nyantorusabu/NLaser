@@ -12,6 +12,7 @@ import {approvedAudio} from '../web/original-audio.mjs';
 import {importedGlyphsFrom} from '../web/glyph-stage.mjs';
 import {scratchZip} from './sb3-audio-fixture.mjs';
 import {phaseWaiter} from './scratch-audio-fixture.mjs';
+import {clickCanvasBack} from './canvas-button-fixture.mjs';
 
 const deps=process.env.RELASER_BROWSER_DEPS, ref=process.env.RELASER_REFERENCE, older=process.env.RELASER_OLD_REFERENCE;
 const assetDir=process.env.RELASER_OLD_GLYPH_DIR;
@@ -110,7 +111,7 @@ for(const engine of ['chromium','webkit'])test(engine+' real AudioContext clocks
  const title=()=>btn('PRESS START').click();
  const trace=()=>page.evaluate(()=>audioProof.events);
  const now=()=>page.evaluate(()=>audioProof.clock?.currentTime);
- const finish=async()=>{await page.locator('#stop').click();await wait('difficulty');};
+ const finish=async()=>{await clickCanvasBack(page);await wait('difficulty');};
  await boot();
  assert.equal(network.filter(([id])=>id===originalId).length,p.recordings.size);
  assert.ok(local.includes('/game-sfx/bank.rsf'));assert.ok(local.includes('/original-art/result-character.png'));
@@ -120,8 +121,8 @@ for(const engine of ['chromium','webkit'])test(engine+' real AudioContext clocks
  const base=main.charts.find(c=>c.title===selected&&c.difficulty.toLowerCase()==='easy');assert.ok(base);
  await btn(selected).click();await wait('difficulty');
  for(const [judgment,sfx] of [[-350,-50],[350,50]]){
+  await setSettingsSlider(page,'option-offset',judgment,-500,500);
   await page.evaluate(async ([judge,sfx])=>{
-   const input=document.querySelector('#option-offset');input.value=String(judge);input.dispatchEvent(new Event('input'));
    (await import('./audio-preferences.mjs')).sfxTiming.set(sfx);audioProof.events.length=0;
   },[judgment,sfx]);
   await btn(/^easy\b/i).click();await wait('playing');

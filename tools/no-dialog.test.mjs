@@ -48,7 +48,13 @@ test('result scoreboard is a non-modal panel',()=>{
  assert.doesNotMatch(board,/\.open\b/);
  assert.match(board,/mk\('div','result-scoreboard'\)/);
  assert.match(board,/get open\(\)\{return !dialog\.hidden;\}/);
- assert.match(board,/aria-expanded/);
+ // The launcher and submit pills are drawn on the result Canvas and
+ // hit-tested there, so no DOM button exists to carry aria-expanded:
+ // the open state is conveyed by focus instead — opening the board moves
+ // DOM focus to the panel heading, closing it returns focus via onClose.
+ assert.doesNotMatch(board,/aria-expanded/);
+ assert.match(board,/heading\.focus\(\)/);
+ assert.match(board,/if\(focus&&wasOpen\)onClose\?\.?\(\)/);
 });
 
 test('replay overlay keeps the historic ids the browser tests use',()=>{

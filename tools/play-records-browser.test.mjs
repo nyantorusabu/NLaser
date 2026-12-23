@@ -6,6 +6,7 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {scratchZip,wavA} from './sb3-audio-fixture.mjs';
 import {wav} from './scratch-audio-fixture.mjs';
+import {clickCanvasBack, clickCanvasResultBack} from './canvas-button-fixture.mjs';
 
 const filename='Local Records.sb3';
 const rows=['#Local Count/120/0','*EASY/2','1/1/0/1/null','2/2/0/1/null',
@@ -83,7 +84,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' saves record on resu
   };
   const tick=ms=>page.evaluate(ms=>window.drawAt(ms),ms);
   const result=async()=>{await tick(1800);await phase('ended');};
-  const back=async()=>{await page.locator('#result-back').click();await phase('difficulty');};
+  const back=async()=>{await clickCanvasResultBack(page);await phase('difficulty');};
   await go();await page.locator('#project').setInputFiles(setup);
   await phase('songs');await tap('Local Count');await phase('difficulty');
   assert.equal(await record('EASY 2'),'NODATA');
@@ -97,7 +98,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' saves record on resu
   assert.equal(await record('HARD 4'),'NODATA');
   await begin('EASY 2');await result();assert.equal(await summary(),'000000');await back();
   assert.equal(await record('EASY 2'),'1000000 AJ · 2回');
-  await begin('HARD 4');await page.locator('#stop').click();await phase('difficulty');
+  await begin('HARD 4');await clickCanvasBack(page);await phase('difficulty');
   assert.equal(await record('HARD 4'),'NODATA','back during play is not a completion');
   await begin('HARD 4');await result();await back();
   assert.equal(await record('HARD 4'),'0 F · 1回');

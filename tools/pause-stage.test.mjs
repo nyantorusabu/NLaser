@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {pauseButtonLayout,hitPauseButton,pauseStageLayout,pauseOptionAt,pauseOptionCenter,countInState,drawPauseButton,drawPauseStage,drawResumeCountIn,PAUSE_OPTIONS,PAUSE_COLORS} from '../web/pause-stage.mjs';
+import {pauseButtonLayout,hitPauseButton,pauseStageLayout,pauseOptionAt,pauseOptionCenter,countInState,drawPauseButton,drawPauseStage,drawResumeCountIn,PAUSE_OPTIONS,PAUSE_COLORS,backButtonLayout,hitBackButton,drawBackButton,resetButtonLayout,hitResetButton,drawResetButton} from '../web/pause-stage.mjs';
 
 const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-7,`${a} != ${b}`);
 
@@ -34,6 +34,53 @@ test('in-Canvas Pause button layout sits below the top-left back button with a 4
   // scale 2.625: half 52.5, stop centre max(52.5,78.75)=78.75.
   close(full.cx,78.75);
   close(full.cy,78.75+52.5+6*945/360+52.5);
+});
+
+test('Canvas back and reset buttons reuse the old #stop geometry with a 44px hit floor',()=>{
+  // 480x360 scratch, ratio 1: scale 1, half 22, back centre (30,30).
+  const back=backButtonLayout(480,360,'scratch',{pixelRatio:1});
+  close(back.cx,30);close(back.cy,30);assert.equal(back.halfX,22);assert.equal(back.halfY,22);
+  assert.equal(hitBackButton(30,30,back),true);
+  assert.equal(hitBackButton(30+22,30,back),true);
+  assert.equal(hitBackButton(30+23,30,back),false);
+  assert.equal(hitBackButton(30,30-23,back),false);
+  // Reset sits one hit box + 6 units right of back, on the same row.
+  const reset=resetButtonLayout(480,360,'scratch',{pixelRatio:1});
+  close(reset.cx,30+44+6);close(reset.cy,30);assert.equal(reset.halfX,22);
+  assert.equal(hitResetButton(80,30,reset),true);
+  assert.equal(hitResetButton(30,30,reset),false,'reset does not steal the back button');
+  // Native Full: 1920x900, scale 2.5, half 50, back centre (75,75).
+  const full=backButtonLayout(1920,900,'native',{pixelRatio:1});
+  close(full.cx,75);close(full.cy,75);assert.equal(full.halfX,50);
+  // Safe-area insets push the native button inward.
+  const safe=backButtonLayout(393,851,'native',{pixelRatio:1,safe:{top:24}});
+  close(safe.cx,Math.max(22,30*393/480));
+  close(safe.cy,Math.max(24+22,24+30*393/480));
+  // drawBackButton records the old #stop SVG path: 30x30 units centred on
+  // the button, alpha .3 idle and .5 hovered.
+  const points=[],fills=[],strokes=[],texts=[];
+  const ctx={
+    fillStyle:'',strokeStyle:'',lineWidth:0,globalAlpha:1,textAlign:'',textBaseline:'',font:'',
+    save(){},restore(){},beginPath(){},closePath(){},
+    moveTo(x,y){points.push([x,y]);},lineTo(x,y){points.push([x,y]);},
+    fill(){fills.push({style:this.fillStyle,alpha:this.globalAlpha});},
+    strokeRect(x,y,w,h){strokes.push({style:this.strokeStyle,width:this.lineWidth,x,y,w,h});},
+    fillText(t,x,y){texts.push({text:String(t),x,y});},
+    measureText(){return {width:10};},
+  };
+  drawBackButton(ctx,480,360,{mode:'scratch',color:'#ffffff',hovered:false,pixelRatio:1});
+  const xs=points.map(p=>p[0]),ys=points.map(p=>p[1]);
+  assert.equal(Math.min(...xs),15);assert.equal(Math.max(...xs),45);
+  assert.equal(Math.min(...ys),15);assert.equal(Math.max(...ys),45);
+  assert.equal(fills.at(-1).alpha,.3);assert.equal(fills.at(-1).style,'#ffffff');
+  drawBackButton(ctx,480,360,{mode:'scratch',color:'#ffffff',hovered:true,pixelRatio:1});
+  assert.equal(fills.at(-1).alpha,.5);
+  // Focus ring: 2px #a8c9fa, 3px outside the hit box.
+  drawBackButton(ctx,480,360,{mode:'scratch',color:'#ffffff',focused:true,pixelRatio:1});
+  assert.deepEqual(strokes.at(-1),{style:'#a8c9fa',width:2,x:5,y:5,w:50,h:50});
+  // Reset draws the ↻ glyph at 28 units, alpha .3, centred on its button.
+  drawResetButton(ctx,480,360,{mode:'scratch',hovered:false,pixelRatio:1});
+  assert.ok(texts.some(t=>t.text==='↻'&&t.x===80&&t.y===30),'reset glyph sits on the reset button');
 });
 
 test('Pause menu option hit testing follows the drawn 480x360 capsules in every screen mode',()=>{

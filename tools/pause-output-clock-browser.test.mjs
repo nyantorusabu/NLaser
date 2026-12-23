@@ -59,7 +59,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' resumes on the snaps
     a.time=seconds;
     const items=[...pending.values()];pending.clear();for(const fn of items)fn(seconds*1000);
    };
-   window.gate={pose:[],judge:[],beforeTouch:[],afterTouch:[]};
+   window.gate={pose:[],judge:[],beforeTouch:0,afterTouch:null};
    const original=WebAssembly.instantiate;
    WebAssembly.instantiate=async (...args)=>{
     const r=await original(...args),w=r.instance?.exports;
@@ -71,14 +71,20 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' resumes on the snaps
      gate.judge.push({time,inputs});return w.judge_frame(time,...inputs);
     }}}};
    };
-   const holds=()=>[...document.querySelectorAll('.keys [data-lane]')].map(e=>e.classList.contains('active'));
+   // The dead .keys buttons are gone, so held lanes are read from the judge
+   // gate instead: run one gate frame while the trusted touch is down and
+   // record the held mask the judge saw (bit 0 = 'd' key, bit 3 = touch).
    document.addEventListener('pointerdown',event=>{
     if(event.isTrusted&&event.pointerType==='touch'&&document.body.dataset.phase==='playing'&&event.target.closest('#game-field')){
-     gate.beforeTouch=holds();
+     window.stepGate(window.fixtureAudio.time);
+     gate.beforeTouch=gate.judge.at(-1).inputs[0];
      // Use a trusted browser touch; dispatch the Pause key while that contact
      // is still down. Touch-up arrives only after the input reset.
      document.dispatchEvent(new KeyboardEvent('keydown',{code:'Escape',bubbles:true,cancelable:true}));
-     gate.afterTouch=holds();
+     // No synchronous read of the cleared inputs exists any more: the
+     // post-resume assertion below (judged[0].inputs [0,0]) proves Pause
+     // cleared both the held key and the touch.
+     gate.afterTouch=null;
     }
    });
   },clock);
@@ -104,8 +110,9 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' resumes on the snaps
    await page.touchscreen.tap(rect.x+rect.width*.96,rect.y+rect.height*.85);
    await phase('paused');
    let f=await stats();
-   assert.deepEqual(f.beforeTouch,[true,false,false,true], 'physical contact and keyboard hold are both active before Pause');
-   assert.deepEqual(f.afterTouch,[false,false,false,false], 'Pause clears both prior inputs');
+   assert.equal(f.beforeTouch,9,'physical contact and keyboard hold are both active before Pause');
+   // Pause clearing both inputs is proven after the resume below:
+   // judged[0].inputs is [0,0].
    const frozen=f.pose[0];
    close(frozen,500,.25);
    assert.equal(f.music[0].stopped,true);

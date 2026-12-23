@@ -1,4 +1,5 @@
 import {beatmapFixture} from './sb3-audio-fixture.mjs';
+import {clickCanvasBack, clickCanvasResultBack} from './canvas-button-fixture.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
@@ -159,7 +160,7 @@ test('real app composites data-only foreground with its camera and clears it on 
   const delta=first.pinkSum/first.pink-second.greenSum/second.green;
   assert.ok(delta>15,JSON.stringify({first,second}));
   t.diagnostic(`foreground camera move: ${delta.toFixed(1)} backing pixels; ${first.pink}/${second.green} sampled marker pixels`);
-  await page.locator('#stop').click();
+  await clickCanvasBack(page);
   const stop=await page.evaluate(()=>window.measure());
   assert.deepEqual([stop.phase,stop.pink,stop.green],['difficulty',0,0]);
   await page.locator('#pick-list button').first().click();
@@ -171,7 +172,7 @@ test('real app composites data-only foreground with its camera and clears it on 
   const end=await step(13);
   assert.equal(end.phase,'ended');
   assert.deepEqual([end.pink,end.green],[0,0]);
-  await page.locator('#result-back').click();
+  await clickCanvasResultBack(page);
   const back=await page.evaluate(()=>window.measure());
   assert.deepEqual([back.phase,back.pink,back.green],['difficulty',0,0]);
 });

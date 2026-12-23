@@ -181,15 +181,17 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' uses four existing h
   assert.ok(state.hits.slice(mixedIndex).every(s=>s.stopped&&s.count===1));
   await page.evaluate(()=>Object.defineProperty(document,'hidden',{configurable:true,get:()=>false}));
 
-  // Exercise the app's existing Back action during a fresh count. The
-  // normally visible Stop button is intentionally hidden during the count.
+  // Exercise the exit during a fresh count. The Back button is not drawn
+  // while the count runs (phase stays paused, resuming), so the exit goes
+  // through the pause menu: Escape cancels the count, then EXIT.
   const exitStart=mixedStart+.4, exitIndex=state.hits.length;
   await press('Enter');
   state=await snapshot();
   const exitHits=state.hits.slice(exitIndex).filter(s=>s.when<state.music.at(-1).when).map(s=>s.when-exitStart);
   assert.equal(exitHits.length,4);
   exitHits.forEach((at,i)=>close(at,[0,.5,1.5,2.5][i]));
-  await page.evaluate(()=>document.getElementById('stop').click());
+  await press('Escape');
+  await press('ArrowDown');await press('ArrowDown');await press('Enter');
   await phase('difficulty');
   state=await snapshot();
   assert.ok(state.hits.slice(exitIndex).every(s=>s.stopped&&s.count===1));

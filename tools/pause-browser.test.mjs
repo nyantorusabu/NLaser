@@ -5,6 +5,7 @@ import {once} from 'node:events';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {wav,routeScratchFixtureAudio,initWithFixtureAudio,phaseWaiter} from './scratch-audio-fixture.mjs';
+import {clickCanvasResultBack} from './canvas-button-fixture.mjs';
 import {scratchZip} from './sb3-audio-fixture.mjs';
 
 const deps=process.env.RELASER_BROWSER_DEPS,webkitPath=process.env.RELASER_WEBKIT_PATH;
@@ -186,7 +187,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' pauses on Canvas wit
 
   // Retry after the Canvas Pause button: restarts the same chart with a new
   // four-second preroll and drops the abandoned play.
-  await page.locator('#result-back').click();await phase('difficulty');
+  await clickCanvasResultBack(page);await phase('difficulty');
   await pickNormal();await phase('playing');
   music=await page.evaluate(()=>window.musicSources().map(s=>({when:s.when,offset:s.offset,stopped:!!s.stopped})));
   assert.equal(music.at(-1).when,14.2);
