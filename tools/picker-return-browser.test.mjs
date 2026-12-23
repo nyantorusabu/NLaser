@@ -157,6 +157,10 @@ async function setup(t,viewport){
  const picker=page.locator('#song-picker');
  await step(2600);await step(400);
  await page.waitForFunction(()=>document.body.dataset.titleReady==='true',null,{polling:25,timeout:10000});
+ // The title intro's time origin is the async art load, which can resolve
+ // after the steps above, so the 2600 ms intro may not have played yet in
+ // mocked time and the tap would be ignored (atTitle false). Pump past it.
+ await step(2700);
  await tapTitleStart(page);
  await step(801);await step(0);await wait('songs');
  await step(650); // finish the title landing ring and Map list entrance

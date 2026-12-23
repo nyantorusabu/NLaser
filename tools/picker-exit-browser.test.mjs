@@ -90,11 +90,15 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' animates nanido_out 
   // charts (first EASY, last HARD).
   const song=page.getByRole('button',{name:'ライアーダンサー EASY 3 HARD 11 Re:LASER',exact:true});
   const pixel=()=>page.locator('#picker-canvas').evaluate(c=>
-    // WS1: rows start at the top (first centre 37, second 97); the samples
-    // sit 6 units below each row centre, as before.
-    [43,103].map(y=>[...c.getContext('2d').getImageData(142,y,1,1).data].slice(0,3)));
+    // Difficulty rows start below the header back bar (first centre 177,
+    // second 237); the samples sit 6 units below each row centre.
+    [183,243].map(y=>[...c.getContext('2d').getImageData(142,y,1,1).data].slice(0,3)));
   await step(2600);await step(400);
   await page.waitForFunction(()=>document.body.dataset.titleReady==='true',null,{polling:25,timeout:10000});
+  // The title intro's time origin is the async art load, which can resolve
+  // after the steps above, so the 2600 ms intro may not have played yet in
+  // mocked time and the tap would be ignored (atTitle false). Pump past it.
+  await step(2700);
   await tapTitleStart(page);
   await step(801);await step(0);await wait('songs');
   await step(650); // finish the title landing ring and Map list entrance
