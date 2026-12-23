@@ -7,7 +7,7 @@ import {execFileSync} from 'node:child_process';
 import {parseProject} from '../web/charts.mjs';import {fixtureOriginal} from './original-pack.mjs';
 import {clickCanvasResultBack} from './canvas-button-fixture.mjs';
 import {routeScratchFixtureAudio,wav} from './scratch-audio-fixture.mjs';
-import {clickOverlay,overlaySelected} from './canvas-title-fixture.mjs';
+import {clickOverlay,clickOverlayFirst,overlaySelected,waitOverlayKeyCount} from './canvas-title-fixture.mjs';
 const deps=process.env.RELASER_BROWSER_DEPS,wp=process.env.RELASER_WEBKIT_PATH;
 const song='Replay export test',asset='d299e29ce831c8417aa4256b1be64657.wav';
 const catalogue=parseProject({targets:[{isStage:true},{name:'main',lists:{charts:['songsdata',['#'+song+'/240/0','*EASY/1','0.5/1/0/1/null','1/2/0/1/null','1.5/3/0/1/null']]},sounds:[{name:song,md5ext:asset}]}]});
@@ -68,10 +68,11 @@ for(const engine of ['chromium','webkit'])test(engine+' packed game: result → 
  // This exercises a fresh seek/schedule and the selected 720p setting.
  await page.locator('#picker-settings').click();await phase('settings');await page.locator('#settings-system').click();
  await page.locator('#option-replay-video').click();await page.locator('#replay-history-toggle').click();
- const historySave=page.getByRole('button',{name:'リプレイを書き出す '+song+' / EASY',exact:true});
- await clickCanvasResultBack(page);await phase('difficulty');
+ // The settings entry opens the same Canvas history overlay the picker
+ // uses; its first download item opens the export dialog.
+ await waitOverlayKeyCount(page,'download|',1);
  const again=page.waitForEvent('download',{timeout:90000});void again.catch(()=>{});
- await historySave.click();
+ await clickOverlayFirst(page,'download|');
  await page.waitForFunction(()=>document.querySelector('#replay-export-dialog')?.open);
  assert.deepEqual(await overlaySelected(page,'quality'),['720']);
  await clickOverlay(page,'footer|start');

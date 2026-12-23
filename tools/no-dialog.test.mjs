@@ -17,6 +17,10 @@ test('no <dialog> element remains in the served markup',()=>{
  assert.doesNotMatch(html,/replay-history-dialog" class="replay-history-dialog"/);
  assert.doesNotMatch(html,/replay-export-dialog" class="replay-export-dialog"/);
  assert.doesNotMatch(html,/replay-export-progress" class="replay-export-progress"/);
+ // The settings-panel inline HTML history list is gone too: the settings
+ // entry opens the Canvas overlay dialog, so no list or more button remains.
+ assert.doesNotMatch(html,/id="replay-history-list"/);
+ assert.doesNotMatch(html,/id="replay-history-more"/);
  // Picker info is a plain panel now, hidden until opened.
  assert.match(html,/<div id="picker-info-dialog" role="dialog"[^>]*hidden>/);
 });
@@ -34,6 +38,13 @@ test('app wires the replay Canvas overlay instead of dialogs',()=>{
  assert.doesNotMatch(app,/historyDialogMessage/);
  assert.match(app,/replayOverlay\.show\(\{kind:'history'/);
  assert.match(app,/replayOverlay\.show\(\{kind:'progress'/);
+ // The inline list's builder, renderer and open-state helpers are gone;
+ // the settings toggle only launches the overlay dialog now.
+ assert.doesNotMatch(app,/renderReplayHistory\(/);
+ assert.doesNotMatch(app,/replayHistoryRow\(/);
+ assert.doesNotMatch(app,/\bhistoryOpen\(\)/);
+ assert.doesNotMatch(app,/\bclearReplayHistory\(\)/);
+ assert.match(app,/el\('replay-history-toggle'\)\.addEventListener\('click',\(\)=>\{void openReplayHistoryDialog\(\);\}\)/);
  assert.match(app,/exportOverlayModel\(\)/);
  // Picker info panel uses the hidden toggle, never showModal/close().
  assert.match(app,/pickerInfoDialog\.hidden=false/);

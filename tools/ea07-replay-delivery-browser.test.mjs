@@ -2,6 +2,7 @@ import {test} from 'node:test';import assert from 'node:assert/strict';
 import {createServer} from 'node:http';import {once} from 'node:events';import {join} from 'node:path';import {pathToFileURL} from 'node:url';
 import {writeFile,mkdir} from 'node:fs/promises';import {scratchZip} from './sb3-audio-fixture.mjs';
 import {clickCanvasResultBack, clickCanvasResultAction, resultActionLayoutInPage} from './canvas-button-fixture.mjs';
+import {clickOverlay,clickOverlayFirst,waitOverlayKeyCount} from './canvas-title-fixture.mjs';
 import {wav,routeScratchFixtureAudio,phaseWaiter} from './scratch-audio-fixture.mjs';
 const deps=process.env.RELASER_BROWSER_DEPS,wpe=process.env.RELASER_WEBKIT_PATH;
 const build=process.env.NE_REPLAY_BUNDLE,root=process.env.NE_REPLAY_PROOF;
@@ -82,12 +83,21 @@ for(const engine of ['chromium','webkit'])test(engine+' original game controls, 
   await clickCanvasResultAction(page,'replay');await phase('replay');await phase('ended');assert.deepEqual(await stat(),report.plays[0].result);
   await exportAt(()=>clickCanvasResultAction(page,'download'),'ended',360,first,'result');
   await clickCanvasResultBack(page);await phase('difficulty');
+  // The history list is the Canvas overlay now: download from it, then
+  // start the export in the export dialog. The overlay closes after the
+  // first export, so the second height reopens it from the settings entry.
+  const exportHistory=async()=>{
+   await clickOverlayFirst(page,'download|');
+   await page.waitForFunction(()=>document.querySelector('#replay-export-dialog')?.open);
+   await clickOverlay(page,'footer|start');
+  };
   await page.locator('#replay-history-toggle').click();
-  const saved=page.getByRole('button',{name:'WebMで保存 '+title+' / HARD',exact:true});
-  await exportAt(()=>saved.click(),'settings',720,first,'history');
+  await waitOverlayKeyCount(page,'download|',1);
+  await exportAt(exportHistory,'settings',720,first,'history');
   await page.setViewportSize(flipped?portrait:pc);await page.locator('#option-replay-video').click();assert.match(await page.locator('#option-replay-video').textContent(),/1080p/);
-  if(!await saved.isVisible())await page.locator('#replay-history-toggle').click();
-  await exportAt(()=>saved.click(),'settings',1080,first,'history');await difficulty();
+  await page.locator('#replay-history-toggle').click();
+  await waitOverlayKeyCount(page,'download|',1);
+  await exportAt(exportHistory,'settings',1080,first,'history');await difficulty();
   for(let i=2;i<=6;i++){ids.push(await play(i));await clickCanvasResultBack(page);await phase('difficulty');}
   assert.deepEqual((await hist()).map(x=>x.id),ids.slice(-5).reverse());
   await settings();await page.locator('#settings-system').click();

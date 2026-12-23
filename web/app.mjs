@@ -310,7 +310,7 @@ for(const radio of document.querySelectorAll('input[name="screen-mode"]')){
  });
 }
 let resultSummary=null,resultEpoch=0,resultBackdrop=0,playerEpoch=0,recordingPlay=null,recordingFallback=null;
-let recordAttempt=null,completedReplay=null,replayJob=null,replayView=null,replayExportJob=null,replayNotice='',historyLoad=0;
+let recordAttempt=null,completedReplay=null,replayJob=null,replayView=null,replayExportJob=null,replayNotice='';
 // The result screen's buttons are Canvas-drawn with Canvas-owned hit
 // handling (no DOM buttons): visibility is plain state, and the disabled
 // state (a replay job running) gates activation in the Canvas handler.
@@ -1753,14 +1753,6 @@ function syncReplayRetention(){
  input.value=String(keep);
  el('option-replay-keep-label').textContent='リプレイの保存数：'+keep+' 件';
 }
-function historyOpen(){
- return phase==='settings'&&!el('settings-system-panel').hidden&&el('replay-history-toggle').getAttribute('aria-expanded')==='true';
-}
-function clearReplayHistory(){
- ++historyLoad;el('replay-history-toggle').setAttribute('aria-expanded','false');
- el('replay-history-list').replaceChildren();el('replay-history-more').hidden=true;el('replay-history-more').dataset.cursor='';
-}
-const DOWNLOAD_ICON='<span class="replay-download-glyph" aria-hidden="true">↓</span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3v11m0 0-4.5-4.5M12 14l4.5-4.5M4 16.5V19a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2.5"/></svg>';
 function replayHistoryStamp(item){
  return new Date(item.finishedMs).toLocaleString('ja-JP',{month:'numeric',day:'numeric',hour:'numeric',minute:'2-digit'});
 }
@@ -1769,71 +1761,19 @@ async function readHistoryRecord(item){
  if(!replay)throw Error('このリプレイは履歴にありません。');
  return {replay,locator:item.locator};
 }
-function replayHistoryRow(item,{onPlay,onDownload}){
- const wrap=document.createElement('div');wrap.className='replay-history-row';
- const stamp=replayHistoryStamp(item);
- const row=document.createElement('button');row.type='button';row.className='replay-history-play';
- const stampLine=document.createElement('span');stampLine.className='replay-history-stamp';stampLine.textContent=stamp+' · '+item.score;
- const mainLine=document.createElement('span');mainLine.className='replay-history-main';
- mainLine.textContent=item.locator.title+' / '+item.locator.difficulty;
- row.append(stampLine,mainLine);
- row.setAttribute('aria-label','リプレイ '+item.locator.title+' / '+item.locator.difficulty+' '+item.score+' '+stamp);
- row.addEventListener('click',()=>void onPlay());
- wrap.append(row);
- if(replayExporter){
-  const download=document.createElement('button');download.type='button';download.className='replay-download-icon';
-  download.innerHTML=DOWNLOAD_ICON;
-  download.setAttribute('aria-label','リプレイを書き出す '+item.locator.title+' / '+item.locator.difficulty);
-  download.title='リプレイを書き出す';
-  download.addEventListener('click',e=>{e.stopPropagation();void onDownload();});
-  wrap.append(download);
- }
- return wrap;
-}
-async function renderReplayHistory(cursor=null){
- if(!historyOpen())return;
- const generation=++historyLoad,more=el('replay-history-more'),list=el('replay-history-list');
- if(cursor===null)list.replaceChildren();
- more.hidden=true;
- try{
-  const items=await listReplayHistory(13,cursor);if(generation!==historyLoad||!historyOpen())return;
-  if(!items.length&&!list.childElementCount){
-   const text=document.createElement('p');text.className='option-readout';text.textContent='保存されたリプレイはありません。';list.append(text);
-   const hint=document.createElement('p');hint.className='option-readout';hint.textContent='プレイが終わるとここに保存されます。';list.append(hint);
-  }
-  for(const item of items.slice(0,12)){
-   const play=async()=>{
-    if(replayJob||!historyOpen())return;
-    try{const record=await readHistoryRecord(item);if(!historyOpen())return;await requestReplay(record);}
-    catch(error){replayMessage(error.message);}
-   };
-   const download=async()=>{
-    if(replayJob||replayExportJob||!historyOpen())return;
-    try{const record=await readHistoryRecord(item);if(!historyOpen())return;openReplayExportDialog(record);}
-    catch(error){replayMessage(error.message);}
-   };
-   list.append(replayHistoryRow(item,{onPlay:play,onDownload:download}));
-  }
-  if(items.length>12){more.dataset.cursor=items[11].id;more.hidden=false;}
- }catch{
-  if(generation===historyLoad&&historyOpen())setSettingsStatus('リプレイの履歴を読み込めませんでした。');
- }
-}
 el('option-replay-keep').addEventListener('change',async e=>{
  if(!e.target.value||!e.target.checkValidity()){syncReplayRetention();return;}
  const keep=writeReplayRetention(e.target.valueAsNumber);syncReplayRetention();
- try{await trimReplays(keep);if(historyOpen())await renderReplayHistory();}
+ try{await trimReplays(keep);if(historyOverlayOpen())await renderDialogHistory();}
  catch{if(phase==='settings')setSettingsStatus('保存数は変更しましたが、履歴の整理に失敗しました。');}
 });
-el('replay-history-toggle').addEventListener('click',()=>{
- if(historyOpen()){clearReplayHistory();return;}
- el('replay-history-toggle').setAttribute('aria-expanded','true');void renderReplayHistory();
-});
-el('replay-history-more').addEventListener('click',e=>void renderReplayHistory(e.currentTarget.dataset.cursor));
+// The settings entry opens the same Canvas overlay dialog the picker and
+// the result screen use; there is no inline HTML history list any more.
+el('replay-history-toggle').addEventListener('click',()=>{void openReplayHistoryDialog();});
 
 // ---------------------------------------------------------------------------
-// Direct replay history on the Canvas overlay (picker and result shortcuts
-// share this list). The settings-panel inline list above stays as it is.
+// Direct replay history on the Canvas overlay (picker, result and settings
+// shortcuts share this list).
 // ---------------------------------------------------------------------------
 let historyDialogLoad=0,historyDialogItems=[],historyDialogCursor='',historyDialogStatus='',historyDialogLoaded=false;
 function historyOverlayOpen(){
@@ -3557,7 +3497,6 @@ function setSettingsArea(tab){
   if(tab==='settings-touch')renderTouchOptions();
   if(tab==='settings-display')renderDisplayOptions();
   if(tab==='settings-system')syncReplayRetention();
-  else clearReplayHistory();
   if(tab==='settings-files')void renderAudioChoice();
   if(tab==='settings-account'){
     const outcome=accountOutcome;accountOutcome=null;
@@ -3581,7 +3520,7 @@ function closeSettings(restore=true){
   if(phase!=='settings')return;
   const from=settingsOrigin;
   saveSettingsPanelScroll();
-  cancelReplay();clearReplayHistory();
+  cancelReplay();closeReplayHistoryDialog();
   cancelRebind();
   if(restore)++importRequest;
   settingsOrigin=null;accountSettings.close();settings.hidden=true;
