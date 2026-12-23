@@ -2,7 +2,7 @@ import {ndntLaunchIntent} from './ndnt-launch.mjs';
 import {rankSourceLabel} from './rank-source.mjs';
 import {createSongRecordingProofResolver,resolvedSongRecordingDigests,validatedSongRecordingBlob,verifiedSongRecordingDigest} from './song-audio-grouping.mjs';
 import {relayMapPage} from './map-relay.mjs';
-import {relayRevision,verifyRelayRevision,relayMapSong} from './map-release-proof.mjs';
+import {relayRevision,verifyRelayRevision,relayMapSong,narrowParsedToSong} from './map-release-proof.mjs';
 import {beginMapScore,exactScoreRevision,rankReleaseSelection} from './map-score-submission.mjs';
 import {mountResultBoard} from './scoreboard-result.mjs';
 import {stylePreferences,UI_STYLES} from './style-preferences.mjs';
@@ -2917,25 +2917,31 @@ async function load(parsed,label,id=label,file,job,{remoteProject=null,wantedMap
    file?.name.toLowerCase().endsWith('.rlmap')?(parsed.nativeArchive?'rlmap-v2':'rlmap-v1'):
    file?.name.toLowerCase().endsWith('.sb3')?'sb3':'scratch-studio';
   const sourceKind=sourceFormat.startsWith('rlmap')||sourceFormat.startsWith('ndnt')?'standalone-map':'package';
-  const pack={id,title:label,songs:groupSongs(charts),glyphs:parsed.glyphs??[],modRefsKnown:true,nativeMods,sourceKind,sourceFormat};
+  const allSongs=groupSongs(charts);
+  const wantedSong=wantedMap?relayMapSong(allSongs,wantedMap):null;
+  // A single-Map import keeps only that Map — its charts, its audio and
+  // its per-Map metadata — instead of storing the whole Package. The
+  // whole Package stays importable only via the import-all path, which
+  // passes wantedMap null and never narrows.
+  const singleParsed=wantedSong?narrowParsedToSong(parsed,wantedSong):parsed;
+  const pack={id,title:label,songs:wantedSong?[wantedSong]:allSongs,glyphs:parsed.glyphs??[],modRefsKnown:true,nativeMods,sourceKind,sourceFormat};
   if(parsed.scratchSource)pack.scratchSource=parsed.scratchSource;
   if(exactRelease)pack.publicRelease={itemId:exactRelease.itemId,itemVersion:exactRelease.itemVersion,assetRevision:wantedMap.revision};
   const edition=wantedMap?.source==='ne'?wantedMap.version:null;
   const uploader=wantedMap?.author;
   if(typeof edition==='string'&&edition.trim())pack.sourceVersion=edition;
   if(typeof uploader==='string'&&uploader.trim())pack.sourceUploader=uploader;
-  const wantedSong=wantedMap?relayMapSong(pack.songs,wantedMap):null;
-  if(parsed.packageFormat)pack.packageMaps=parsed.maps;
+  if(parsed.packageFormat)pack.packageMaps=singleParsed.maps;
   const localArchive=id.startsWith('local:')&&Boolean(file?.name.toLowerCase().endsWith('.sb3')||parsed.nativeArchive);
   if(localArchive&&pack.glyphs.length)pack.localGlyphs=true;
   const archive=parsed.packageFormat||localArchive&&(pack.localGlyphs||nativeMods.length||Object.keys(parsed.embeddedAudio??{}).length)?file:null;
   const remote=remoteProject!==null;
-  if(archive)pack.embeddedAudio=parsed.embeddedAudio;
-  if(remote)pack.remoteAudio=parsed.embeddedAudio;
+  if(archive)pack.embeddedAudio=singleParsed.embeddedAudio;
+  if(remote)pack.remoteAudio=singleParsed.embeddedAudio;
   const glyphPlan=remote?studioGlyphPlan(pack.glyphs):[];
   const {recordings,validated,total,done}=parsed.packageFormat?
-   await preparePackageAudio(parsed,archive,{job}):
-   await preparePackAudio(parsed,{archive,remoteProject,builtin:preparedCatalogue.audio,job,extra:glyphPlan.length});
+   await preparePackageAudio(singleParsed,archive,{job}):
+   await preparePackAudio(singleParsed,{archive,remoteProject,builtin:preparedCatalogue.audio,job,extra:glyphPlan.length});
   const {files:glyphs,missing:missingGlyphs}=await prepareStudioGlyphs(glyphPlan,{projectId:remoteProject,job,done,total});
   if(remote){
    pack.preparedGlyphs=true;
@@ -2957,8 +2963,13 @@ async function load(parsed,label,id=label,file,job,{remoteProject=null,wantedMap
   packs.set(id,pack);
   rememberImportedRecordings(pack,validated,{freshLocal});
   menuPreview.stop();
-  selectDifficulty(null,practice);
-  const message=persisted?`${label}: Map ${parsed.charts.length}件。${parsed.mods.length?' Mod検出: '+parsed.mods.length+'件（未実行）。':''}`:
+  // A store import stays in the Hub (phase nyaddon): routing the practice
+  // chart here would leave the picker (leavePicker sets phase idle) and
+  // the Hub's CSS hides it whenever the phase is not nyaddon, so the
+  // user would land on a blank playfield with no way back except a
+  // reload. Only route the practice chart when the import leaves the Hub.
+  if(!inManager)selectDifficulty(null,practice);
+  const message=persisted?`${label}: Map ${singleParsed.charts.length}件。${parsed.mods.length?' Mod検出: '+parsed.mods.length+'件（未実行）。':''}`:
     ephemeral?'この公開版は今回のプレイで利用できます。':'このPackageは今回だけ利用できます。端末への保存に失敗しました。';
   const eventWarnings=parsed.scratchSource?.eventWarnings?.total??0;
   const warnings=(eventWarnings?' 読み飛ばした未対応または不正なイベント '+eventWarnings+' 件。':'')+(missingGlyphs.size?' 読み込めなかったフォント画像 '+missingGlyphs.size+' 件は代替フォントで表示します。':'');

@@ -34,3 +34,27 @@ export function relayMapSong(songs,entry){
  if(found.length!==1)throw changed();
  return found[0];
 }
+// Narrow a parsed Package down to one Map (one song): its charts, its
+// audio references and its per-Map metadata. A single-Map import stores
+// only that Map — the other Maps of the Package never reach the song
+// list, the audio store or the saved pack. The whole Package stays
+// importable only via the import-all path, which never calls this.
+// `song` is the relayMapSong result for the wanted Map; its charts are
+// kept as given (already carrying their nativeSourceIndex /
+// publicSourceOrdinal), so Mod bindings that index the original chart
+// list keep working. Per-Map metadata is keyed by songRow: the maps
+// array keeps its indices (other entries become undefined) and the
+// legacy maps object keeps only the wanted rows, so lookups by the kept
+// charts' original songRow still resolve. Pack-level data (glyphs, MOD
+// sprite names, native Mod sources) is shared by the Package, not by one
+// Map, so it is kept as-is.
+export function narrowParsedToSong(parsed,song){
+ if(!song||!Array.isArray(song.charts))throw changed();
+ const rows=new Set(song.charts.map(chart=>chart.songRow));
+ const embeddedAudio=Object.fromEntries(Object.entries(parsed.embeddedAudio??{}).filter(([row])=>rows.has(Number(row))));
+ const invalidAudio=(parsed.invalidAudio??[]).filter(row=>rows.has(row));
+ let maps=parsed.maps;
+ if(Array.isArray(maps))maps=maps.map((entry,index)=>rows.has(index)?entry:undefined);
+ else if(maps&&typeof maps==='object')maps=Object.fromEntries(Object.entries(maps).filter(([row])=>rows.has(Number(row))));
+ return {...parsed,charts:song.charts,embeddedAudio,invalidAudio,maps};
+}
