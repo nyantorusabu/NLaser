@@ -2809,3 +2809,14 @@ Verification (2026-12-23, worktree storededup-1223, base bbb832a):
 - Still owed: a live-browser confirmation on the current live build
   (parent to arrange; subagents cannot use the live browser), and the
   server-side `chartDigest` field before live dedup can take effect.
+
+### Publish (this commit)
+- Branch `muse/remediation-1222`: commit `a121817` (rebased onto origin
+  HEAD `094178a`; one remediation-plan.md append-append conflict,
+  resolved by keeping both sections). Pushed; main stays `3ffadb9`,
+  legacy `013.nyaitter.jp` untouched (HTTP 200).
+- NHub pin updated to `a121817` (commit `35c955f`), deploy run
+  `51300203013` (workflow_dispatch, deploy=true) completed/success.
+  Live: `ne-build.json` commit `35c955f8eadb5e82bc800d44b18deef0ea642dee`,
+  gameCommit `a121817a22b8ea98c52f65cdf85cc039f98a3f36`;
+  `/play/013/` HTTP 200.
