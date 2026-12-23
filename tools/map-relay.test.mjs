@@ -182,6 +182,17 @@ test('installed Package id and Package names',()=>{
  assert.equal(relayPackageName({...mgd(1,'A',null,1,'2024-01-01T00:00:00Z'),parentTitle:'Pack A'}),'Pack A');
  assert.equal(relayPackageName(mgd(1,'A',null,1,'2024-01-01T00:00:00Z')),'@A');
 });
+test('two Maps of one Scratch project share one relayPackId, so installed state must not key on it',()=>{
+ // mgd builds rows by sourceRow; rows 0 and 4 are different Maps of the
+ // same project. Importing one must not mark the other installed.
+ const a=mgd(611841091,'OKIGUMO-K',b254,1,'2024-01-01T00:00:00Z');
+ const b={...a,key:'scratch:611841091:'+'b'.repeat(64)+':row:4',mapKey:'row:4',sourceRow:4,position:4};
+ assert.notEqual(a.key,b.key);
+ assert.equal(a.mapKey,'row:16');
+ assert.equal(b.mapKey,'row:4');
+ assert.equal(relayPackId(a),'studio:611841091');
+ assert.equal(relayPackId(b),'studio:611841091');
+});
 test('Ne:Laser is not a game: tagged entries normalize to Re:Laser, the option is gone',async()=>{
  const tagged={...scratch,game:'nelaser'};
  const out=await relayMapPage(async()=>page([tagged,ne]),{source:'all',game:'all'});

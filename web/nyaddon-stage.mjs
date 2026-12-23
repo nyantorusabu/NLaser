@@ -21,6 +21,10 @@ function activityLabel(project,order){
  return rating;
 }
 const title={import:'Manage Maps',store:'譜面を探す',id:'ScratchプロジェクトURL',delete:'選択して削除',confirm:'削除の確認'};
+// Installed is per Map: a row counts when its relay key was imported, or
+// when its whole Package was imported (whole imports and Packs saved
+// before per-Map keys carry no importedMapKeys).
+const installedRow=(S,row)=>S.installed?.has(row.key)||(row&&S.installedPacks?.has(relayPackId(row)));
 const trim=(s,n)=>Array.from(s).length>n?Array.from(s).slice(0,Math.max(1,n-1)).join('')+'…':s;
 export function nyaddonLayout(w,h,mode){
  const {width,height,sx,px,py}=uiStageViewport(w,h,mode);
@@ -70,7 +74,7 @@ function scene(L,S,callbacks){
   const iconShown=S.hover==='project-'+project.key||S.hover==='import-project-'+project.key||
    S.focusId==='project-'+project.key||S.swipe?.id==='project-'+project.key;
   if(!detail&&iconShown){
-   const installed=!!S.installed?.has(relayPackId(project));
+   const installed=installedRow(S,project);
    block(content,'import-project-'+project.key,installed?'取り込み済み':'取り込む',[m+width-48*u,y+cardHeight/2-22*u,44*u,44*u],
     {fill:installed?palette.header:palette.purple,ink:installed?palette.muted:palette.white,importIcon:installed?'done':'download',
      disabled:installed||S.importing,act:installed?null:()=>callbacks.import(project)});
@@ -116,7 +120,7 @@ function scene(L,S,callbacks){
    act:()=>callbacks.openPackageDetail(group),disabled:S.importing});
   Object.assign(content.at(-1),{group,onSwipe:()=>callbacks.importPackage(group)});
   if(S.hover==='package-'+group.key||S.hover==='import-package-'+group.key||S.focusId==='package-'+group.key||S.swipe?.id==='package-'+group.key){
-   const installed=group.rows.every(row=>S.installed?.has(relayPackId(row)));
+   const installed=group.rows.every(row=>installedRow(S,row));
    block(content,'import-package-'+group.key,installed?'取り込み済み':'取り込む',[m+width-48*u,y+rowH/2-22*u,44*u,44*u],
     {fill:installed?palette.header:palette.purple,ink:installed?palette.muted:palette.white,importIcon:installed?'done':'download',
      disabled:installed||S.importing,act:installed?null:()=>callbacks.importPackage(group)});
@@ -136,7 +140,7 @@ function scene(L,S,callbacks){
    label('Package',m,y+14*u,width,1,palette.ink);y+=30*u;
    const ordered=[project,...(project.variants??[]).filter(row=>row.key!==project.key)];
    for(const row of ordered){
-    const isBase=row.key===project.key,installed=!!S.installed?.has(relayPackId(row));
+    const isBase=row.key===project.key,installed=installedRow(S,row);
     block(content,'detail-import-'+row.key,relayPackageName(row),[m,y,width,Math.max(48,52*u)],{
      fill:isBase?palette.purple:palette.header,ink:isBase?palette.white:palette.ink,
      detail:[isBase?'代表':null,row.cardAuthor?'@'+row.cardAuthor:null,sourceLabel[row.source],installed?'取り込み済み':null].filter(Boolean).join('、'),
@@ -507,10 +511,14 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
   const emptyMessage=notices.length?'取得済みの範囲に該当する譜面がありません':query?'一致する譜面がありません':'公開譜面がありません';
   const completeMessage=notices.length?'取得済みの譜面を読み込みました':'すべての譜面を読み込みました';
   const packs=listBeatmaps();
-  const installed=new Set(packs.map(pack=>pack.id));
+  const installed=new Set(),installedPacks=new Set();
+  for(const pack of packs){
+   if(Array.isArray(pack.importedMapKeys))for(const key of pack.importedMapKeys)installed.add(key);
+   else installedPacks.add(pack.id);
+  }
   return {page,message,next,error,loading:loading||debouncing,importing,progress:importJob?.value,deleting,packs,selection,deletion,
    exhausted,query,source,game,panel,queryMode:Boolean(query),sortMode:query?sort:order,notices,emptyMessage,completeMessage,
-   view,detail:detailStack.length?detailStack[detailStack.length-1]:null,installed,hover,focusId,swipe,
+   view,detail:detailStack.length?detailStack[detailStack.length-1]:null,installed,installedPacks,hover,focusId,swipe,
    view,matches:view==='map'?dedupeRelayMaps(flatRows):groupRelayPackages(flatRows),paused:emptyPages>=2};
  }
  const cssPx=value=>value*L.scale+'px';

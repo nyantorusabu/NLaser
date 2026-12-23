@@ -25,6 +25,27 @@ const mgdRow=(id,author)=>({key:'scratch:'+id+':'+'b'.repeat(64)+':row:16',sourc
  parentTitle:'',popularity:{metric:'scratch_loves',value:10},publishedAt:'2024-01-02T00:00:00Z',rating:null,
  difficulties:[{ordinal:0,name:'HARD',level:'16',chartDigest:'b254107870e4d172'}]});
 
+test('store installed state is per Map, not per Package',()=>{
+ const L=nyaddonLayout(540,1170);
+ const a=mgdRow(611841091,'OKIGUMO-K');
+ const b={...a,key:'scratch:611841091:'+'b'.repeat(64)+':row:20',mapKey:'row:20',sourceRow:20,position:20};
+ // Importing Map A records only A's key: B (same Package) stays importable.
+ const installed=new Set([a.key]);
+ const segA=nyaddonScene(L,storeSpec({matches:[a],installed,hover:'project-'+a.key}),storeCallbacks());
+ assert.equal(segA.content.find(i=>i.id==='import-project-'+a.key).name,'取り込み済み');
+ const segB=nyaddonScene(L,storeSpec({matches:[b],installed,hover:'project-'+b.key}),storeCallbacks());
+ assert.equal(segB.content.find(i=>i.id==='import-project-'+b.key).name,'取り込む');
+ // A whole-Package import (or a Pack saved before per-Map keys) still
+ // marks every Map of the Pack installed.
+ const segWhole=nyaddonScene(L,storeSpec({matches:[b],installed,installedPacks:new Set(['studio:611841091']),hover:'project-'+b.key}),storeCallbacks());
+ assert.equal(segWhole.content.find(i=>i.id==='import-project-'+b.key).name,'取り込み済み');
+ // The Package row's import icon follows the same rule: one Map installed
+ // does not mark the whole Package installed.
+ const groups=[{key:'scratch:611841091',source:'scratch',id:611841091,name:'@OKIGUMO-K',author:'OKIGUMO-K',cardAuthor:'OKIGUMO-K',rows:[a,b]}];
+ const segPkg=nyaddonScene(L,storeSpec({view:'package',matches:groups,installed,hover:'package-scratch:611841091'}),storeCallbacks());
+ assert.equal(segPkg.content.find(i=>i.id==='import-package-scratch:611841091').name,'取り込む');
+});
+
 test('store scene has the Map/Package toggle above the source tabs and starts on Map',()=>{
  const L=nyaddonLayout(540,1170);
  const segments=nyaddonScene(L,storeSpec({matches:[]}),storeCallbacks());

@@ -2859,6 +2859,11 @@ async function load(parsed,label,id=label,file,job,{remoteProject=null,wantedMap
   // passes wantedMap null and never narrows.
   const singleParsed=wantedSong?narrowParsedToSong(parsed,wantedSong):parsed;
   const pack={id,title:label,songs:wantedSong?[wantedSong]:allSongs,glyphs:parsed.glyphs??[],modRefsKnown:true,nativeMods,sourceKind,sourceFormat};
+  // The store's installed mark is per Map: a single-Map import records
+  // only that Map's relay key, so its sibling Maps stay importable. A
+  // whole-Package import (or a Pack saved before per-Map keys) carries no
+  // importedMapKeys and still counts as whole.
+  if(wantedMap?.key)pack.importedMapKeys=[wantedMap.key];
   if(parsed.scratchSource)pack.scratchSource=parsed.scratchSource;
   if(exactRelease)pack.publicRelease={itemId:exactRelease.itemId,itemVersion:exactRelease.itemVersion,assetRevision:wantedMap.revision};
   const edition=wantedMap?.source==='ne'?wantedMap.version:null;
