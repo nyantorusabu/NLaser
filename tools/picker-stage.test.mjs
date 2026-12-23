@@ -42,8 +42,9 @@ test('difficulty header shows the song title settled and SONG SELECT while going
   drawPicker(ctx,layout,{offset:'0',scroll:0,focus:state.focus??'',hover:state.hover??null,selected:-1,hovered:-1,rows:[],headerTitle:'Test Song',motion:state.motion??null});
   return {ops,fills};
  };
- // The header bar is the only fillRect as wide as the stage and 100 tall.
- const headerFill=({fills})=>fills.find(([color,...box])=>box[2]===layout.width&&box[3]===100);
+ // The header bar is the only fillRect as wide as the stage and 95 tall
+ // (the original's topBar, stage y 0..95).
+ const headerFill=({fills})=>fills.find(([color,...box])=>box[2]===layout.width&&box[3]===95);
  const shows=(r,text)=>r.ops.some(x=>x[0]==='fillText'&&x[1]===text);
  // Settled: the chosen song's title on light blue (topBar, project.json 2.17).
  let r=draw({});
