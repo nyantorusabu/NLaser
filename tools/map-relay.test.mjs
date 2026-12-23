@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {relayMapPage,hubMapPaths,publicMapOptions,relayCoverageNotices,relayDifficultyLabel} from '../web/map-relay.mjs';
+import {relayMapPage,hubMapPaths,publicMapOptions,relayCoverageNotices,relayDifficultyLabel,dedupeRelayMaps,groupRelayPackages,relayDifficultySummary,relayMergedSummary,relayPackId,relayPackageName,relayPackageNames} from '../web/map-relay.mjs';
 import {scratchAssetURL,scratchStudioURL} from '../web/scratch-relay.mjs';
 import {fetchHubMapRelease} from '../web/hub-map-release.mjs';
 import {createHash} from 'node:crypto';
@@ -41,7 +41,9 @@ test('reject untrusted source/type references, oversized or repeated cursors, pe
   {...scratch,thumbnail:'https://upstream.invalid/abc'}, {...ne,downloadUrl:'https://upstream.invalid/file'},
   {...ne,detailUrl:'/api/hub/catalog/'+id+'/not-the-map'}, {...ne,format:'js'}, ne,
  ]),{game:'relaser',source:'all'});
- assert.equal(out.projects.length,1);assert.equal(out.projects[0].thumbnail,null);
+ assert.equal(out.projects.length,2);assert.equal(out.projects[0].thumbnail,null);
+ // The 'nelaser'-tagged Ne:Hub row is not dropped: it is a Re:Laser chart.
+ assert.equal(out.projects[1].game,'relaser');
  await assert.rejects(relayMapPage(async()=>page([],cursor),{cursor}),/応答/);
  await assert.rejects(relayMapPage(async()=>assert.fail('invalid query should not fetch'),{cursor:'https://evil.invalid'}));
  assert.equal(publicMapOptions('https://game.nyaitter.jp').credentials,'include');
@@ -102,4 +104,89 @@ test('null difficulty metadata keeps exact map cardinality; coverage notices do 
   scratchIndex:{state:'ready',coverage:{total:10,analyzed:11}},neIndex:{total:4,indexed:5,backlog:1,unsupported:0}}),options);
  assert.deepEqual(malformed.projects.map(m=>m.key),[ne.key]);
  assert.equal(malformed.scratchCoverage,null);assert.equal(malformed.neCoverage,null);
+});
+
+// Mirrors the live relay rows for マシンガンポエムドール (2026-12-23):
+// the same note layout under one digest across different authors, one
+// different layout under another digest, and one digest-less row that
+// shares the title but is a different chart — title alone must never merge.
+const mgd=(id,author,digest,popularity,publishedAt,title='マシンガンポエムドール')=>{
+ const revision='b'.repeat(64);
+ return {source:'scratch',id,revision,mapKey:'row:16',sourceRow:16,position:16,
+  key:['scratch',id,revision,'row:16'].join(':'),game:'relaser',title,author,cardAuthor:author,
+  parentTitle:'',popularity:{metric:'scratch_loves',value:popularity},publishedAt,rating:null,
+  difficulties:[{ordinal:0,name:'HARD',level:'16',...(digest?{chartDigest:digest}:{})}]};
+};
+const b254='b254107870e4d172',a159='a159e64416c4ca4e';
+test('chart digest passes through the card only when it is 16 lowercase hex',async()=>{
+ const digestRow={...scratch,difficulties:[
+  {ordinal:0,name:'HARD',level:'16',chartDigest:b254},
+  {ordinal:1,name:'EXPERT',level:'11',chartDigest:'not-hex'},
+  {ordinal:2,name:'MASTER',level:'33',chartDigest:'b254107870e4d17'}]};
+ const out=await relayMapPage(async()=>page([digestRow]),{source:'all',game:'all'});
+ assert.equal(out.projects.length,1);
+ assert.equal(out.projects[0].difficulties[0].chartDigest,b254);
+ assert.equal(out.projects[0].difficulties[1].chartDigest,undefined);
+ assert.equal(out.projects[0].difficulties[2].chartDigest,undefined);
+});
+test('dedup merges rows sharing one chart digest, most popular Package first',()=>{
+ const a=mgd(611841091,'OKIGUMO-K',b254,120,'2024-01-02T00:00:00Z');
+ const b=mgd(621217909,'MANAPP',b254,80,'2024-01-03T00:00:00Z');
+ const c=mgd(634736814,'KAMAKILID',a159,200,'2024-01-01T00:00:00Z');
+ const noDigest=mgd(606324276,'SUZUSP6',null,500,'2024-01-04T00:00:00Z');
+ const otherTitle=mgd(719618625,'OKIGUMO-K',b254,90,'2024-01-05T00:00:00Z','別の曲');
+ const merged=dedupeRelayMaps([a,b,c,noDigest,otherTitle]);
+ assert.equal(merged.length,4);
+ const ab=merged.find(row=>row.key===a.key);
+ assert.ok(ab);
+ assert.deepEqual(ab.variants.map(row=>row.key),[b.key]);
+ assert.equal(ab.difficulties.length,1);
+ assert.deepEqual(ab.difficulties[0].sources,[a.key,b.key]);
+ assert.equal(ab.difficulties[0].chartDigest,b254);
+ assert.equal(relayMergedSummary(ab),`同じ譜面 他1件：@${a.author}、@${b.author}`);
+ assert.deepEqual(relayPackageNames(ab).map(n=>n.name),[`@${a.author}`,`@${b.author}`]);
+ // The other digest and the digest-less row stand alone, in order.
+ assert.equal(merged.find(row=>row.key===c.key)?.variants,undefined);
+ assert.equal(merged.find(row=>row.key===noDigest.key)?.variants,undefined);
+ assert.equal(merged.find(row=>row.key===otherTitle.key)?.variants,undefined);
+ assert.deepEqual(merged.map(row=>row.key),[a.key,c.key,noDigest.key,otherTitle.key]);
+ // Idempotent: merging an already merged page changes nothing.
+ assert.deepEqual(dedupeRelayMaps(merged),merged);
+ // Without any digest, identical titles never merge.
+ assert.equal(dedupeRelayMaps([mgd(1,'A',null,1,'2024-01-01T00:00:00Z'),mgd(2,'B',null,2,'2024-01-01T00:00:00Z')]).length,2);
+ // A single row passes through unchanged.
+ const single=mgd(9,'C',b254,1,'2024-01-01T00:00:00Z');
+ assert.deepEqual(dedupeRelayMaps([single]),[single]);
+});
+test('difficulty summary counts distinct charts behind one name and level',()=>{
+ assert.equal(relayDifficultySummary([{name:'HARD',level:'16',chartDigest:b254},{name:'HARD',level:'16',chartDigest:a159}]),'HARD 16（2種）');
+ assert.equal(relayDifficultySummary([{name:'HARD',level:'16',chartDigest:b254},{name:'EXPERT',level:'11'}]),'HARD 16 / EXPERT 11');
+ assert.equal(relayDifficultySummary([{name:'HARD',level:'16'}]),'HARD 16');
+});
+test('package grouping is one row per Package, in first-appearance order',()=>{
+ const a=mgd(611841091,'OKIGUMO-K',b254,120,'2024-01-02T00:00:00Z');
+ const a2={...a,key:a.key.replace('row:16','row:13'),mapKey:'row:13',sourceRow:13,
+  difficulties:[{ordinal:0,name:'NORMAL',level:'13',chartDigest:'c'.repeat(16)}]};
+ const b=mgd(621217909,'MANAPP',b254,80,'2024-01-03T00:00:00Z');
+ const groups=groupRelayPackages([a,b,a2,a]);
+ assert.equal(groups.length,2);
+ assert.equal(groups[0].key,'scratch:611841091');
+ assert.deepEqual(groups[0].rows.map(row=>row.key),[a.key,a2.key]);
+ assert.equal(groups[1].rows.length,1);
+ assert.equal(groups[0].name,'@OKIGUMO-K');
+});
+test('installed Package id and Package names',()=>{
+ assert.equal(relayPackId(mgd(611841091,'OKIGUMO-K',b254,1,'2024-01-01T00:00:00Z')),'studio:611841091');
+ assert.equal(relayPackId(ne),'local:hub:'+id+':'+encodeURIComponent(version));
+ assert.equal(relayPackId({source:'scratch',id:'x'}),null);
+ assert.equal(relayPackageName({...mgd(1,'A',null,1,'2024-01-01T00:00:00Z'),parentTitle:'Pack A'}),'Pack A');
+ assert.equal(relayPackageName(mgd(1,'A',null,1,'2024-01-01T00:00:00Z')),'@A');
+});
+test('Ne:Laser is not a game: tagged entries normalize to Re:Laser, the option is gone',async()=>{
+ const tagged={...scratch,game:'nelaser'};
+ const out=await relayMapPage(async()=>page([tagged,ne]),{source:'all',game:'all'});
+ assert.deepEqual(out.projects.map(p=>p.game),['relaser','relaser']);
+ await assert.rejects(relayMapPage(async()=>page([]),{game:'nelaser'}),TypeError);
+ assert.deepEqual(relayCoverageNotices({scratchState:'stale',scratchCoverage:{pending:1},neCoverage:{backlog:2},source:'all',game:'nelaser'}),
+  ['Ne:Hub全体：未索引 2件']);
 });

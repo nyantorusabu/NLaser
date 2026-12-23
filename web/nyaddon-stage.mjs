@@ -1,7 +1,7 @@
 import {drawStageText as glyph,loadGlyphAssets,onGlyphAssets,setStageTextMode} from './glyph-stage.mjs';
 import {drawOriginalArt,loadOriginalArt} from './original-art.mjs';
 import {scratchProjectID,studioTitleLines} from './studio.mjs';
-import {MAP_SEARCH_SOURCES,MAP_SEARCH_GAMES,MAP_SEARCH_SORTS,MAP_RECENT_ORDERS,mapImageURL,relayDifficultyLabel,relayCoverageNotices} from './map-relay.mjs';
+import {MAP_SEARCH_SOURCES,MAP_SEARCH_GAMES,MAP_SEARCH_SORTS,MAP_RECENT_ORDERS,dedupeRelayMaps,groupRelayPackages,mapImageURL,relayCoverageNotices,relayDifficultySummary,relayMergedSummary,relayPackId,relayPackageName,relayPackageNames} from './map-relay.mjs';
 import {MAX_STUDIO_QUERY,studioQuery} from './scratch-relay.mjs';
 import {MENU_ROUTE_MS,sampleMenuRoute,uiStageViewport} from './picker-stage.mjs';
 import {roundedStroke} from './settings-stage.mjs';
@@ -9,10 +9,10 @@ import {roundedStroke} from './settings-stage.mjs';
 const palette={white:'#fff',header:'#e6efff',blue:'#aaccff',purple:'#6666ff',ink:'#232064',
  yellow:'#ffcf35',muted:'#474470'};
 const sourceLabel={all:'すべて',scratch:'Scratch',ne:'Ne:Hub'};
-const gameLabel={all:'すべて',relaser:'Re:Laser',nelaser:'Ne:Laser',nodenote:'NODENOTE'};
+const gameLabel={all:'すべて',relaser:'Re:Laser',nodenote:'NODENOTE'};
 const orderLabel={latest:'新着',popular:'人気',relevance:'関連順',rating:'評価が高い順'};
 const fmt=new Intl.NumberFormat('ja-JP');
-const difficultyLabel=p=>p.difficulties.map(relayDifficultyLabel).join(' / ');
+const difficultyLabel=p=>relayDifficultySummary(p.difficulties);
 function activityLabel(project,order){
  const r=project.rating;
  const rating=r?'作品評価 '+r.average.toFixed(1)+' / 5（'+fmt.format(r.count)+'件）':'作品評価なし';
@@ -34,8 +34,8 @@ function scene(L,S,callbacks){
  const {w,unit:u,head,margin:m,gap:g}=L,width=w-2*m;
  const surface=[],content=[];
  let y=0, fieldBox=null,contentHeight=0;
- const block=(arr,id,name,rect,{detail='',fill=null,ink=palette.ink,act,disabled=false,selected}={})=>
-   arr.push({id,name,rect,detail,fill,ink,act,disabled,selected});
+ const block=(arr,id,name,rect,{detail='',fill=null,ink=palette.ink,act,disabled=false,selected,importIcon}={})=>
+   arr.push({id,name,rect,detail,fill,ink,act,disabled,selected,importIcon});
  const label=(text,x,y,sw,level=1,ink=palette.ink)=>content.push({text,x,y,sw,level,ink});
  const rows=(id,name,detail,ac,extra={})=>{
   const rh=extra.short?Math.max(44,43*u):Math.max(48,52*u);
@@ -46,6 +46,114 @@ function scene(L,S,callbacks){
   content.push({id,section:name,x:m,y:y+14*u,sw:width});
   y+=33*u;
  };
+ // One Map row in the store list. The card itself opens the detail
+ // (tap = detail, never import on the spot); the Package chips under it
+ // each import one variant, and the hover/focus import icon at the right
+ // edge quick-imports the base (most popular) Package. In a detail view
+ // the card is the subject: no navigation, no icon, no chips.
+ function projectCard(project,y,{detail=false}={}){
+  const baseHeight=Math.max(88,108*u),pad=10*u,artworkH=baseHeight-2*pad;
+  const iconReserve=52*u;
+  const titleWidth=width-artworkH*4/3-3*pad-iconReserve,lineHeight=17*u;
+  const lines=studioTitleLines(project.title,titleWidth/(15*u));
+  const parent=project.parentTitle&&project.parentTitle!==project.title?project.parentTitle:null;
+  const difficulty=difficultyLabel(project),summary=studioTitleLines(difficulty,titleWidth/(10*u));
+  const cardHeight=Math.max(baseHeight,2*pad+lines.length*lineHeight+43*u+(parent?15*u:0)+summary.length*13*u);
+  const merged=relayMergedSummary(project);
+  block(content,'project-'+project.key,project.title,[m,y,width,cardHeight],{fill:palette.header,
+   detail:[parent,sourceLabel[project.source],gameLabel[project.game],'難易度 '+difficulty,activityLabel(project,S.sortMode),merged].filter(Boolean).join('、'),
+   act:detail?null:()=>callbacks.openDetail(project),disabled:S.importing});
+  Object.assign(content.at(-1),{project,lines,summary,parent,artworkH,baseHeight,lineHeight,iconReserve,
+   onSwipe:detail?null:()=>callbacks.import(project)});
+  // The icon stays visible while the pointer rests on the icon itself
+  // too (after a click, hover is the icon id, not the card id).
+  const iconShown=S.hover==='project-'+project.key||S.hover==='import-project-'+project.key||
+   S.focusId==='project-'+project.key||S.swipe?.id==='project-'+project.key;
+  if(!detail&&iconShown){
+   const installed=!!S.installed?.has(relayPackId(project));
+   block(content,'import-project-'+project.key,installed?'取り込み済み':'取り込む',[m+width-48*u,y+cardHeight/2-22*u,44*u,44*u],
+    {fill:installed?palette.header:palette.purple,ink:installed?palette.muted:palette.white,importIcon:installed?'done':'download',
+     disabled:installed||S.importing,act:installed?null:()=>callbacks.import(project)});
+   Object.assign(content.at(-1),{project,onSwipe:()=>callbacks.import(project)});
+  }
+  y+=cardHeight+g;
+  if(detail)return y;
+  // Package chips: the base Package first, then the other Package names,
+  // each chip carrying its own name plus the list comma (the row reads
+  // "パッケージ名1, パッケージ名2, …"). Each chip imports its own variant.
+  const names=relayPackageNames(project);
+  if(names?.length){
+   const chipH=Math.max(32,36*u),chipGap=6*u,lineGap=6*u;
+   let line=[],lineW=0;
+   const flush=()=>{
+    if(!line.length)return;
+    let x=m;
+    for(const chip of line){
+     block(content,'chip-'+chip.row.key,chip.name,[x,y,chip.w,chipH],{fill:palette.header,
+      act:()=>callbacks.import(chip.row),disabled:S.importing});
+     Object.assign(content.at(-1),{variantRow:chip.row,onSwipe:()=>callbacks.import(chip.row)});
+     x+=chip.w+chipGap;
+    }
+    line=[];lineW=0;y+=chipH+lineGap;
+   };
+   for(const [i,entry] of names.entries()){
+    const shown=entry.name+(i<names.length-1?',':'');
+    const w=Math.max(44*u,Math.min(width,Math.ceil(shown.length*10*u)+18*u));
+    if(line.length&&lineW+w>width)flush();
+    line.push({name:shown,row:entry.row,w});lineW+=w+chipGap;
+   }
+   flush();
+   y=y-lineGap+g;
+  }
+  return y;
+ }
+ // One Package row: name, author, and how many charts it holds. Tap opens
+ // the Package detail; the hover/focus icon and the swipe import it whole.
+ function packageRow(group,y){
+  const rowH=Math.max(64,72*u);
+  block(content,'package-'+group.key,group.name,[m,y,width,rowH],{fill:palette.header,
+   detail:[group.author?'@'+group.author:null,sourceLabel[group.source],group.rows.length+'譜面'].filter(Boolean).join('、'),
+   act:()=>callbacks.openPackageDetail(group),disabled:S.importing});
+  Object.assign(content.at(-1),{group,onSwipe:()=>callbacks.importPackage(group)});
+  if(S.hover==='package-'+group.key||S.hover==='import-package-'+group.key||S.focusId==='package-'+group.key||S.swipe?.id==='package-'+group.key){
+   const installed=group.rows.every(row=>S.installed?.has(relayPackId(row)));
+   block(content,'import-package-'+group.key,installed?'取り込み済み':'取り込む',[m+width-48*u,y+rowH/2-22*u,44*u,44*u],
+    {fill:installed?palette.header:palette.purple,ink:installed?palette.muted:palette.white,importIcon:installed?'done':'download',
+     disabled:installed||S.importing,act:installed?null:()=>callbacks.importPackage(group)});
+   Object.assign(content.at(-1),{group,onSwipe:()=>callbacks.importPackage(group)});
+  }
+  return y+rowH+g;
+ }
+ // The detail screen for one row (chart detail in Map view, Package detail
+ // in Package view). It replaces the list; back restores the scroll
+ // position the list was at.
+ function detailView(detail,y){
+  block(content,'detail-back','一覧に戻る',[m,y,width,Math.max(44,45*u)],{fill:palette.header,act:()=>callbacks.back()});
+  y+=Math.max(44,45*u)+g;
+  if(detail.kind==='map'){
+   const project=detail.row;
+   y=projectCard(project,y,{detail:true});
+   label('Package',m,y+14*u,width,1,palette.ink);y+=30*u;
+   const ordered=[project,...(project.variants??[]).filter(row=>row.key!==project.key)];
+   for(const row of ordered){
+    const isBase=row.key===project.key,installed=!!S.installed?.has(relayPackId(row));
+    block(content,'detail-import-'+row.key,relayPackageName(row),[m,y,width,Math.max(48,52*u)],{
+     fill:isBase?palette.purple:palette.header,ink:isBase?palette.white:palette.ink,
+     detail:[isBase?'代表':null,row.cardAuthor?'@'+row.cardAuthor:null,sourceLabel[row.source],installed?'取り込み済み':null].filter(Boolean).join('、'),
+     disabled:installed||S.importing,act:installed?null:()=>callbacks.import(row)});
+    y+=Math.max(48,52*u)+g/2;
+   }
+   return y;
+  }
+  const group=detail.group;
+  label(group.name,m,y+14*u,width,1,palette.ink);y+=30*u;
+  label([group.author?'@'+group.author:null,sourceLabel[group.source],group.rows.length+'譜面'].filter(Boolean).join('、'),m,y+14*u,width,1,palette.muted);y+=30*u;
+  block(content,'detail-import-all','Packageをまとめて取り込む',[m,y,width,Math.max(48,52*u)],{
+   fill:palette.purple,ink:palette.white,disabled:S.importing,act:()=>callbacks.importPackage(group)});
+  y+=Math.max(48,52*u)+g;
+  for(const project of group.rows)y=projectCard(project,y);
+  return y;
+ }
  block(surface,'back',title[S.page],[0,0,w,head],{fill:palette.blue,act:callbacks.back,disabled:S.deleting});
  if(S.page==='import'){
   y=g;
@@ -81,6 +189,13 @@ function scene(L,S,callbacks){
  if(S.page==='store'){
   y=g;fieldBox=[m,y,width,Math.max(44,46*u)];y+=fieldBox[3]+g;
   const chipH=Math.max(44,45*u),chipGap=g/2,chipW=(width-2*chipGap)/3;
+  // View toggle above the source tabs: Map (one row per distinct chart)
+  // or Package (one row per Package). It re-groups the same fetched
+  // results; the query, source, and sort are untouched.
+  block(content,'view-toggle',S.view==='map'?'表示：Map':'表示：Package',[m,y,width,chipH],{
+   fill:S.view==='package'?palette.purple:palette.header,ink:S.view==='package'?palette.white:palette.ink,
+   detail:'タップで切り替える',selected:S.view==='package',disabled:S.importing,act:()=>callbacks.toggleView()});
+  y+=chipH+g/2;
   for(const [i,source] of MAP_SEARCH_SOURCES.entries()){
    const selected=S.source===source;
    block(content,'source-'+source,sourceLabel[source],[m+i*(chipW+chipGap),y,chipW,chipH],
@@ -107,25 +222,22 @@ function scene(L,S,callbacks){
   }
   y+=g/2;
   for(const notice of S.notices){label(notice,m,y+14*u,width,1,palette.muted);y+=23*u;}
-  const baseHeight=Math.max(88,108*u),pad=10*u,artworkH=baseHeight-2*pad;
-  const titleWidth=width-artworkH*4/3-3*pad,lineHeight=17*u;
-  for(const project of S.matches){
-   const lines=studioTitleLines(project.title,titleWidth/(15*u));
-   const parent=project.parentTitle&&project.parentTitle!==project.title?project.parentTitle:null;
-   const difficulty=difficultyLabel(project),summary=studioTitleLines(difficulty,titleWidth/(10*u));
-   const cardHeight=Math.max(baseHeight,2*pad+lines.length*lineHeight+43*u+(parent?15*u:0)+summary.length*13*u);
-   block(content,'project-'+project.key,project.title,[m,y,width,cardHeight],{fill:palette.header,
-    detail:[parent,sourceLabel[project.source],gameLabel[project.game],'難易度 '+difficulty,activityLabel(project,S.sortMode)].filter(Boolean).join('、'),
-    act:()=>callbacks.import(project),disabled:S.importing});
-   Object.assign(content.at(-1),{project,lines,summary,parent,artworkH,baseHeight,lineHeight});
-   y+=cardHeight+g;
-  }
-  if(S.loading){label(S.query?'検索中…':'読み込み中…',m,y+14*u,width);y+=32*u;}
-  else if(S.error)rows('retry','再読み込み','',callbacks.fetch,{short:true});
-  else if(S.next!==null&&S.next!==undefined&&S.paused)rows('more','続きを見る','',callbacks.more,{short:true});
-  else if(S.next===null&&S.exhausted){
-   if(!S.matches.length){label(S.emptyMessage,m,y+14*u,width);y+=27*u;}
-   label(S.completeMessage,m,y+14*u,width);y+=30*u;
+  if(S.detail){
+   y=detailView(S.detail,y);
+  }else{
+   if(S.matches.length){label('タップで詳細 / 左右スワイプで取り込み',m,y+12*u,width,1,palette.muted);y+=20*u;}
+   if(S.view==='package'){
+    for(const group of S.matches)y=packageRow(group,y);
+   }else{
+    for(const project of S.matches)y=projectCard(project,y);
+   }
+   if(S.loading){label(S.query?'検索中…':'読み込み中…',m,y+14*u,width);y+=32*u;}
+   else if(S.error)rows('retry','再読み込み','',callbacks.fetch,{short:true});
+   else if(S.next!==null&&S.next!==undefined&&S.paused)rows('more','続きを見る','',callbacks.more,{short:true});
+   else if(S.next===null&&S.exhausted){
+    if(!S.matches.length){label(S.emptyMessage,m,y+14*u,width);y+=27*u;}
+    label(S.completeMessage,m,y+14*u,width);y+=30*u;
+   }
   }
  }
  if(S.page==='id'){
@@ -140,6 +252,9 @@ function scene(L,S,callbacks){
 
 // Pure hit test over a scene (layout coordinates, content already offset by
 // the scroll position): the surface row first, then the visible content band.
+// Items later in the content list paint on top, so the LAST matching item
+// wins — that is what makes a chip or an import icon inside a card's rect
+// hittable instead of the card swallowing the tap.
 export function nyaddonHit(L,segments,scrollTop,x,y){
  const offset=L.head-scrollTop/L.scale;
  for(const item of segments.surface){
@@ -148,12 +263,13 @@ export function nyaddonHit(L,segments,scrollTop,x,y){
   if(x>=ix&&x<=ix+iw&&y>=iy&&y<=iy+ih)return item;
  }
  if(y<L.head||y>L.h-L.status)return null;
+ let found=null;
  for(const item of segments.content){
   if(!item.act||item.disabled||!item.rect)continue;
   const [ix,iy,iw,ih]=item.rect;
-  if(x>=ix&&x<=ix+iw&&y>=iy+offset&&y<=iy+offset+ih)return item;
+  if(x>=ix&&x<=ix+iw&&y>=iy+offset&&y<=iy+offset+ih)found=item;
  }
- return null;
+ return found;
 }
 export {scene as nyaddonScene};
 
@@ -165,7 +281,8 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
  const ctx=canvas.getContext('2d',{alpha:false});
  const reduce=matchMedia('(prefers-reduced-motion: reduce)');
  let selection=new Set(),deletion=null,deleting=false;
- let page='import',typing='',query='',source='all',game='all',sort='relevance',order='latest',panel=null,projects=[],next;
+ let page='import',typing='',query='',source='all',game='all',sort='relevance',order='latest',panel=null,flatRows=[],next;
+ let view='map',detailStack=[],detailReturnScroll=0,swipe=null,gesture=null;
  let message='',error=false,loading=false,importing=false,generation=0,hover=null,waiting=false,contentMotion=0;
  let focusId=null,down=null;
  let L,S,segments,formFault=false,exhausted=false,emptyPages=0,searchTimer,importJob=null;
@@ -198,7 +315,8 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
   request?.abort();request=null;loading=false;
  }
  function resetSearch({preserveExpiry=false}={}){
-  cancelSearch();projects=[];next=undefined;exhausted=false;emptyPages=0;error=false;
+  cancelSearch();flatRows=[];next=undefined;exhausted=false;emptyPages=0;error=false;
+  detailStack=[];detailReturnScroll=0;
   coverage={};message='';if(!preserveExpiry)retriedExpiry=false;
   scroller.scrollTop=0;
  }
@@ -213,13 +331,15 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
  function cancelImport(){
   importJob?.abort();importJob=null;
  }
- function startImport(){
+ function startImport({store=false}={}){
   if(root.hidden||importing)return null;
   const token=generation,controller=new AbortController(),current=()=>token===generation&&importJob?.controller===controller&&!controller.signal.aborted;
   importing=true;message='取り込み中…';
   importJob={controller,abort:()=>controller.abort(),value:null};
   render();
-  return {signal:controller.signal,current,
+  // store imports stay in the Hub after they finish (the app checks
+  // job.store); file imports keep landing on the song select screen.
+  return {signal:controller.signal,current,store,
    progress(done,total){if(current()){importJob.value={done,total};render();}},
    finish(warning=''){
     if(!current())return;
@@ -233,14 +353,28 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
  const actions={
   back(){
    if(deleting)return;
+   // A detail screen pops back to the list (or the previous detail),
+   // keeping the search and scroll position it came from.
+   if(detailStack.length){detailStack.pop();render();scroller.scrollTop=detailReturnScroll;return;}
    if(page==='import'){generation++;cancelImport();cancelSearch();root.hidden=true;hide();return;}
    if(page==='confirm'){actions.cancelDelete();return;}
    const selected=page==='delete'?'select-delete':page;
    actions.go('import');render(selected);
   },
+  // Tap a row: open its detail, never import on the spot.
+  openDetail(row){
+   if(importing)return;
+   detailReturnScroll=scroller.scrollTop;
+   detailStack.push({kind:'map',row});render();
+  },
+  openPackageDetail(group){
+   if(importing)return;
+   detailReturnScroll=scroller.scrollTop;
+   detailStack.push({kind:'package',group});render();
+  },
   go(to){
    generation++;cancelImport();cancelSearch();page=to;message='';error=false;loading=false;importing=false;typing='';formFault=false;composing=false;
-   if(to==='store'){source='all';game='all';sort='relevance';order='latest';panel=null;query='';resetSearch();}
+   if(to==='store'){source='all';game='all';sort='relevance';order='latest';panel=null;query='';view='map';resetSearch();}
    scroller.scrollTop=0;contentMotion=to==='import'?-Infinity:performance.now();render('heading');
    if(to==='store')void actions.fetch();
    if(to==='id')input.focus({preventScroll:true});
@@ -280,6 +414,13 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
    if(source===value||!MAP_SEARCH_SOURCES.includes(value)||importing)return;
    source=value;panel=null;query=studioQuery(typing);resetSearch();render('source-'+source);void actions.fetch();
   },
+  // The toggle only re-groups the already fetched rows: query, source,
+  // sort and the fetched pages never change. Pages fetched afterwards
+  // group the same way, because grouping derives from the flat list.
+  toggleView(){
+   if(importing)return;
+   view=view==='map'?'package':'map';render('view-toggle');
+  },
   showFilter(which){
    if(importing)return;
    panel=panel===which?null:which;render(which+'-menu');
@@ -302,12 +443,16 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
    try{
     const data=await fetchStore({source,game,sort,order,q:query,cursor,signal:controller.signal});
     if(!current())return;
-    const unique=new Map(projects.map(x=>[x.key,x]));
+    // The flat list keeps every fetched row by key; Map/Package grouping
+    // derives from it, so switching views never refetches and later pages
+    // group the same way. A page that adds no new row still counts as
+    // progress only when it adds nothing at all.
+    const unique=new Map(flatRows.map(x=>[x.key,x]));
     const before=unique.size;
     for(const project of data.projects)unique.set(project.key,project);
     if(data.nextCursor!==null&&data.nextCursor===cursor)throw Error('検索カーソルが進みません。');
     emptyPages=unique.size===before?emptyPages+1:0;
-    projects=[...unique.values()];next=data.nextCursor;exhausted=data.exhausted===true;coverage={scratchState:data.scratchState,scratchCoverage:data.scratchCoverage,neCoverage:data.neCoverage};
+    flatRows=[...unique.values()];next=data.nextCursor;exhausted=data.exhausted===true;coverage={scratchState:data.scratchState,scratchCoverage:data.scratchCoverage,neCoverage:data.neCoverage};
    }catch(reason){
     if(!current())return;
     if(reason?.status===409&&cursor!==undefined&&!retriedExpiry){retriedExpiry=true;restart=true;}
@@ -322,7 +467,9 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
    }
   },
   async import(entry){
-   const job=startImport();
+   // Every import out of the store stays in the Hub afterwards: the job
+   // carries store:true so the app does not navigate to song select.
+   const job=startImport({store:true});
    if(!job)return;
    const started=entry??{},id=started.id;
    try{await importProject(id,started.title,job,started);}
@@ -330,6 +477,13 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
     if(job.current()){formFault=true;job.fail(reason?.name==='StudioGlyphError'||started.source==='ne'||started.revision&&reason?.message?.includes('版が検索結果と一致しません')?
      reason.message:'公開PackageのMapまたは音源を取り込めませんでした。');}
    }
+  },
+  // Import a whole Package: the representative row without a map key, so
+  // the app loads the full project instead of one Map.
+  async importPackage(group){
+   if(!group?.rows?.length)return;
+   const rep=group.rows[0];
+   await actions.import({...rep,wholePackage:true});
   },
   submit(){
    typing=input.value;
@@ -342,8 +496,12 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
   const notices=relayCoverageNotices({...coverage,source,game});
   const emptyMessage=notices.length?'取得済みの範囲に該当する譜面がありません':query?'一致する譜面がありません':'公開譜面がありません';
   const completeMessage=notices.length?'取得済みの譜面を読み込みました':'すべての譜面を読み込みました';
-  return {page,message,next,error,loading:loading||debouncing,importing,progress:importJob?.value,deleting,packs:listBeatmaps(),selection,deletion,
-   exhausted,query,source,game,panel,queryMode:Boolean(query),sortMode:query?sort:order,notices,emptyMessage,completeMessage,matches:projects,paused:emptyPages>=2};
+  const packs=listBeatmaps();
+  const installed=new Set(packs.map(pack=>pack.id));
+  return {page,message,next,error,loading:loading||debouncing,importing,progress:importJob?.value,deleting,packs,selection,deletion,
+   exhausted,query,source,game,panel,queryMode:Boolean(query),sortMode:query?sort:order,notices,emptyMessage,completeMessage,
+   view,detail:detailStack.length?detailStack[detailStack.length-1]:null,installed,hover,focusId,swipe,
+   view,matches:view==='map'?dedupeRelayMaps(flatRows):groupRelayPackages(flatRows),paused:emptyPages>=2};
  }
  const cssPx=value=>value*L.scale+'px';
  const positioned=(node,[x,y,w,h],px=0,py=0)=>Object.assign(node.style,{
@@ -357,9 +515,9 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
   const scroll=L&&L.scale!==nextLayout.scale?scroller.scrollTop/L.scale:null;
   root.style.setProperty('--nya-unit',nextLayout.scale+'px');
   L=nextLayout;S=spec();if(!S.message)L.status=0;segments=scene(L,S,actions);
-  heading.textContent=title[page];
+  heading.textContent=S.detail?(S.detail.kind==='map'?S.detail.row.title:S.detail.group.name):title[page];
   const studioStatus=page!=='store'?'':S.loading?(query?'検索中…':'読み込み中…'):
-   exhausted&&!error?(!projects.length?S.emptyMessage:S.completeMessage):'';
+   exhausted&&!error?(!S.matches.length?S.emptyMessage:S.completeMessage):'';
   const announcement=message||(page==='store'?[studioStatus,...S.notices].filter(Boolean).join('。'):'');
   if(live.textContent!==announcement)live.textContent=announcement;
   positioned(scroller,[0,L.head,L.w,Math.max(0,L.h-L.head-L.status)],L.px,L.py);
@@ -397,6 +555,9 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
    return;
   }
   let [x,y,w,h]=obj.rect;y+=offset;
+  // A swiping row translates with the finger (clamped); the translate is
+  // paint-only, the hit rect stays put and the release decides the import.
+  if(swipe?.id===obj.id)x+=Math.max(-64*u,Math.min(64*u,swipe.dx));
   const highlighted=hover===obj.id||focusId===obj.id&&canvas.matches(':focus-visible');
   ctx.globalAlpha=obj.disabled ? .58 : 1;
   if(obj.fill){ctx.fillStyle=obj.fill;ctx.fillRect(x,y,w,h);}
@@ -407,11 +568,25 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
    if(highlighted){ctx.strokeStyle=palette.purple;ctx.lineWidth=2;ctx.strokeRect(x+2,y+2,w-4,h-4);}
    ctx.globalAlpha=1;return;
   }
+  if(obj.importIcon){
+   const cx=x+w/2,cy=y+h/2;
+   if(obj.importIcon==='done'){
+    ctx.strokeStyle=obj.ink;ctx.lineWidth=3;ctx.beginPath();
+    ctx.moveTo(cx-9*u,cy);ctx.lineTo(cx-2*u,cy+8*u);ctx.lineTo(cx+10*u,cy-8*u);ctx.stroke();
+   }else{
+    ctx.strokeStyle=obj.ink;ctx.lineWidth=3;ctx.beginPath();
+    ctx.moveTo(cx,cy-10*u);ctx.lineTo(cx,cy+6*u);ctx.stroke();
+    ctx.beginPath();ctx.moveTo(cx-7*u,cy-1*u);ctx.lineTo(cx,cy+7*u);ctx.lineTo(cx+7*u,cy-1*u);ctx.stroke();
+    ctx.beginPath();ctx.moveTo(cx-9*u,cy+11*u);ctx.lineTo(cx+9*u,cy+11*u);ctx.stroke();
+   }
+   if(highlighted&&!obj.disabled){ctx.strokeStyle=palette.purple;ctx.lineWidth=2;ctx.strokeRect(x+2,y+2,w-4,h-4);}
+   ctx.globalAlpha=1;return;
+  }
   if(obj.project){
    const project=obj.project,pad=10*u;
    const {lines,summary,parent,lineHeight,artworkH}=obj,artworkW=artworkH*4/3;
    drawArt(project.thumbnail,x+pad,y+pad,artworkW,artworkH);
-   const left=x+artworkW+2*pad,avail=w-(left-x)-pad;
+   const left=x+artworkW+2*pad,avail=w-(left-x)-pad-(obj.iconReserve??0);
    const titleY=y+pad+lineHeight/2;
    const first=Math.max(0,Math.floor((L.head-titleY)/lineHeight)-1);
    const end=Math.min(lines.length,Math.ceil((L.h-L.status-titleY)/lineHeight)+1);
@@ -429,7 +604,10 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
    ctx.globalAlpha=1;return;
   }
   const textSize=14*u,limit=w-12,labelY=y+h/2+(obj.detail?-7*u:0);
-  glyph(ctx,trim(obj.name,Math.max(2,Math.floor(limit/(textSize*.63)))),x+w/2,labelY,
+  // A nameless item paints nothing: one bad row must never kill the
+  // whole canvas (paint runs for every item, every frame).
+  const itemName=typeof obj.name==='string'?obj.name:'';
+  glyph(ctx,trim(itemName,Math.max(2,Math.floor(limit/(textSize*.63)))),x+w/2,labelY,
    textSize,limit,'center',obj.ink);
   if(obj.detail)glyph(ctx,obj.detail,x+w/2,y+h/2+10*u,10*u,w-16,'center',palette.muted);
   if(highlighted&&!obj.disabled){
@@ -517,10 +695,22 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
  }
  const actionable=()=>[...segments.surface,...segments.content].filter(i=>i.act&&!i.disabled);
  scroller.addEventListener('scroll',()=>{queue();maybeLoad();},{passive:true});
+ // Horizontal swipes on the scroller are the touch path to quick import;
+ // vertical drags stay native scroll (touch-action pan-y).
+ scroller.style.touchAction='pan-y';
  root.addEventListener('focusin',queue);root.addEventListener('focusout',queue);
+ // A row's hover/focus import icon only exists while that row is hovered
+ // or focused, so a change of hover/focus on a row re-renders (the icon
+ // is a scene item, not a paint-only highlight); other hover changes
+ // just repaint.
+ const rowId=id=>typeof id==='string'&&(id.startsWith('project-')||id.startsWith('package-')||id.startsWith('import-'));
+ const refreshHover=()=>{const id=hover??focusId;rowId(id)?render():queue();};
  // Canvas-owned input: the scroller keeps native scrolling (a drag is a
  // scroll, pointercancel clears the pending tap); a tap on a painted row
- // activates it. The input keeps its own taps. Keyboard: the canvas is one
+ // activates it. A horizontal swipe on a row quick-imports it instead:
+ // the swipe is tracked from the pointerdown row, disambiguated from a
+ // vertical scroll by the dominant axis, and only fires on release past
+ // 48 CSS px. The input keeps its own taps. Keyboard: the canvas is one
  // tab stop; arrows move the virtual focus, Enter/Space activates it.
  root.addEventListener('pointerdown',e=>{
   if(root.hidden||e.target===input||input.contains(e.target))return;
@@ -529,21 +719,41 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
   // the Canvas rows report it through the sfx hooks instead.
   const hit=hitAt(e.clientX,e.clientY);
   if(hit?.act&&!hit.disabled)sfx?.prepare?.();
+  gesture=hit?.onSwipe?{x:e.clientX,y:e.clientY,item:hit}:null;
+  swipe=null;
  });
  root.addEventListener('pointermove',e=>{
+  if(down&&gesture){
+   const dx=e.clientX-gesture.x,dy=e.clientY-gesture.y;
+   if(Math.abs(dx)>Math.abs(dy)&&Math.abs(dx)>12){
+    const next={id:gesture.item.id,dx:dx/L.scale};
+    if(swipe?.id!==next.id||swipe?.dx!==next.dx){swipe=next;queue();}
+    return;
+   }
+   if(swipe){swipe=null;queue();}
+  }
   if(e.pointerType!=='mouse')return;
   const hit=hitAt(e.clientX,e.clientY),id=hit?.id??null;
-  if(id!==hover){hover=id;queue();}
+  if(id!==hover){const was=hover;hover=id;rowId(was)||rowId(id)?render():queue();}
  });
  root.addEventListener('pointerup',e=>{
   if(!down||down.id!==e.pointerId)return;
   const was=down;down=null;
+  if(gesture){
+   const dx=e.clientX-gesture.x,dy=e.clientY-gesture.y,item=gesture.item;
+   gesture=null;swipe=null;
+   if(Math.abs(dx)>=48&&Math.abs(dx)>Math.abs(dy)){
+    try{item.onSwipe();}finally{sfx?.push?.();}
+    return;
+   }
+   queue();
+  }
   if(Math.hypot(e.clientX-was.x,e.clientY-was.y)>12||performance.now()-was.at>600)return;
   const hit=hitAt(e.clientX,e.clientY);
   if(hit)try{hit.act();}finally{sfx?.push?.();}
  });
- root.addEventListener('pointercancel',()=>{down=null;});
- root.addEventListener('pointerleave',()=>{hover=null;queue();});
+ root.addEventListener('pointercancel',()=>{down=null;gesture=null;swipe=null;queue();});
+ root.addEventListener('pointerleave',()=>{const was=hover;hover=null;was&&rowId(was)?render():queue();});
  canvas.addEventListener('keydown',e=>{
   if(root.hidden||!segments)return;
   if(e.key==='ArrowDown'||e.key==='ArrowUp'){
@@ -552,14 +762,14 @@ export function mountBeatmapImport(root,{show,hide,fetchStore,importProject,choo
    e.preventDefault();
    const at=items.findIndex(i=>i.id===focusId);
    focusId=items[(at+(e.key==='ArrowDown'?1:-1)+items.length)%items.length].id;
-   queue();
+   refreshHover();
   }else if((e.key==='Enter'||e.key===' ')&&focusId){
    const item=actionable().find(i=>i.id===focusId);
    if(item){e.preventDefault();sfx?.prepare?.();try{item.act();}finally{sfx?.push?.();}}
   }
  });
- canvas.addEventListener('focusin',()=>{if(!focusId){focusId=actionable()[0]?.id??null;queue();}});
- canvas.addEventListener('focusout',()=>{focusId=null;queue();});
+ canvas.addEventListener('focusin',()=>{if(!focusId){focusId=actionable()[0]?.id??null;refreshHover();}});
+ canvas.addEventListener('focusout',()=>{const was=focusId;focusId=null;was&&rowId(was)?render():queue();});
  reduce.addEventListener('change',queue);
  input.addEventListener('compositionstart',()=>{if(page==='store'){composing=true;clearTimeout(searchTimer);searchTimer=undefined;}});
  input.addEventListener('compositionend',()=>{if(page==='store'){composing=false;typing=input.value;queueSearch();}});

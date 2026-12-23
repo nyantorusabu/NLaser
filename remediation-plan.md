@@ -2165,3 +2165,123 @@ state needed cancelling: none exists.
 - Still owed: a live-browser title → Maps confirmation on the current
   live build (parent to arrange; subagents cannot use the live browser),
   and an end-to-end playthrough on a real device by the user.
+## Store-search dedup + Map/Package views (2026-12-23 17:31–18:23 JST)
+
+User report: searching マシンガンポエムドール in 「譜面を探す」 shows the
+same chart many times from different authors. Hypotheses in order:
+(1) same MapHash, (2) the original's sample charts left in, (3) the same
+chart proliferating. Verified against the live relay
+(`https://ne-api.nyaitter.jp/api/relay/maps?q=マシンガンポエムドール`,
+12 items, all source scratch, all game relaser):
+
+- (1) CONFIRMED in substance, via the chart data itself: the relay
+  response carries NO chart digest field at all (full key list checked;
+  `revision` is a per-project SHA, different for all 12; `mapKey` is
+  `row:<N>`). Downloading all 12 Scratch projects and hashing with the
+  client's own `noteLayoutHash` (web/play-records.mjs) gives: layout
+  `b254107870e4d172` ×6 projects (hard/16, 1589 notes),
+  `a159e64416c4ca4e` ×3 (hard/16, 1580 notes), and 3 singletons
+  (`cb91c5d3f0e48e75`, `8607d4ef0bdf3e31`, `af17a9f5546bd867`). Only ONE
+  exact full-chart-SHA pair exists, so the full-chart SHA is the WRONG
+  dedup key — the note-layout hash is the right one. Title+difficulty+
+  level is PROVEN UNSAFE as a key (606324276 hard/16 has 2300 notes vs
+  611841091 hard/16 with 1589; same row string
+  `#マシンガンポエムドール/220/600`, different charts).
+- (2) FALSE: the pinned original project 388537072 (SHA re-verified
+  `7eff6921…b2b68`) has 29 charts / 19 titles and does NOT contain
+  マシンガンポエムドール; the built-in catalogue is clean too.
+- User correction 17:39 JST (replaces (2) as the mechanism): it is NOT
+  the original author who forgets. When someone remixes the original to
+  make a custom chart, the chart identity carries over unless the creator
+  resets it — and the custom chart creator forgets to reset it. So the
+  same MapHash propagates into many remix projects by different authors.
+  Dedup by that hash is the right approach.
+
+What was built (client half, branch muse/remediation-1222):
+- `web/map-relay.mjs`: `card()` passes through `difficulties[].chartDigest`
+  when it is 16 lowercase hex (malformed values dropped, never fatal);
+  `dedupeRelayMaps()` (pure, idempotent: groups by game+title, connected
+  components over shared digests via union-find, digest-less rows stand
+  alone, a row joins a merge only when ALL its difficulties carry a
+  digest; representative = most popular Package — relay popularity value,
+  missing ranks last — then most difficulties, earliest publishedAt;
+  difficulties union by digest with per-difficulty `sources`);
+  `relayDifficultySummary()` ("HARD 16（2種）" when one label hides
+  several digests); `relayPackageNames()` / `relayMergedSummary()` (base
+  first, then variants, colliding names disambiguated with @author);
+  `relayPackId()`; `groupRelayPackages()` (one group per Package,
+  first-appearance order); `MAP_SEARCH_GAMES` lost `'nelaser'` and
+  `card()` normalizes `game:'nelaser'` → `'relaser'` (Ne:Laser is the
+  player, not a game; live relay returns 0 nelaser entries in search and
+  recent, so nothing is dropped).
+- `web/nyaddon-stage.mjs`: Map/Package view toggle above the source tabs
+  (starts on Map; re-groups the already-fetched flat rows, never
+  refetches; Package view = one row per Package with name/author/chart
+  count); Map rows show the most popular Package as base with the other
+  Package names as tappable chips ("パッケージ名1, パッケージ名2, …",
+  each chip imports its own variant); tap a row = detail screen (chart
+  detail: info + one import row per Package, base marked 代表; Package
+  detail: header + its charts + import-all), never an immediate import;
+  hover/focus reveals a download-arrow import icon at the row's right
+  edge (checkmark + disabled when imported); left/right swipe (≥48 CSS
+  px, dominant axis) quick-imports, vertical drag scrolls and never
+  imports; `nyaddonHit` now returns the LAST matching item so chips and
+  icons inside a card rect are hittable; all store imports carry
+  `job.store` so they stay in the Hub with search state preserved (file
+  imports still land on song select). Canvas-only, no toasts.
+- `web/app.mjs`: `load()` skips `beatmapImport?.close(); showAll();`
+  when `job.store` is set; `importProject` accepts
+  `entry.wholePackage` (Package import-all loads the full project).
+- SERVER CHANGE STILL REQUIRED (Ne:Server, outside this repo): the live
+  relay returns no digest, so live dedup cannot change until the relay
+  adds `difficulties[].chartDigest` (16 lowercase hex, computed exactly
+  as `noteLayoutHash` in web/play-records.mjs: note geometry + links
+  only; BPM/offset/tempo/speed/camera/color/guide/meta excluded; row
+  order and note ids independent) to `/api/relay/maps` items and to the
+  `/api/relay/maps/detail` item. The client ships ready and inert
+  meanwhile: with no digest field, no merging happens at all and current
+  behaviour is preserved exactly. That is the complete client half, not
+  a half-fix.
+- Bugs found by the headless-Chromium verification and fixed in the same
+  work: `groupRelayPackages` exposed the Package name as `title` while
+  the stage read `group.name`, so Package rows crashed `paint()` via
+  `trim(undefined)` and the whole canvas stopped painting (fixed: field
+  renamed to `name`; `drawItem` now also skips nameless items instead of
+  throwing); the hover import icon vanished under the cursor after a
+  click because hover held the icon id, not the card id (fixed: the icon
+  also shows while its own id is hovered/focused).
+
+Verification (2026-12-23, worktree storededup-1223, base bbb832a):
+- Targeted: map-relay 11/11 + nyaddon-canvas 6/6 (17 tests, 0 fail).
+  Full node suite 751 tests, 513 pass, 3 fail, 235 skipped — the 3 are
+  the known pre-existing set, verified identical on a clean bbb832a
+  worktree (song-audio-grouping ×2, full-picker-design-browser
+  settings-canvas-helper import). `git diff --check` clean.
+  `sh build.sh` (cargo 1.93.0 + wasm32 target from the rustup toolchain,
+  RELASER_REFERENCE=/tmp/proj-388537072.json) exit 0;
+  `node tools/package.mjs` exit 0. Oracle cargo/build re-verification
+  still owed: ssh-2.nyaitter.jp unreachable via the egress proxy since
+  ~15:20 JST (banner-exchange timeout on this run too); cover is the
+  NHub deploy-run build with the real WASM toolchain plus the checks
+  below.
+- Headless Chromium (playwright-core + chromium-1255, static web-dist,
+  relay stubbed with the real 12-row response + verified digests across
+  two pages, 540×1170): 14/14 checks pass — title → Maps; Manage Package
+  opens; toggle above the tabs, starts on Map; Map view 12 rows → 5
+  (b254 ×6 → 1, a159 ×3 → 1, 3 singletons); 9 Package chips; game filter
+  options all/relaser/nodenote, no nelaser; Package view 12 rows, toggle
+  selected; toggle back keeps results; tap opens detail (b254 row: 6
+  import rows), no import started; hover reveals the import icon;
+  icon quick-import stays in the Hub (phase nyaddon) and the row shows
+  imported; CDP touch swipe starts the import; vertical touch drag
+  scrolls (scrollTop 0→76) and does not import.
+- Known limitation found during verification (NOT a regression): the
+  project 606324276 (cb91 singleton row) fails to import downstream with
+  「公開PackageのMapまたは音源を取り込めませんでした。」 — proven
+  identical via the icon button and via swipe, so it is that project's
+  own load-phase failure, not the swipe or the dedup: its revision
+  matches the downloaded project SHA and `parseProject` succeeds (23
+  charts). Left open for a follow-up; it does not block this work.
+- Still owed: a live-browser confirmation on the current live build
+  (parent to arrange; subagents cannot use the live browser), and the
+  server-side `chartDigest` field before live dedup can take effect.

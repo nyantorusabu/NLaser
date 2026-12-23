@@ -2946,8 +2946,9 @@ async function load(parsed,label,id=label,file,job,{remoteProject=null,wantedMap
    // The manager never closes itself after a file import (no caller of
    // beatmapImport.close() exists): without this the app strands the user
    // on an empty playfield at phase idle. Close it and refresh the list.
-   beatmapImport?.close();
-   showAll();
+   // A store import stays in the Hub instead, so the user can keep
+   // browsing; only a file import lands on the song select screen.
+   if(!job.store){beatmapImport?.close();showAll();}
    return;
   }
   allOpen=true;activatePack(id);
@@ -3652,14 +3653,17 @@ if(importRoot?.querySelector?.('canvas')?.getContext&&globalThis.MutationObserve
   chooseFile(){el('project').click();},
   fetchStore:options=>relayMapPage(getJson,options),
   async importProject(id,label,job,entry){
+   // A Package import-all passes the representative row with
+   // wholePackage set: the full project loads instead of one Map.
+   const wholePackage=entry?.wholePackage===true;
    if(entry?.source==='ne'){
     const {fetchHubMapRelease}=await import('./hub-map-release.mjs');
     const {file,parsed,packId}=await fetchHubMapRelease(entry,{getJson,signal:job.signal,progress:n=>job.progress(n,3)});
-    if(job.current())await load(parsed,entry.parentTitle||parsed.title,packId,file,job,{wantedMap:entry,ephemeral:entry.format==='ndnt'});
+    if(job.current())await load(parsed,entry.parentTitle||parsed.title,packId,file,job,{wantedMap:wholePackage?null:entry,ephemeral:entry.format==='ndnt'});
     return;
    }
    const parsed=await studioProject(getJson,id,job.signal,entry?.revision);
-   if(job.current())await load(parsed,entry?.parentTitle||label||('Scratch #'+id),'studio:'+id,undefined,job,{remoteProject:id,wantedMap:entry?.mapKey?entry:null});
+   if(job.current())await load(parsed,entry?.parentTitle||label||('Scratch #'+id),'studio:'+id,undefined,job,{remoteProject:id,wantedMap:wholePackage?null:entry?.mapKey?entry:null});
   },
  });
 }
