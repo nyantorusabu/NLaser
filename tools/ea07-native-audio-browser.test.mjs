@@ -10,6 +10,7 @@ import {parseProject} from '../web/charts.mjs';
 import {cataloguePlan} from '../web/prepared-assets.mjs';
 import {approvedAudio} from '../web/original-audio.mjs';
 import {importedGlyphsFrom} from '../web/glyph-stage.mjs';
+import {clickNya} from './canvas-title-fixture.mjs';
 import {scratchZip} from './sb3-audio-fixture.mjs';
 import {phaseWaiter} from './scratch-audio-fixture.mjs';
 import {clickCanvasBack} from './canvas-button-fixture.mjs';
@@ -191,8 +192,8 @@ for(const engine of ['chromium','webkit'])test(engine+' real AudioContext clocks
  // Open the production-shaped source import via the real game screen.
  await page.reload({waitUntil:'commit'});await wait('title',65000);
  await title();await wait('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await wait('packs');await btn('Manage Package').click();await wait('nyaddon');
- await btn('ScratchプロジェクトURL').click();await page.locator('.nya-id').fill('https://scratch.mit.edu/projects/'+oldId);
- await page.locator('[data-nya=import-id]').click();await wait('songs',35000);
+ await clickNya(page,'id');await page.locator('.nya-id').fill('https://scratch.mit.edu/projects/'+oldId);
+ await clickNya(page,'import-id');await wait('songs',35000);
  assert.equal(attempts.get(trial),2);assert.equal(attempts.get(omitted),1);
  const fallback=await page.locator('#status').textContent();
  assert.match(fallback,/代替フォント/);

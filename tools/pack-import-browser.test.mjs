@@ -7,6 +7,7 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {scratchZip} from './sb3-audio-fixture.mjs';
 import {wav} from './scratch-audio-fixture.mjs';
+import {clickNya,nyaRect,waitNya,nyaCount,waitTitleReady,clickTitleStart} from './canvas-title-fixture.mjs';
 
 const deps=process.env.RELASER_BROWSER_DEPS;
 const longTitle='A full BeatMap title past the old ten character limit, with additional words to exercise wrapping on small screens UniqueEnd';
@@ -79,17 +80,17 @@ for(const [engine,executablePath] of [['Chromium',process.env.RELASER_CHROMIUM_P
     path:join(process.env.RELASER_SCREENSHOTS,engine.replaceAll(' ','-')+'-'+name+'.png'),
    });
   }
-  const open=async()=>{await btn('Manage Package').click();await wait('nyaddon');await btn('ファイルを選ぶ').waitFor();};
+  const open=async()=>{await btn('Manage Package').click();await wait('nyaddon');await waitNya(page,'file')};
   const back=async()=>{await btn('Package一覧に戻る').click();await wait('packs');};
   async function geometry(width,height,mode='native'){
    await page.setViewportSize({width,height});
    return page.evaluate(async({width,height,mode})=>{
     const root=document.querySelector('#nyaddon'),unit=Math.min(width/480,height/360);
     const expectedW=mode==='native'?width:480*unit,expectedH=mode==='native'?height:360*unit;
-    const button=root.querySelector('[data-nya=back]');
+    const scene=()=>JSON.parse(root.querySelector('canvas').dataset.nyaScene||'{}');
     for(let frame=0;frame<30;frame++){
-     const box=root.getBoundingClientRect(),head=button.getBoundingClientRect();
-     if(Math.abs(box.width-expectedW)<1&&Math.abs(box.height-expectedH)<1&&Math.abs(head.width-expectedW)<1)break;
+     const box=root.getBoundingClientRect(),sc=scene(),back=sc.items?.find(i=>i.id==='back');
+     if(Math.abs(box.width-expectedW)<1&&Math.abs(box.height-expectedH)<1&&back&&Math.abs(back.w*sc.scale-expectedW)<1)break;
      await new Promise(requestAnimationFrame);
     }
     await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
@@ -100,9 +101,18 @@ for(const [engine,executablePath] of [['Chromium',process.env.RELASER_CHROMIUM_P
      const r=el.getBoundingClientRect();
      return [(r.x-box.x)/unit,(r.y-box.y)/unit,r.width/unit,r.height/unit];
     };
+    // Canvas scene items, in the same root-relative, unit-normalised form
+    // the DOM rects used to have (the paint offsets are canvas-relative).
+    const itemRect=id=>{
+     const sc=scene(),item=sc.items?.find(i=>i.id===id);
+     if(!item)return null;
+     const cr=canvas.getBoundingClientRect();
+     return [((cr.left-box.left)+sc.px+item.x*sc.scale)/unit,((cr.top-box.top)+sc.py+item.y*sc.scale)/unit,
+      item.w*sc.scale/unit,item.h*sc.scale/unit];
+    };
     const input=root.querySelector('.nya-id');
-    return {outer:[box.width,box.height],header:rect('[data-nya=back]'),scroll:rect('.nya-scroll'),
-     file:rect('[data-nya=file]'),search:rect('.nya-id'),card:rect('[data-nya=project-48000]'),
+    return {outer:[box.width,box.height],header:itemRect('back'),scroll:rect('.nya-scroll'),
+     file:itemRect('file'),search:rect('.nya-id'),card:itemRect('project-48000'),
      font:input.hidden?null:parseFloat(getComputedStyle(input).fontSize)/unit,
      canvas:[transform.a/canvas.width*box.width/unit,transform.d/canvas.height*box.height/unit]};
    },{width,height,mode});
@@ -119,9 +129,8 @@ for(const [engine,executablePath] of [['Chromium',process.env.RELASER_CHROMIUM_P
 
   const songBack=async()=>{await btn('Package一覧に戻る').click();await wait('packs');};
   await page.goto(address);
-  await page.waitForFunction(()=>!document.getElementById('start').disabled,null,{polling:25});
-  const startBox=await btn('PRESS START').boundingBox();
-  await page.mouse.click(startBox.x+startBox.width*.5,startBox.y+startBox.height*.64);await wait('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await wait('packs');
+  await waitTitleReady(page);
+  await clickTitleStart(page);await wait('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await wait('packs');
   assert.equal(await pick.locator('button').first().getAttribute('aria-label'),'ALL');
   assert.equal(await page.locator('#pick-back').isVisible(),false,'pack catalogue stays headerless');
   await btn('Re:LASER').click();await wait('songs');await songBack();
@@ -140,7 +149,7 @@ for(const [engine,executablePath] of [['Chromium',process.env.RELASER_CHROMIUM_P
   await page.locator('#project').setInputFiles({name:'unsupported.txt',mimeType:'text/plain',buffer:Buffer.from('unsupported')});
   assert.match(await status().textContent(),/\.rlmap、\.rmpack、\.zip、\.sb3/);
   const map=await readFile(new URL('./fixtures/rustlaser-example.rlmap',import.meta.url));
-  const [chooser]=await Promise.all([page.waitForEvent('filechooser'),btn('ファイルを選ぶ').click()]);
+  const [chooser]=await Promise.all([page.waitForEvent('filechooser'),clickNya(page,'file')]);
   await chooser.setFiles({name:'fixture.rlmap',mimeType:'application/json',buffer:map});
   const standalone=page.getByRole('button',{name:/^Offset Grid /});
   await wait('songs');await standalone.waitFor();
@@ -153,11 +162,11 @@ for(const [engine,executablePath] of [['Chromium',process.env.RELASER_CHROMIUM_P
   await wait('songs');await btn('SB3 chart').waitFor();
   await songBack();await btn('fixture.sb3').waitFor();
 
-  await open();await btn('公式スタジオ').click();
+  await open();await clickNya(page,'store');
   const search=root.getByPlaceholder('Search…');
   await search.waitFor();
-  await root.getByRole('heading',{name:'公式スタジオ',exact:true}).waitFor();
-  await btn('Entry 1').waitFor();
+  await page.waitForFunction(()=>document.querySelector('#nyaddon-title')?.textContent==='譜面を探す');
+  await waitNya(page,'project-48000');
   const studio=await geometry(390,780);
   assert.ok(studio.search&&studio.card);
   await root.locator('.nya-scroll').evaluate(element=>{element.scrollTop=160;});
@@ -171,50 +180,55 @@ for(const [engine,executablePath] of [['Chromium',process.env.RELASER_CHROMIUM_P
   await capture('studio-full-desktop');
   compareGeometry(desktopStudio,await geometry(640,360));
   await geometry(390,780);
-  const shortHeight=(await btn('Entry 1').boundingBox()).height;
+  const shortHeight=(await nyaRect(page,'project-48000')).h;
   assert.deepEqual(calls,['list:0']);
   await page.waitForFunction(()=>window.cardArtRendered,null,{polling:25});
   assert.equal(await root.locator('canvas').evaluate(canvas=>{
    const context=canvas.getContext('2d');return context.getImageData(0,0,1,1).data[3]===255;
   }),true,'CORS-safe actual artwork renders without tainting Canvas');
   await search.fill('Entry 1');
-  await btn('Entry 1').waitFor();
+  await waitNya(page,'project-48000');
   await search.fill('');
   await root.locator('.nya-scroll').evaluate(e=>{e.scrollTop=e.scrollHeight;});
-  await btn(longTitle).waitFor();
+  await waitNya(page,'project-48050');
   assert.deepEqual(calls,['list:0','list:24']);
   assert.equal(await status().textContent(),'すべてのPackageを読み込みました');
   await search.fill('not a chart');
-  assert.equal(await btn(longTitle).count(),0);
+  assert.equal(await nyaCount(page,'project-48050'),0);
   await search.fill('UniqueEnd');
-  await btn(longTitle).waitFor();
-  assert.ok((await btn(longTitle).boundingBox()).height>shortHeight+12,'long title has room to wrap');
+  await waitNya(page,'project-48050');
+  assert.ok((await nyaRect(page,'project-48050')).h>shortHeight+12,'long title has room to wrap');
   assert.deepEqual(calls,['list:0','list:24'],'search uses the already indexed title and author');
-  await btn(longTitle).click();
+  await clickNya(page,'project-48050');
   await wait('songs');await btn('Studio chart').waitFor();
   assert.deepEqual(calls,['list:0','list:24','id:48050','project:48050']);
-  await songBack();await btn(longTitle).waitFor();
+  await songBack();await waitNya(page,'project-48050');
 
-  await open();await btn('ScratchプロジェクトURL').click();
+  await open();await clickNya(page,'id');
   const url=root.getByRole('textbox',{name:'ScratchプロジェクトURL',exact:true});
   await url.fill('https://scratch.mit.edu.not-example.invalid/projects/48051/');
-  await btn('インポート').click();
+  await clickNya(page,'import-id');
   assert.match(await status().textContent(),/ScratchプロジェクトのURL/);
   assert.deepEqual(calls,['list:0','list:24','id:48050','project:48050']);
   await url.fill('https://scratch.mit.edu/projects/48051/');
-  await btn('インポート').click();
+  await clickNya(page,'import-id');
   await wait('songs');await btn('URL chart').waitFor();
   assert.deepEqual(calls,['list:0','list:24','id:48050','project:48050','id:48051','project:48051']);
   await songBack();
-  await open();await btn('ScratchプロジェクトURL').click();
-  await page.keyboard.press('Escape');await btn('ファイルを選ぶ').waitFor();
+  await open();await clickNya(page,'id');
+  await page.keyboard.press('Escape');await waitNya(page,'file');
   const beforeSearch=calls.length;
-  await btn('公式スタジオ').click();await btn('Entry 1').waitFor();
+  await clickNya(page,'store');await waitNya(page,'project-48000');
   await search.fill('Final author');
-  await btn(longTitle).waitFor();
+  await waitNya(page,'project-48050');
   assert.deepEqual(calls.slice(beforeSearch),['list:0','list:24'],'a sparse active search indexes the next page once');
-  await page.keyboard.press('Escape');await btn('ファイルを選ぶ').waitFor();
-  assert.equal(await btn('公式スタジオ').evaluate(button=>document.activeElement===button),true);
+  await page.keyboard.press('Escape');await waitNya(page,'file');
+  // Escape returns the virtual focus to the store row (DOM focus sits on
+  // the section heading, as it does for every nyaddon page change).
+  assert.equal(await page.evaluate(()=>{
+   const scene=JSON.parse(document.querySelector('#nyaddon canvas').dataset.nyaScene||'{}');
+   return document.activeElement===document.querySelector('#nyaddon-title')&&scene.focus==='store';
+  }),true);
   await back();
   assert.equal(await btn('Manage Package').evaluate(button=>document.activeElement===button),true);
   await page.locator('#picker-settings').click();await wait('settings');
@@ -226,10 +240,10 @@ for(const [engine,executablePath] of [['Chromium',process.env.RELASER_CHROMIUM_P
   const fixed=await geometry(390,780,'scratch');
   assert.deepEqual(fixed.outer,[390,292.5]);
   compareGeometry(fixed,await geometry(1280,720,'scratch'));
-  await btn('公式スタジオ').click();await btn('Entry 1').waitFor();
+  await clickNya(page,'store');await waitNya(page,'project-48000');
   const fixedStudio=await geometry(1280,720,'scratch');
   await capture('studio-4x3-desktop');
   compareGeometry(fixedStudio,await geometry(390,780,'scratch'));
-  await page.keyboard.press('Escape');await btn('ファイルを選ぶ').waitFor();await back();
+  await page.keyboard.press('Escape');await waitNya(page,'file');await back();
   assert.deepEqual(failures,[]);
  });

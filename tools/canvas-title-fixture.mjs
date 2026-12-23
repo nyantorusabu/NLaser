@@ -54,6 +54,33 @@ export async function clickNya(page,id){
  const p=await nyaPoint(page,id);
  await page.mouse.click(p.x,p.y);
 }
+// CSS-pixel rect of a nyaddon scene item, or null when it is not present
+// (filtered out, or on another page). Same scene mapping as nyaPoint.
+export async function nyaRect(page,id){
+ return page.evaluate(id=>{
+  const canvas=document.querySelector('#nyaddon canvas');
+  const scene=JSON.parse(canvas.dataset.nyaScene||'{}');
+  const item=(scene.items||[]).find(i=>i.id===id);
+  if(!item)return null;
+  const r=canvas.getBoundingClientRect();
+  return {x:r.left+scene.px+item.x*scene.scale,y:r.top+scene.py+item.y*scene.scale,
+   w:item.w*scene.scale,h:item.h*scene.scale};
+ },id);
+}
+export async function waitNya(page,id,timeout=20000){
+ await page.waitForFunction(id=>{
+  const canvas=document.querySelector('#nyaddon canvas');
+  const scene=JSON.parse(canvas.dataset.nyaScene||'{}');
+  return (scene.items||[]).some(i=>i.id===id);
+ },id,{polling:25,timeout});
+}
+export async function nyaCount(page,id){
+ return page.evaluate(id=>{
+  const canvas=document.querySelector('#nyaddon canvas');
+  const scene=JSON.parse(canvas.dataset.nyaScene||'{}');
+  return (scene.items||[]).filter(i=>i.id===id).length;
+ },id);
+}
 export async function overlayPoint(page,key){
  return page.evaluate(key=>{
   const canvas=document.querySelector('#replay-overlay-canvas');
