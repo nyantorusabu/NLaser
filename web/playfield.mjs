@@ -205,6 +205,26 @@ export function paintNotePen(ctx,projection,unit,from,to) {
   }
 }
 
+// How far below the screen's top edge a very high note's arrival indicator
+// is clamped, in stage units (multiplied by the canvas scale where used).
+// A note floated high enough that its arrival (depth 0) projects above the
+// screen would otherwise have no visible arrival and no tappable position
+// at all; clamping it to the top edge keeps both. The pick (note-touch.mjs)
+// tests a tap against this same clamped point, so display and pick agree.
+export const ARRIVAL_CLAMP_STAGE=6;
+
+export function paintNotePenClamped(ctx,projection,unit,from,to) {
+  const minY=ARRIVAL_CLAMP_STAGE*unit;
+  for(const [[x,y],[u,v],width] of projectNotePen(projection,unit,from,to)){
+    const px=projection.centerX+x*unit, py=Math.max(minY,projection.centerY-y*unit);
+    const qx=projection.centerX+u*unit, qy=Math.max(minY,projection.centerY-v*unit);
+    const radius=Math.min(1200,Math.max(1,width))*unit/2;
+    ctx.beginPath();
+    if(x===u&&y===v){ctx.arc(px,py,radius,0,2*Math.PI);ctx.fill();}
+    else {ctx.lineWidth=2*radius;ctx.moveTo(px,py);ctx.lineTo(qx,qy);ctx.stroke();}
+  }
+}
+
 // Scratch's static HUD uses stage coordinates; combo and score sit in a
 // fixed top-left HUD column, while judgment feedback is attached to world
 // space and moves with the chart camera.

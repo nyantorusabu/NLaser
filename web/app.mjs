@@ -35,8 +35,8 @@ import {playbackTimeMs,playEntryOpacity,LEAD_IN_BEATS,bpmAtBeat,resumeCountInPla
 import {waveformPeaks} from './editor-waveform.mjs';
 import {metronomePlan} from './editor-metronome.mjs';
 import {PRACTICE_FADE_MS,PRACTICE_LABELS,cyclePracticeMode,normalizeSkipIntroSeconds,practiceFadeAlpha,practiceFailure,practiceRestartTargetMs,readPracticeMode,readSkipIntroMs,writePracticeMode,writeSkipIntroMs} from './practice-mode.mjs';
-import {cameraProjection, laneX, noteEdges, authoredNoteDepth, DEFAULT_SCROLL, normalizeScrollSpeed, LANE_START, LANE_END, drawPlayHud, formatScore, judgmentLife, playHudColor, drawPlaybackProgress, drawTimingErrorBar, formatTimingErrorMs, addPlaybackJudgment, progressHover, readTimingBarPreference, writeTimingBarPreference, addTimingTick, visitAuthoredNote, visitAuthoredLink, compileDrawableLinks, visitDrawableLinks, paintNotePen, touchLayoutBoundaries, normalizeTouchLayout, touchContactMask, sampleTouchRearm} from './playfield.mjs';
-import {MAX_EXACT_TOUCH_IDS,NOTE_TOUCH_SLOT,indexTouchChains,jointTargets,coveredProjectedLinks,pickProjectedNote,pickLinkStart,chainRelayTargets,touchCanvasPoint,touchLineRescue} from './note-touch.mjs';
+import {cameraProjection, laneX, noteEdges, authoredNoteDepth, DEFAULT_SCROLL, normalizeScrollSpeed, LANE_START, LANE_END, drawPlayHud, formatScore, judgmentLife, playHudColor, drawPlaybackProgress, drawTimingErrorBar, formatTimingErrorMs, addPlaybackJudgment, progressHover, readTimingBarPreference, writeTimingBarPreference, addTimingTick, visitAuthoredNote, visitAuthoredLink, compileDrawableLinks, visitDrawableLinks, paintNotePen, paintNotePenClamped, touchLayoutBoundaries, normalizeTouchLayout, touchContactMask, sampleTouchRearm} from './playfield.mjs';
+import {MAX_EXACT_TOUCH_IDS,NOTE_TOUCH_SLOT,indexTouchChains,jointTargets,coveredProjectedLinks,pickProjectedNote,pickLinkStart,chainRelayTargets,chainRelayTargetsFrom,touchCanvasPoint,touchLineRescue} from './note-touch.mjs';
 import {drawPauseButton,hitPauseButton,pauseButtonLayout,drawPauseStage,drawResumeCountIn,pauseStageLayout,pauseOptionAt,PAUSE_OPTIONS,countInState,backButtonLayout,hitBackButton,drawBackButton,resetButtonLayout,hitResetButton,drawResetButton} from './pause-stage.mjs';
 import {formatJustPercent,roundJustPercent,createJustPercentTracker,JUST_PERCENT_MISS_MS,readJustDisplayPreference,writeJustDisplayPreference} from './just-percent.mjs';
 import {createNyaitterAccountClient,consumeNyaitterLinkOutcome} from './nyaitter-account.mjs';
@@ -818,6 +818,10 @@ function draw(t,palette,presentedAt,target=null){
     });
     const unit=Math.min(w/480,h/360);
     const edge=(from,to)=>paintNotePen(ctx,projection,unit,from,to);
+    // The arrival outline (depth 0) of a very high note projects above the
+    // screen; clamp it to the top edge so the player can see where the note
+    // arrives — and tap it there (the pick tests the same clamped point).
+    const outlineEdge=(from,to)=>paintNotePenClamped(ctx,projection,unit,from,to);
     const drawNoteLayer=(shadow,color)=>{
       if(!color)return;
       ctx.save();ctx.lineCap='round';ctx.fillStyle=ctx.strokeStyle=color;
@@ -834,13 +838,13 @@ function draw(t,palette,presentedAt,target=null){
       ctx.save();ctx.globalAlpha*=.24;ctx.fillStyle=ctx.strokeStyle=noteColor;ctx.lineCap='round';
       const windowMs=wasm.touch_note_window_ms();
       for(const [note] of visible){
-        if(note.height>0&&Math.abs(note.time-t)<=windowMs)visitAuthoredNote(note,0,false,edge);
+        if(note.height>0&&Math.abs(note.time-t)<=windowMs)visitAuthoredNote(note,0,false,outlineEdge);
       }
       for(const n of records){
         if(n.height<=0||Math.abs(n.time-t)>windowMs)continue;
         const z=authoredNoteDepth((n.z-base)*scroll,n.edges.length!==0);
         if(!touchLineRescue(n,z,t,windowMs,wasm.touch_note_candidate))continue;
-        visitAuthoredNote(n,0,false,edge);
+        visitAuthoredNote(n,0,false,outlineEdge);
       }
       ctx.restore();
     }
@@ -1028,7 +1032,13 @@ function setFieldTouch({pointerId,clientX,clientY},down=false){
      if(id!==null){
       point.note=id;
       if(records[id].joint)point.jointChain=records[id].chain;
+      // A face tap on a chain member claims that member and its downstream
+      // relays with it (the head is only the first case): a tap on the head
+      // used to claim the head alone, so the whole chain missed the moment
+      // the finger lifted or traced on. A non-chain note keeps the joint
+      // neighbour claim.
       point.pending=linkPick?chainRelayTargets(id,records,wasm.touch_note_candidate,reserved)
+       :records[id].chain!==undefined?chainRelayTargetsFrom(id,records,wasm.touch_note_candidate,reserved)
        :jointTargets(id,screen,view,records,at,wasm.touch_note_window_ms(),wasm.touch_note_candidate,reserved,noteTouchSlot(view,rect),down);
       for(const target of point.pending)if(exactPresses.size<MAX_EXACT_TOUCH_IDS)exactPresses.add(target);
      }
@@ -1062,6 +1072,7 @@ function sampleExactTouch(at=now()){
    point.note=id;
    if(records[id].joint)point.jointChain=records[id].chain;
    for(const target of linkPick?chainRelayTargets(id,records,wasm.touch_note_candidate,reserved)
+    :records[id].chain!==undefined?chainRelayTargetsFrom(id,records,wasm.touch_note_candidate,reserved)
     :jointTargets(id,screen,view,records,at,windowMs,wasm.touch_note_candidate,reserved,slot)){
     if(notes.length>=MAX_EXACT_TOUCH_IDS)break;
     reserved.add(target);notes.push(target);

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import test from 'node:test';
 import {cameraProjection,laneX,touchContactMask,normalizeTouchLayout} from '../web/playfield.mjs';
-import {touchCanvasPoint,hitProjectedNote,pickProjectedNote,pickLinkStart,chainRelayTargets,coveredProjectedLinks,NOTE_TOUCH_SLOT,indexTouchChains,jointTargets,JOINT_TOUCH_SLOT,touchLineRescue} from '../web/note-touch.mjs';
+import {touchCanvasPoint,hitProjectedNote,pickProjectedNote,pickLinkStart,chainRelayTargets,chainRelayTargetsFrom,coveredProjectedLinks,NOTE_TOUCH_SLOT,indexTouchChains,jointTargets,JOINT_TOUCH_SLOT,touchLineRescue} from '../web/note-touch.mjs';
 import {createReplayRecorder,createReplayPlayer,loadReplayJudger,validateReplay,replayCanSubmitScore,replayTouchTargetsFit,replayJudgementSummary,NOTE_REPLAY_JUDGE_VERSION} from '../web/replay.mjs';
 
 const note=(index,beat,lane,height=0,width=1)=>({index,time:beat*500,beat,lane,height,width});
@@ -225,4 +225,35 @@ test('a tap on a link stroke claims the head by horizontal range, ignoring heigh
  assert.deepEqual(chainRelayTargets(0,records,eligible,new Set()),[0,1,2]);
  assert.deepEqual(chainRelayTargets(0,records,i=>i!==1,new Set()),[0,2],'handled relay excluded');
  assert.deepEqual(chainRelayTargets(0,records,eligible,new Set([1])),[0,2],'reserved relay excluded');
+});
+
+test('a tap that lands mid-segment claims the member at the tap, and a face tap on a chain member claims its relays',()=>{
+ // Same chain: head beat 2 (1000 ms), joint beat 4 (2000 ms), end beat 6 (3000 ms).
+ const records=[note(0,2,1),note(1,4,2),note(2,6,4)];
+ const edges=[[0,1],[1,2]];
+ records.forEach(n=>n.edges=[]);
+ edges.forEach(([a,b],i)=>{records[a].edges.push([b,i]);records[b].edges.push([a,i])});
+ indexTouchChains(records,edges);
+ const g={projection:cameraProjection(pose,480,360),unit:1,visible:records.map(n=>[n,0]),
+  spans:[[0,records[0],0,records[1],800],[1,records[1],0,records[2],800]],w:480,h:360};
+ const eligible=()=>true;
+ const spanMid=(f,edge=0)=>{
+  const [,a,za,b,zb]=g.spans[edge];
+  const lane=a.lane+(b.lane-a.lane)*f,depth=za+(zb-za)*f;
+  return g.projection.point([laneX(lane),0,depth]).slice(0,2);
+ };
+ // Mid second edge (lane 3) as the joint arrives: the joint, not the head.
+ assert.equal(pickLinkStart(spanMid(0.5,1),g,records,2000,133,eligible,new Set()),1);
+ // Mid first edge (lane 1.5) as the head arrives: the head.
+ assert.equal(pickLinkStart(spanMid(0.5,0),g,records,1000,133,eligible,new Set()),0);
+ // Mid second edge as the head arrives: the head is out of lane range
+ // (lane 1 vs a lane-3 tap) and both endpoints are out of window — no claim.
+ assert.equal(pickLinkStart(spanMid(0.5,1),g,records,1000,133,eligible,new Set()),null);
+ // A face tap on the head claims the head and every downstream relay, so
+ // the chain does not break when the finger lifts or traces on.
+ assert.deepEqual(chainRelayTargetsFrom(0,records,eligible,new Set()),[0,1,2]);
+ // From the joint: the joint and the end only — nothing before it.
+ assert.deepEqual(chainRelayTargetsFrom(1,records,eligible,new Set()),[1,2]);
+ // From the end: the end alone.
+ assert.deepEqual(chainRelayTargetsFrom(2,records,eligible,new Set()),[2]);
 });

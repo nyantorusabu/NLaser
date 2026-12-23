@@ -1,4 +1,4 @@
-import {LANE_END,NOTE_HALF_DEPTH,laneX,noteEdges,projectNotePen,visitAuthoredNote} from './playfield.mjs';
+import {ARRIVAL_CLAMP_STAGE,LANE_END,NOTE_HALF_DEPTH,laneX,noteEdges,projectNotePen,visitAuthoredNote} from './playfield.mjs';
 
 import {MAX_EXACT_TOUCH_IDS} from './replay.mjs';
 export {MAX_EXACT_TOUCH_IDS};
@@ -66,7 +66,13 @@ export function jointTargets(id,point,{visible,projection,unit},records,at,windo
 // tap toward the vanishing point, so a far tap on the stroke looks
 // horizontally distant from the head at the line even when it is in the
 // next lane. The horizontal check is a lane check, ignoring height/depth.
-function spanLaneAt(point,projection,[,from,a,to,b]){
+// The tap's parameter f along a link span (0 = `from`, 1 = `to`), solved
+// exactly in screen space. The screen point moves along the segment as f
+// goes 0->1, but not linearly (perspective), so the screen-linear fraction
+// overestimates the lane of a far tap. Solve the rational equation
+// screen = K*(a+b*f)/(az+bz*f) on the longer screen axis (y is flipped:
+// screen y = C - K*(...), so use -y to share the x form).
+function spanFractionAt(point,projection,[,from,a,to,b]){
  const near=Math.max(0,Math.min(a,b)),far=Math.min(Math.max(a,b),LANE_END);
  const at=z=>{
   const f=a===b?0:Math.min(1,Math.max(0,(z-a)/(b-a)));
@@ -75,16 +81,7 @@ function spanLaneAt(point,projection,[,from,a,to,b]){
  const [laneN,heightN]=at(near),[laneF,heightF]=at(far);
  const p0=projection.point([laneX(laneN),.75*heightN,near]);
  const p1=projection.point([laneX(laneF),.75*heightF,far]);
- if(!p0||!p1)return laneN;
- // Recover the tap's parameter f along the stroke exactly. First project
- // the tap onto the screen segment (clamped): a tap past the stroke's far
- // end, or sideways of it, must read as the end, not as a point further
- // along the stroke. Then solve the projective parameter from that
- // on-segment point: the screen point moves along the segment as f goes
- // 0->1, but not linearly (perspective), so the screen-linear fraction
- // overestimates the lane of a far tap. Solve the rational equation
- // screen = K*(a+b*f)/(az+bz*f) on the longer screen axis (y is flipped:
- // screen y = C - K*(...), so use -y to share the x form).
+ if(!p0||!p1)return 0;
  const q0=projection.toCamera([laneX(laneN),.75*heightN,near]);
  const q1=projection.toCamera([laneX(laneF),.75*heightF,far]);
  const dx=p1[0]-p0[0],dy=p1[1]-p0[1],len=dx*dx+dy*dy;
@@ -97,28 +94,56 @@ function spanLaneAt(point,projection,[,from,a,to,b]){
  const denom=az*(c1-c0)+bz*(c1-ct);
  let f=denom===0?0:az*(ct-c0)/denom;
  if(!Number.isFinite(f))f=0;
- f=Math.min(1,Math.max(0,f));
- return laneN+(laneF-laneN)*f;
+ return Math.min(1,Math.max(0,f));
+}
+function spanLaneAt(point,projection,[,from,a,to,b]){
+ const f=spanFractionAt(point,projection,[,from,a,to,b]);
+ return from.lane+(to.lane-from.lane)*f;
 }
 
+// A tap on a link stroke claims the chain member at the tap's position:
+// the span endpoint nearest the tap along the stroke, when that member is
+// inside the timing window and an unhandled candidate. The tap time decides
+// its grade, the geometry only decides the claim. The chain's start point
+// is also a candidate (a tap anywhere on the stroke near the head's time
+// claims the head, as before): the member nearest in time to the tap wins,
+// so an early tap on a later segment still claims the head, while a tap
+// that lands mid-segment as that member arrives claims that member —
+// tracing the stroke registers the link instead of missing every relay.
+// A tap on a stroke whose members are all outside the timing window
+// claims nothing.
 export function pickLinkStart(point,{projection,unit,spans},records,t,window,eligible,reserved,slot=NOTE_TOUCH_SLOT){
  let best=null,bestDt=Infinity;
+ const consider=(member)=>{
+  if(!member||reserved.has(member.index)||!eligible(member.index))return;
+  const dt=Math.abs(member.time-t);
+  if(dt>window||dt>=bestDt)return;
+  best=member.index;bestDt=dt;
+ };
  for(const span of spans??[]){
   if(strokeDistance(point,projection,unit,span,slot)===Infinity)continue;
-  const [,first]=span,head=records[first.chainHead??first.chain];
-  if(!head||reserved.has(head.index)||!eligible(head.index))continue;
-  const dt=Math.abs(head.time-t);
-  if(dt>window||dt>=bestDt)continue;
-  // Horizontal range is a lane check, ignoring height/depth: the tap's
-  // lane along the stroke must fall inside the head's lane span at the
-  // line, widened by the finger slot (stage units; one lane is 50).
-  // Screen pixels are the wrong axis here — perspective compresses a far
-  // tap toward the vanishing point, so a far tap on the stroke looks
-  // horizontally distant from the head even when it is in the next lane.
-  const [lo,hi]=noteEdges(head.lane,head.width);
-  const x=laneX(spanLaneAt(point,projection,span));
-  if(x<lo-slot||x>hi+slot)continue;
-  best=head.index;bestDt=dt;
+  const [,first,,second]=span,head=records[first.chainHead??first.chain];
+  if(head&&!reserved.has(head.index)&&eligible(head.index)){
+   const dt=Math.abs(head.time-t);
+   if(dt<=window){
+    // Horizontal range is a lane check, ignoring height/depth: the tap's
+    // lane along the stroke must fall inside the head's lane span at the
+    // line, widened by the finger slot (stage units; one lane is 50).
+    // Screen pixels are the wrong axis here — perspective compresses a far
+    // tap toward the vanishing point, so a far tap on the stroke looks
+    // horizontally distant from the head even when it is in the next lane.
+    const [lo,hi]=noteEdges(head.lane,head.width);
+    const x=laneX(spanLaneAt(point,projection,span));
+    if(x>=lo-slot&&x<=hi+slot)consider(head);
+   }
+  }
+  // The members adjacent to the tap along this span: either endpoint is a
+  // valid claim when it is inside the timing window, and the one nearest
+  // in time to the tap is the note the player is hitting now. (A tap
+  // midway along a segment must claim the in-window endpoint, not the
+  // out-of-window one the tap's parameter happens to sit nearer.)
+  consider(first);
+  consider(second);
  }
  return best;
 }
@@ -138,6 +163,24 @@ export function chainRelayTargets(headId,records,eligible,reserved){
  // tap claimed the stroke. (The end is not flagged `joint` — a joint is
  // hasNext && hasPrev — so filter on hasPrev, not on joint.)
  const members=records.filter(n=>n.chain===head.chain&&n.index!==headId&&n.hasPrev&&!reserved.has(n.index)&&eligible(n.index));
+ members.sort((a,b)=>(a.time??0)-(b.time??0));
+ for(const n of members){
+  if(out.length>=MAX_EXACT_TOUCH_IDS)break;
+  out.push(n.index);
+ }
+ return out;
+}
+
+// The same relay claim starting from any chain member, not just the head:
+// the member itself plus every downstream member (later in time, joints
+// AND the chain end), in time order. A face tap on a chain member claims
+// its relays with it, so the chain does not break the moment the finger
+// lifts or traces on — the head is only the special case where every
+// member is downstream.
+export function chainRelayTargetsFrom(startId,records,eligible,reserved){
+ const start=records[startId],out=[startId];
+ if(!start||start.chain===undefined)return out;
+ const members=records.filter(n=>n.chain===start.chain&&n.index!==startId&&n.hasPrev&&(n.time??0)>=(start.time??0)&&!reserved.has(n.index)&&eligible(n.index));
  members.sort((a,b)=>(a.time??0)-(b.time??0));
  for(const n of members){
   if(out.length>=MAX_EXACT_TOUCH_IDS)break;
@@ -203,7 +246,7 @@ export function hitProjectedNote(point,projection,unit,note,depth,slot=0){
  return hit;
 }
 
-export function pickProjectedNote(point,{projection,unit,visible},t,window,eligible,reserved,slot=NOTE_TOUCH_SLOT,line=false){
+export function pickProjectedNote(point,{projection,unit,visible,h},t,window,eligible,reserved,slot=NOTE_TOUCH_SLOT,line=false){
  const pick=margin=>{
   let id=null,delta=Infinity;
   // Back-to-front paint order: the later-painted note wins an exact timing tie.
@@ -215,6 +258,21 @@ export function pickProjectedNote(point,{projection,unit,visible},t,window,eligi
    // than ~10 ms early, so testing only the airborne face makes the line
    // unpressable. Held contacts keep the airborne test only (see below).
    if(hitProjectedNote(point,projection,unit,note,z,note.joint?margin*JOINT_TOUCH_SLOT/NOTE_TOUCH_SLOT:margin)||line&&z!==0&&hitProjectedNote(point,projection,unit,note,0,note.joint?margin*JOINT_TOUCH_SLOT/NOTE_TOUCH_SLOT:margin)){id=note.index;delta=dt;}
+   // A very high note's arrival (depth 0) projects above the screen, so
+   // its face and its line position are both untappable at the arrival
+   // time — the note can only be hit early, while its face is still on
+   // screen. The arrival indicator is clamped to the top edge (see
+   // paintNotePenClamped), so a tap at that clamped arrival — the note's
+   // lane, at the top edge — claims the note, as long as the position
+   // matches. Only in the slotted pass: the exact pass needs a real hit.
+   if(margin>0&&id===null){
+    const arrival=projection.point([laneX(note.lane),note.height*.75,0]);
+    if(arrival&&arrival[1]<0){
+     const reach=margin*unit*(note.joint?JOINT_TOUCH_SLOT/NOTE_TOUCH_SLOT:1);
+     const dx=point[0]-arrival[0],dy=point[1]-ARRIVAL_CLAMP_STAGE*unit;
+     if(dx*dx+dy*dy<=reach*reach){id=note.index;delta=dt;}
+    }
+   }
   }
   return id;
  };

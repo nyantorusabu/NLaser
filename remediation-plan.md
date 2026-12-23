@@ -162,6 +162,61 @@
   the clean d8e8b87 baseline). Published as c6cac23's successor via the NHub
   pin to game.nyaitter.jp/play/013/. Real-device feel of mid-link taps and
   camera-event play still to confirm by a real-device playtest.
+- Follow-up (user, 2026-12-23 17:55 JST, two real-device videos, ライアーダンサー
+  NORMAL, landscape 2340×1080): on a real phone the v4 fix did NOT hold —
+  taps that visibly land on a link note still come back Miss, and the combo
+  resets while the finger traces the link art. Reproduced in headless
+  Chromium (CDP touch, same song/chart, probe v3): the v4 stroke tap works
+  only when it lands on the stroke near the head; a FACE tap on the head
+  claimed the head alone (pending [head]), so the whole chain missed the
+  moment the finger lifted or traced on (V3-A/C/D: head JUST, every relay
+  MISS source 3), and a tap that lands mid-segment claimed nothing
+  (`pickLinkStart` only ever claimed the head, and only inside the head's
+  lane range). Two more defects in the same area: (1) air-note arrival
+  display — the arrival indicator of a note floated very high is drawn
+  off-screen, so the player has no position to tap; (2) very high notes
+  (height ~220) cannot be hit at the arrival time at all — the arrival
+  projects to y=-16, above the screen, and the face is only on-screen
+  early in the window (dt<=-40 ms).
+- Follow-up fix: (a) `pickLinkStart` now claims the chain member at the
+  tap's position — either endpoint of the touched span, nearest in time
+  to the tap — as well as the head (v4 behaviour kept); the member
+  nearest in time wins. (b) A face tap on any chain member now claims
+  that member and its downstream relays (`chainRelayTargetsFrom`: member
+  + all later members with hasPrev, joints AND the chain end), so one tap
+  on the head registers the whole chain and it completes JUST even after
+  the finger lifts. (c) Very high notes: the arrival indicator is clamped
+  to the top edge (`paintNotePenClamped`, `ARRIVAL_CLAMP_STAGE=6` stage
+  units) so it stays visible, and the pick tests a tap against that same
+  clamped arrival point — a tap at the note's lane at the top edge claims
+  it. Windows (66/100/133 ms) and scoring unchanged. The pick/score
+  window asymmetry (a tap at |dt| in (100,133] ms is claimed and then
+  immediately MISSED for a head, silently dropped for a joint) is a known
+  remaining asymmetry, left as-is: the video's Misses are dominated by
+  the link problem, not the 100–133 ms band.
+- Measured after the follow-up (probe v3, CDP touch, landscape
+  2340×1080, ライアーダンサー NORMAL): V3-A face-tap-head-lift 11/11
+  JUST (was: head JUST, 10 relays MISS), V3-B stroke-tap 9/9 JUST
+  (v4 behaviour preserved), V3-C trace-mid-segment 11/11 JUST (was: head
+  JUST, 10 relays MISS — the video scenario), V3-D trace-to-joint-face
+  9/9 JUST (was: head JUST, 8 relays MISS), V3-E/F/G high non-linked
+  notes still JUST (no regression). High-note probe: a tap at the clamped
+  arrival (1255,18) of a height-220 note scores JUST (was: no claim);
+  the clamped outline draws at the top edge (unit test of
+  `paintNotePenClamped`: arrival (1255,-16) → pen (1093,18)–(1407,35)).
+  Tests: cargo 37/37, node note-touch 11/11 (1 new test: mid-segment
+  member claim + `chainRelayTargetsFrom`), ranked-score + judge-display
+  19/19, full node suite 745 tests, 555 pass, 3 fail, 187 skipped — the
+  3 fails are the known pre-existing set (song-audio-grouping ×2,
+  full-picker-design-browser import). Defect 1 (air-note arrival
+  indicator jerkiness): no quantization found in the indicator math —
+  the chart clock and the camera interpolation are both continuous and
+  the draw runs every rAF, and the face's expected motion is smooth
+  (perspective acceleration near the line, same as the original) — the
+  jerk on the device is frame pacing under load (screen recording +
+  touch overlay + game); the clamped arrival (c) also gives the player a
+  stable visible target. A real-device end-to-end playthrough by the user
+  is still the remaining confirmation.
 - Root-cause review required, cross-checked against the code dive:
   joint pickup is bound by the visible set (`refreshNoteTouchView()` only
   adds `z===null` joints at depth 0) and by Rust's half-frame condition
