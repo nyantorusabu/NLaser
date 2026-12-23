@@ -1158,6 +1158,24 @@ const unlockTitleAudio=event=>{
 };
 document.addEventListener('pointerdown',unlockTitleAudio,{capture:true});
 document.addEventListener('keydown',unlockTitleAudio,{capture:true});
+// Tap-through guard: a touch that starts on one screen must not activate a
+// control on another. When a pointerdown changes the phase (e.g. the play
+// back arrow returns to the picker), the touchstart target (.field) is hidden
+// by CSS while the finger is still down, and Chrome retargets the synthesized
+// click to the element now under the finger — the picker gear sits at the
+// same top-left spot, so Settings opened on its own. Record the phase at
+// pointerdown; drop pointer clicks whose down belonged to another phase.
+// Keyboard/AT clicks (detail 0) and programmatic clicks carry no pointerdown
+// and are never dropped. The record is consumed by the click itself, so a
+// later click always answers for its own pointerdown.
+let tapThroughDown=null;
+document.addEventListener('pointerdown',()=>{tapThroughDown={phase:document.body.dataset.phase};},true);
+document.addEventListener('pointercancel',()=>{tapThroughDown=null;},true);
+document.addEventListener('click',e=>{
+  const down=tapThroughDown;tapThroughDown=null;
+  if(!down||!e.detail)return;
+  if(down.phase!==document.body.dataset.phase){e.preventDefault();e.stopPropagation();}
+},true);
 if(document.addEventListener)bindSfxControls(document,{
  prepare:()=>{void ensureAudio().catch(()=>{});},play:playSfx,
 });

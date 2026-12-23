@@ -2068,3 +2068,80 @@ egress proxy (banner-exchange timeout, retried 2026-12-23 ~18:00 JST).
 Publish: none. No game code changed, so the NHub pin and the deploy
 were deliberately not touched; live stays at gameCommit 053c7a8,
 `/play/013/` HTTP 200 (checked 2026-12-23 ~18:00 JST).
+## Tap-through — held touch on the play back arrow opens Settings on return (2026-12-23 17:55 JST)
+
+### Symptom (user report, real phone video)
+User 2026-12-23 17:55 JST: "戻った時に勢い余って設定が開く問題" — when
+returning from play, leftover momentum opens Settings by accident. Video 2
+(13 s, real phone, landscape 2340x1080,
+`workspace/user/media_library/video/ae/ae15c33550ceafb8ba36b8f47dc54606b1da44c51605a0a147245c803c2372c6.mp4`,
+touch debug overlay X/Y/Xv/Yv/pressure/size) shows it twice: ~4.2 s and
+~8.7 s. Frame-by-frame (30 fps extracts in /tmp, since wiped): at 4.17 s
+the finger is down on the play back arrow (top-left, P: 1/1, Prs: 1.0,
+X: 972.2 Y: 193.6 in the overlay's portrait coordinates, drawn circle on
+the arrow); at 4.20 s the same touch is still down, same coordinates,
+finger never lifted — but the screen is already the Maps list and the
+circle is now on the settings gear at the same top-left spot. Settings
+opens on the lift. Second incident identical (touch at X: 950.0
+Y: 204.5 on the back arrow, then Maps, then Settings).
+
+### Root cause — click retargeting across a phase change, not scroll momentum
+No JS velocity/momentum state exists in the picker or app (grep for
+velocity/momentum/inertia/fling: no hits); native list momentum dies when
+the list hides. The mechanism is the classic tap-through:
+1. Play: `canvas` `pointerdown` on the back arrow calls `leavePlay()`
+   (`web/app.mjs:386`) synchronously → `showAll()` → `setPhase('songs')`.
+2. `body[data-phase=songs] .field{display:none}` (`web/style.css:25`)
+   hides the touchstart target (`#canvas` in `#game-field`) while the
+   finger is still down.
+3. The picker appears; the gear DOM button `#picker-settings`
+   (`web/index.html:54`, click → `openSettings`, `web/app.mjs:3576`)
+   is now under the still-held finger at the same top-left spot.
+4. On lift, Chrome synthesizes the `click` on the element under the
+   finger — the gear — even though pointerdown/pointerup/touchstart/
+   touchend all targeted the canvas (the canvas `pointerdown` handler's
+   `preventDefault()` does not suppress this retargeted click).
+Reproduced in headless Chromium before the fix
+(`tools/tap-through-browser.test.mjs`, CDP touchStart → 150 ms hold →
+touchEnd at the back-arrow point, landscape 1170x540): events
+`pointerdown canvas, touchstart canvas, pointerup canvas, touchend
+canvas, click picker-settings`; phase ended `settings` instead of
+`songs`. The back-arrow point (270, 45) is inside the gear box
+(225, 0, 90x75).
+
+### Fix — tap-through guard in `web/app.mjs` (18 lines)
+Document-level capture-phase guard next to the `unlockTitleAudio`
+listeners: record `document.body.dataset.phase` at every `pointerdown`;
+on `click`, drop the click (preventDefault + stopPropagation) when the
+pointerdown belonged to a different phase. Keyboard/AT clicks
+(`detail` 0) and programmatic clicks carry no pointerdown and are never
+dropped; the record is consumed by the click itself, so each click
+answers for its own pointerdown. `pointercancel` clears the record. This
+protects every control, not just the gear — any touch-up belonging to a
+pre-transition gesture can no longer activate a post-transition control.
+The gear itself is not moved and its hit area is unchanged. No momentum
+state needed cancelling: none exists.
+
+### Verification
+- `tools/tap-through-browser.test.mjs` (new): before fix, phase
+  `settings` (FAIL, reproduced); after fix, phase stays `songs`,
+  Settings stays hidden, and a normal tap on the gear still opens
+  Settings (PASS, Chromium; WPE WebKit skipped, no path here).
+- Targeted node subsets (picker-stage, picker-all-maps, transitions,
+  title-landing): 18 pass / 0 fail / 4 skipped.
+- Full node suite: 744 tests / 503 pass / 4 fail / 237 skipped — the 4
+  are the known pre-existing set (core.test shipped-index, an artifact
+  of the hand-assembled dist without RELASER_REFERENCE; full-picker-design
+  browser import of the uncommitted `settings-canvas-helper.mjs`;
+  song-audio-grouping x2). No new failures.
+- Browser spot checks: picker-exit-browser PASS; pause-browser and
+  original-picker-sort FAIL identically with and without this change
+  (verified by stashing the fix and re-running): both fail at a
+  `getByRole` exact-name lookup because the row buttons' accessible
+  name is e.g. `Pause Test NORMAL 3 pause.sb3`, not the bare title —
+  a pre-existing selector/environment issue, before any interaction
+  the guard could affect.
+- Oracle cargo/build re-verification owed: `ssh-2.nyaitter.jp` still
+  unreachable via the egress proxy (retried this task). Cover: the
+  change is JS-only in `web/app.mjs` (no Rust touched); the NHub deploy
+  run builds with the real WASM toolchain and passed.
