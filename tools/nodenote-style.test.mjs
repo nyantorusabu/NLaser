@@ -96,10 +96,12 @@ test('in-screen play window keeps its frame and buttons inside the 480x360 plane
 
 test('nodenote select screens gain a search row; the difficulty screen does not',()=>{
  const songs=pickerLayout(480,360,'scratch','songs',false,'nodenote');
- assert.deepEqual(songs.controls['picker-search'],[111,11,303,28]);
+ // The field runs the full list width now: the sort tab left the
+ // top-right corner for the rail (2026-12-23 voice decision).
+ assert.deepEqual(songs.controls['picker-search'],[111,11,349,28]);
  assert.equal(songs.top,47);assert.equal(songs.first,73);
  const packs=pickerLayout(480,360,'scratch','packs',false,'nodenote');
- assert.deepEqual(packs.controls['picker-search'],[111,11,303,28]);
+ assert.deepEqual(packs.controls['picker-search'],[111,11,349,28]);
  const difficulty=pickerLayout(480,360,'scratch','difficulty',false,'nodenote');
  assert.equal(Object.hasOwn(difficulty.controls,'picker-search'),false);
  assert.equal(difficulty.top,11);assert.equal(difficulty.first,37);
@@ -113,7 +115,7 @@ test('picker draws the search field and the difficulty spanner on hover',()=>{
  const layout=pickerLayout(480,360,'scratch','songs',false,'nodenote');
  drawPicker(ctx,layout,{offset:'+350',scroll:0,focus:'',selected:-1,hovered:-1,uiStyle:'nodenote',
   rows:[{name:'START!',level:'–'},{name:'MODをつくろう',level:'–'}],pickerArt:true});
- assert.ok(ops.some(([op,x,y,w,h])=>op==='fillRect'&&x===111&&y===11&&w===303&&h===28),
+ assert.ok(ops.some(([op,x,y,w,h])=>op==='fillRect'&&x===111&&y===11&&w===349&&h===28),
   'search field white rect');
  const hovered=recordingCtx();
  const dLayout=pickerLayout(480,360,'scratch','difficulty',false,'nodenote');

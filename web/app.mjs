@@ -147,6 +147,7 @@ function refreshPickerSearch(){
 const pickerSearchActive=()=>pickerSearchQuery&&document.body.dataset.uiStyle==='nodenote';
 const pickerSortType=el('picker-sort-type'),pickerSortOrder=el('picker-sort-order');
 const pickerFilter=el('picker-filter');
+const pickerPacks=el('picker-packs');
 // Unified FILTER state: Pack / difficulty / level / kind. Empty set = no filter.
 const allFilter=new Set(),allDifficultyFilter=new Set(),allLevelFilter=new Set(),allTypeFilter=new Set();
 let filterDraft=null,filterModel=null;
@@ -2198,7 +2199,6 @@ function addPickerInfo(button,onInfo,label='情報を編集'){
 // ---- Picker EDIT-mode info dialogs (song / difficulty metadata) ------------
 const pickerInfoDialog=el('picker-info-dialog'),pickerInfoForm=el('picker-info-form'),pickerInfoTitle=el('picker-info-title');
 const pickerInfoFields=el('picker-info-fields'),pickerInfoMessage=el('picker-info-message'),pickerInfoDuplicate=el('picker-info-duplicate');
-const pickerSongInfoBtn=el('picker-song-info');
 function infoField(label,id,value,attrs={}){
  const wrap=document.createElement('label');
  wrap.textContent=label;
@@ -2366,10 +2366,6 @@ el('picker-info-save')?.addEventListener('click',()=>void savePickerInfo());
 el('picker-info-cancel')?.addEventListener('click',()=>closePickerInfo());
 pickerInfoDuplicate?.addEventListener('click',()=>void duplicatePickerInfo());
 pickerInfoDialog?.addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();closePickerInfo();}});
-pickerSongInfoBtn?.addEventListener('click',()=>{
- if(!editMode||phase!=='difficulty'||!browsing)return;
- openPickerInfo(browsing,browsing.charts[0],'song');
-});
 function showPicker(heading,buttons,step,from=phase,focusTarget=pickTitle,scrollKey=null){
   ++selectionGeneration;
   clearPickerLoading();
@@ -2377,7 +2373,6 @@ function showPicker(heading,buttons,step,from=phase,focusTarget=pickTitle,scroll
   // scroll listener covers normal scrolling, this covers an immediate switch.
   rememberPickerScroll();
   if(pickerEdit)pickerEdit.hidden=false;
-  if(pickerSongInfoBtn)pickerSongInfoBtn.hidden=!(editMode&&step==='difficulty');
   change('');
   pickTitle.textContent=heading;
   pickList.setAttribute('aria-label',({packs:'Package一覧',songs:allOpen?'すべてのMap':'曲一覧',difficulty:'Map一覧'})[step]);
@@ -2400,6 +2395,8 @@ function showPicker(heading,buttons,step,from=phase,focusTarget=pickTitle,scroll
     pickerSortOrder.setAttribute('aria-label','並び順の方向: '+(sort.order==='min'?'昇順':'降順'));
    }
   }
+  // Pack rail chip (2026-12-23 voice decision): songs and difficulty only.
+  if(pickerPacks)pickerPacks.hidden=!(step==='songs'||step==='difficulty');
   setPhase(step);
   const picker=el('song-picker');picker.hidden=false;
   beginPickerEntry?.(step,from);
@@ -2661,6 +2658,14 @@ function sortPicker(kind,button){
 }
 pickerSortType?.addEventListener('click',()=>sortPicker('type',pickerSortType));
 pickerSortOrder?.addEventListener('click',()=>sortPicker('order',pickerSortOrder));
+// Pack manager from the left rail (2026-12-23 voice decision): the same
+// showPacks opening the Settings Pack entry uses, from songs or difficulty.
+pickerPacks?.addEventListener('click',()=>{
+ if(phase!=='songs'&&phase!=='difficulty'||pendingPickerLaunch||beginPickerEntry?.betweenBusy?.())return;
+ rememberPickerScroll();
+ const open=()=>showPacks(activePack);
+ if(!beginPickerEntry?.between?.('packs',null,open))open();
+});
 function leavePicker(){
   ++selectionGeneration;
   clearPickerLoading();

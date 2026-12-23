@@ -104,8 +104,8 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' chooses same-title M
   assert.ok((await page.evaluate(()=>window.editorAudio)).some(f=>Math.abs(f.duration-.5)<.02&&f.timing>0));
   await tap('プレイを終了して戻る');await phase('songs');
   assert.equal(await button(z).evaluate(b=>document.activeElement===b),true);
-  // 'Pack一覧' was removed in WIP① and no UI path from ALL reaches the
-  // packs list now (B1: no return route from song select either), so the
-  // packs-list tail of this test cannot run in ALL mode.
+  // The packs-list tail of this test is not exercised in ALL mode; the
+  // left-rail Pack chip (2026-12-23 voice decision) now provides that path
+  // from ALL, and its layout is covered by the picker-stage layout test.
   assert.deepEqual(problems,[]);
 });

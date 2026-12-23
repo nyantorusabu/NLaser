@@ -7,6 +7,7 @@ import {pathToFileURL} from 'node:url';
 import {fixtureOriginal,withBootFixtureAudio} from './original-pack.mjs';
 import {parseProject} from '../web/charts.mjs';
 import {routeScratchFixtureAudio} from './scratch-audio-fixture.mjs';
+import {tapSettingsControl,tapSettingsRow,settingsRow,neSettings} from './settings-canvas-helper.mjs';
 
 const deps=process.env.RELASER_BROWSER_DEPS,wpe=process.env.RELASER_WEBKIT_PATH;
 const catalogue=withBootFixtureAudio(parseProject({targets:[{isStage:true,lists:{a:['譜面データ/charts',[
@@ -64,29 +65,33 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' preserves original p
  // WS1: no header and no back plate anywhere on the picker. The point that
  // used to be the back plate (40,52) now hits no button at all.
  assert.equal(await page.evaluate(([x,y])=>document.elementFromPoint(x,y)?.closest('button')?.id,[40,52]),undefined);
- // FILTER lives in the list footer (B3): below the sort chip, at the bottom.
+ // FILTER and sort live in the left rail (2026-12-23 voice decision,
+ // supersedes B3): FILTER above sort, both left of the list, none floating.
  const sortBox=await page.locator('#picker-sort-type').boundingBox(),filterBox=await page.locator('#picker-filter').boundingBox(),canvasBox=await canvas.boundingBox();
  assert.ok(filterBox&&sortBox&&canvasBox);
- assert.ok(filterBox.y>sortBox.y+sortBox.height);
+ assert.ok(filterBox.y+filterBox.height<=sortBox.y);
+ assert.ok(filterBox.x+filterBox.width<=canvasBox.x+canvasBox.width/2);
+ assert.ok(sortBox.x+sortBox.width<=canvasBox.x+canvasBox.width/2);
  assert.ok(filterBox.y+filterBox.height<=canvasBox.y+canvasBox.height+1);
  // Samples are stage units. The original slopes into the vertical rail over
- // several pixels. The white sort face has gray backing above, below and left.
+ // several pixels. The sort chip left the top-right corner for the rail, so
+ // the corner now shows the first row's capsule (blue) to the scroll rail.
  // The rail starts at the original's height: (2,111) is white under the
  // original's round-capped strokes, blue under the old angular polygon.
- const [outside,inside,vertical,grayLeft,grayBelow,face,railStart]=await rgb([[87,142],[79,142],[85,154],[422,24],[427,31],[426,26],[2,111]]);
+ const [outside,inside,vertical,cornerA,cornerB,cornerC,railStart]=await rgb([[87,142],[79,142],[85,154],[422,24],[427,31],[426,26],[2,111]]);
  assert.deepEqual(railStart,[255,255,255]);
  assert.deepEqual(outside,[255,255,255]);
  assert.deepEqual(inside,[170,204,255]);
  assert.deepEqual(vertical,[170,204,255]);
- assert.deepEqual(grayLeft,[170,170,170]);
- assert.deepEqual(grayBelow,[170,170,170]);
- assert.deepEqual(face,[255,255,255]);
+ assert.deepEqual(cornerA,[170,204,255]);
+ assert.deepEqual(cornerB,[170,204,255]);
+ assert.deepEqual(cornerC,[170,204,255]);
  // Option is 60×50, centred at (30,25); in the old 55×55 box this blue-gray
  // plate point activated the Back header and lost the selected package.
  const edge=await canvas.evaluate(c=>{const b=c.getBoundingClientRect(),u=Math.min(b.width/480,b.height/360);
   return [b.x+58*u,b.y+12*u,b.x+40*u,b.y+52*u];});
  assert.equal(await page.evaluate(([x,y])=>document.elementFromPoint(x,y)?.closest('button')?.id,edge),'picker-settings');
- await page.touchscreen.tap(edge[0],edge[1]);await phase('settings');await page.locator('#settings-close').tap();await phase('songs');
+ await page.touchscreen.tap(edge[0],edge[1]);await phase('settings');await tapSettingsControl(page,'settings-close');await phase('songs');
  await page.waitForFunction(()=>window.editAngle===0);
  const edit=btn('EDIT'),box=await edit.boundingBox();
  assert.ok(box);
@@ -117,16 +122,17 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' preserves original p
   await page.setViewportSize({width,height});
   return page.evaluate(async({width,height,scratch})=>{
    const scale=Math.min(width/480,height/360),wantW=scratch?480*scale:width;
-   const root=document.querySelector('.settings-stage'),last=document.querySelector('#settings-resources');
-   const end=()=>last.getBoundingClientRect().right;
+   const canvas=document.getElementById('settings-canvas'),box=canvas.getBoundingClientRect();
+   const end=()=>{const c=canvas.__neSettings?.controls['settings-resources'];return c?box.x+c.x+c.width:0;};
    for(let i=0;i<25&&Math.abs(end()-(width+wantW)/2+11*scale)>.4;i++)
     await new Promise(requestAnimationFrame);
-   const rootBox=root.getBoundingClientRect();
    const x=scratch?(width-wantW)/2:0;
-   const rect=e=>{const b=e.getBoundingClientRect();return [(b.left-x)/scale,b.width/scale,b.height/scale];};
-   return {right:(end()-x)/scale,modeRight:(document.querySelector('#option-mode-native').getBoundingClientRect().right-x)/scale,
-    tabs:[...document.querySelectorAll('.settings-nav button')].map(rect),
-    key:rect(document.querySelector('#rebind-1')),width:rootBox.width};
+   const rect=c=>[(box.x+c.x-x)/scale,c.width/scale,c.height/scale];
+   const state=canvas.__neSettings;
+   const tabIds=['settings-screen','settings-touch','settings-display','settings-system','settings-files','settings-ui-style','settings-account','settings-resources'];
+   return {right:(end()-x)/scale,modeRight:rect(state.controls['option-mode-native'])[0]+rect(state.controls['option-mode-native'])[1],
+    tabs:tabIds.map(id=>rect(state.controls[id])),
+    key:rect(state.controls['rebind-1']),width:box.width};
   },{width,height,scratch});
  }
  const wide=await measure(1280,720),half=await measure(640,360);
@@ -135,17 +141,17 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' preserves original p
  assert.deepEqual(wide.key,half.key);
  assert.ok(wide.tabs.length>1&&wide.tabs.every((r,i)=>r.every((v,j)=>Math.abs(v-half.tabs[i][j])<.1)));
  await measure(1280,720);await shot('settings-full-wide');
- await btn('タッチ').tap();assert.equal(await btn('タッチ').getAttribute('aria-pressed'),'true');
- await btn('画面').tap();await page.locator('#option-mode-scratch').tap();
+ await tapSettingsControl(page,'settings-touch');assert.equal(await neSettings(page).then(s=>s.tab),'settings-touch');
+ await tapSettingsControl(page,'settings-screen');await tapSettingsControl(page,'option-mode-scratch');
  await page.waitForFunction(()=>document.body.dataset.screenMode==='scratch');
  const fixed=await measure(1280,720,true);
  assert.ok(Math.abs(fixed.right-469)<.2&&Math.abs(fixed.modeRight-469)<.2);
  await shot('settings-4x3-wide');
- await page.locator('#settings-account').tap();
- assert.equal(await page.locator('#settings-account').getAttribute('aria-pressed'),'true');
- await page.locator('#settings-account-panel').waitFor({state:'visible'});
- await page.locator('#settings-resources').tap();
- assert.equal(await page.locator('#settings-resources').getAttribute('aria-pressed'),'true');
- await page.locator('#settings-resources-panel').waitFor({state:'visible'});
+ await tapSettingsControl(page,'settings-account');
+ assert.equal((await neSettings(page)).tab,'settings-account');
+ assert.ok(await settingsRow(page,'account-status'),'account tab shows its status row');
+ await tapSettingsControl(page,'settings-resources');
+ assert.equal((await neSettings(page)).tab,'settings-resources');
+ assert.ok(await settingsRow(page,'cache-description'),'resources tab shows its cache row');
  assert.deepEqual(errors,[]);
 });

@@ -138,11 +138,16 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' starts the editor re
  if(await page.getByRole('button',{name:'保存せずに戻る',exact:true}).isVisible().catch(()=>false))await tap('保存せずに戻る');
  const editToggle=btn('EDIT');
  if(await editToggle.getAttribute('aria-pressed')!=='true')await editToggle.tap();
- await btn('曲情報を編集').tap();
+ // The 曲情報 button is gone (2026-12-23 voice decision): the offset edit
+ // now goes through the song row's i-mark, reached by going back to the
+ // list with Escape (the difficulty header back lands on the same view).
+ await page.keyboard.press('Escape');await phase('songs');
+ await page.locator('#pick-list>button',{hasText:title}).locator('.pick-info').tap();
  const infoDlg=page.locator('#picker-info-dialog');await infoDlg.waitFor({state:'visible'});
  await page.locator('#picker-info-offset-input').fill('-260');
  await page.locator('#picker-info-save').click();
  await infoDlg.waitFor({state:'hidden'});
+ await tap(title);await phase('difficulty');
  await page.getByRole('button',{name:/^EASY\b/i}).first().tap();await phase('editor');
  await setEditStyle(page,'re013');
  await field.focus();

@@ -26,13 +26,15 @@ test('sorting cycles keep song and difficulty order while ALL offers Pack order 
  assert.equal(nextPickerSortType('all','name'),'pack');
  assert.equal(nextPickerSortType('all','pack'),'ID');
  assert.equal(pickerLayout(390,760,'native','songs').controls['picker-filter'],undefined);
- assert.equal(pickerLayout(390,760,'native','songs').controls['picker-packs'],undefined);
+ assert.deepEqual(pickerLayout(390,760,'native','songs').controls['picker-packs'],[4,368,100,32]);
  const L=pickerLayout(390,760,'native','songs',true);
- // FILTER sits in the list footer, so its y depends on the stage height;
- // each layout gets its own expected footer value, below the sort chip.
- assert.deepEqual(L.controls['picker-filter'],[L.right-96,L.height-30,96,20]);
- assert.deepEqual(pickerLayout(480,360,'scratch','songs',true).controls['picker-filter'],[364,330,96,20]);
- assert.equal(L.controls['picker-packs'],undefined);
- assert.ok(L.controls['picker-filter'][1]>L.controls['picker-sort-type'][1]+20);
- assert.ok(L.controls['picker-filter'][1]+20<=L.height-10);
+ // FILTER, sort and Pack stack in the left rail (2026-12-23 voice
+ // decision, supersedes B3): FILTER above sort above Pack, each clear of
+ // the next, and the stack ends well before the EDIT disk.
+ assert.deepEqual(L.controls['picker-filter'],[4,280,100,32]);
+ assert.deepEqual(L.controls['picker-sort-type'],[4,324,48,32]);
+ assert.deepEqual(pickerLayout(480,360,'scratch','songs',true).controls['picker-filter'],[36,60,70,24]);
+ assert.ok(L.controls['picker-filter'][1]+32<=L.controls['picker-sort-type'][1]);
+ assert.ok(L.controls['picker-sort-type'][1]+32<=L.controls['picker-packs'][1]);
+ assert.ok(L.controls['picker-packs'][1]+32<=L.height-90);
 });

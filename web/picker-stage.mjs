@@ -129,18 +129,25 @@ export function pickerLayout(w,h,mode,phase,isAll=false,uiStyle='nelaser'){
   controls:{
    // NODENOTE search row: the real select panel's Search section, as one
    // field across the list (title / author / level terms). The sort tab
-   // keeps the top-right corner, so the field stops 46 units short of it.
-   ...(hasSearch?{'picker-search':[edge+LEFT,11,right-edge-LEFT-46,28]}:{}),
-   // Sort stays at the original rightBar position, now inside the list
-   // area instead of a header row; the white chip is the original's
-   // 50x20 rect centred (450,20).
-   ...((isDifficulty||isSongs)?{
-    'picker-sort-type':[right-35,10,30,20],'picker-sort-order':[right-5,10,20,20]}:{}),
-   // FILTER (Ne:Laser-only, the original has none) sits in the list
-   // footer, below the rows, together with sort (B3: inside the list).
-   ...(isAll?{'picker-filter':[right-96,height-30,96,20]}:{}),
+   // left the top-right corner for the rail (2026-12-23 voice decision),
+   // so the field runs the full list width now.
+   ...(hasSearch?{'picker-search':[edge+LEFT,11,right-edge-LEFT,28]}:{}),
+   // Left rail, 2026-12-23 voice decision (supersedes B3): the FILTER chip
+   // and the sort chips move off the list into the rail — the top-right
+   // sort buttons are too hard to tap on a phone — and the Pack manager
+   // gets a rail icon beside history for the same reason. Roomy stages
+   // (portrait Full) stack them below PRACTICE in the empty band before
+   // the EDIT disk, centres 44 apart so each 44px coarse target just
+   // touches the next; short stages (360 tall) use the free gaps beside
+   // history and above SKIP INTRO, at visual size (no centred 44px
+   // expansion there — the gaps are too tight for it). Both skins share
+   // these rects.
+   ...(height>=500
+    ?{...(isAll?{'picker-filter':[4,280,100,32]}:{}),
+      ...((isDifficulty||isSongs)?{'picker-sort-type':[4,324,48,32],'picker-sort-order':[56,324,48,32],'picker-packs':[4,368,100,32]}:{})}
+    :{...(isAll?{'picker-filter':[36,60,70,24]}:{}),
+      ...((isDifficulty||isSongs)?{'picker-sort-type':[4,172,48,22],'picker-sort-order':[56,172,48,22],'picker-packs':[36,88,70,24]}:{})}),
    'picker-edit':[0,Math.max(0,height-90),110,90],
-   ...(isDifficulty?{'picker-song-info':[4,116,80,32]}:{}),
    // 2.17 MENU.draw.leftBar/o|: centre (30,25), size 60×50. The flat skin owns its full rectangular plate.
    'picker-settings':uiStyle==='nodenote'?[0,0,62,58]:[0,0,60,50],
    // Original MENU.draw.leftBar pi: AUTO easyButton centre (x+60,y+60) with
@@ -342,13 +349,6 @@ export function drawPicker(ctx,L,state){
   text(ctx,state.editMode?'ON':'OFF',44,height-10,14,60,'center',nodeInk);
   if(state.focus==='picker-edit')focus(ctx,...L.controls['picker-edit']);
  }
- if(state.editMode&&isDifficulty&&L.controls['picker-song-info']){
-  const [x,y,w,h]=L.controls['picker-song-info'],hot=state.hover==='picker-song-info';
-  ctx.fillStyle=hot?active:white;
-  if(flat)ctx.fillRect(x,y,w,h);else{ctx.beginPath();ctx.roundRect(x,y,w,h,4);ctx.fill();ctx.strokeStyle=side;ctx.lineWidth=1;ctx.stroke();}
-  plainText(ctx,'曲情報',x+w/2,y+h/2,10.5,w-6,'center',hot?white:(flat?nodeInk:blue));
-  if(state.focus==='picker-song-info')focus(ctx,x,y,w,h);
- }
  ctx.save();ctx.beginPath();ctx.rect(0,top,right,height-top);ctx.clip();
  // A wider capsule travels farther to leave the same clip. Keep the
  // authored clock and easing, but normalize travel to the actual list width.
@@ -440,32 +440,28 @@ export function drawPicker(ctx,L,state){
   ctx.lineWidth=state.focus==='picker-search'?1.6:1;ctx.strokeRect(sx+0.5,sy+0.5,sw-1,sh-1);
  }
  if(isSongs||isDifficulty){
-  // MENU.draw.rightBar aZO/aZ[ draws a single square white chip containing
-  // independent sort_type and sort_order hit regions above the scroll rail.
-  // The classic base is the original's strokes, not a polygon: the 40-wide
-  // grey rail (already painted above) plus l[/l] two 15-wide lines and the
-  // IY 108-wide dot at the corner. The white chip is the original's 50x20
-  // rect, so it sits inside its base by construction.
-  if(flat)poly(ctx,active,[[right-42,0],[width,0],[width,40],[right-30,40],[right-42,28]]);
-  else{
-   ctx.strokeStyle=side;ctx.lineCap='round';ctx.lineJoin='round';
-   ctx.lineWidth=15;ctx.beginPath();
-   ctx.moveTo(width,50);ctx.lineTo(right-35,30);ctx.lineTo(right-35,0);ctx.stroke();
-   ctx.fillStyle=side;ctx.beginPath();ctx.arc(width,0,54,0,Math.PI*2);ctx.fill();
-  }
-  const [chipX,chipY,typeWidth,chipHeight]=L.controls['picker-sort-type'];
-  const chipWidth=typeWidth+L.controls['picker-sort-order'][2];
-  if(!flat){ctx.fillStyle=white;ctx.beginPath();ctx.roundRect(chipX,chipY,chipWidth,chipHeight,2);ctx.fill();}
+  // Sort lives in the left rail now (2026-12-23 voice decision): two
+  // separate white chips at their rail rects. The top-right corner keeps
+  // no backing — the original's rightBar strokes and dot left with the
+  // old chips, which also unblocks the first row's i-mark (their grey
+  // strokes used to cross it).
   const type='picker-sort-type',order='picker-sort-order';
-  text(ctx,state.sortType||'ID',right-20,20,(['name','Pack'].includes(state.sortType)?7:11),28,'center',
+  const [tx,ty,tw,th]=L.controls[type],[ox,oy,ow,oh]=L.controls[order];
+  for(const [id,x,y,w,h] of [[type,tx,ty,tw,th],[order,ox,oy,ow,oh]]){
+   const hot=state.hover===id;
+   if(flat){ctx.fillStyle=hot?NODE_CHROME.blue:NODE_CHROME.white;ctx.fillRect(x,y,w,h);}
+   else{ctx.fillStyle=hot?'#dfeaff':white;ctx.beginPath();ctx.roundRect(x,y,w,h,2);ctx.fill();}
+   if(state.focus===id)focus(ctx,x,y,w,h);
+  }
+  text(ctx,state.sortType||'ID',tx+tw/2,ty+th/2,(['name','Pack'].includes(state.sortType)?7:11),tw-4,'center',
    flat?nodeInk:state.hover===type?active:side);
-  drawOriginalArt(ctx,state.sortOrder==='↓'?'sort-down':'sort-up',right+5,20,
+  drawOriginalArt(ctx,state.sortOrder==='↓'?'sort-down':'sort-up',ox+ow/2,oy+oh/2,
    state.hover===order?250:300,{color:flat?nodeInk:state.hover===order?active:side});
-  for(const id of [type,order])if(state.focus===id)focus(ctx,...L.controls[id]);
  }
- // FILTER chip in the list footer (B3: inside the list, with sort), painted
- // above the scrolling rows in the fixed section. Same white rectangle and
- // ink pixel label as before, only the position changed.
+ // FILTER chip in the left rail (2026-12-23 voice decision; was the list
+ // footer under B3), painted above the scrolling rows in the fixed section.
+ // Same white rectangle and ink pixel label as before, only the position
+ // changed.
  const filterChip=L.controls['picker-filter'];
  if(filterChip){
   const [x,y,w,h]=filterChip,hot=state.hover==='picker-filter'||state.focus==='picker-filter';
@@ -479,6 +475,18 @@ export function drawPicker(ctx,L,state){
   if(flat)nodeLabel(ctx,label,x+w/2,y+h/2,9.5,w-10,'center',activeFilter?white:nodeInk);
   else text(ctx,label,x+w/2,y+h/2,9.5,w-10,'center',activeFilter?white:hot?active:ink);
   if(state.focus==='picker-filter')focus(ctx,x,y,w,h);
+ }
+ // Pack manager chip in the left rail (2026-12-23 voice decision): the
+ // Pack manager was reachable only via Settings; this chip opens the same
+ // showPacks view from songs or difficulty.
+ const packChip=L.controls['picker-packs'];
+ if(packChip){
+  const [x,y,w,h]=packChip,hot=state.hover==='picker-packs'||state.focus==='picker-packs';
+  if(flat){ctx.fillStyle=hot?NODE_CHROME.blue:white;ctx.fillRect(x,y,w,h);}
+  else{ctx.beginPath();ctx.roundRect(x,y,w,h,2);ctx.fillStyle=hot?'#dfeaff':white;ctx.fill();}
+  if(flat)nodeLabel(ctx,'PACK',x+w/2,y+h/2,9.5,w-10,'center',nodeInk);
+  else text(ctx,'PACK',x+w/2,y+h/2,9.5,w-10,'center',hot?active:ink);
+  if(state.focus==='picker-packs')focus(ctx,x,y,w,h);
  }
 
  const [railStart,railHeight]=L.rail;
@@ -722,8 +730,12 @@ export function mountPickerStage(root,canvas,getWasm,options={}){
    if(!el)return;
    let left=L.px+x*L.sx,top=L.py+y*L.sy,width=bw*L.sx,height=bh*L.sy;
    // AUTO / history stay at their authored visual size; only the transparent
-   // hit target expands to the 44px touch minimum on coarse pointers.
-   if(coarse&&(el.id==='picker-auto'||el.id==='picker-replay-history')){
+   // hit target expands to the 44px touch minimum on coarse pointers. The
+   // rail chips (FILTER / sort / Pack) expand the same way, but only when
+   // their visual rect is roomy (32 tall) — in short stages the rail gaps
+   // are too tight for a centred 44px target each.
+   if(coarse&&((el.id==='picker-auto'||el.id==='picker-replay-history')||
+    (bh>=28&&(el.id==='picker-filter'||el.id==='picker-sort-type'||el.id==='picker-sort-order'||el.id==='picker-packs')))){
     const min=44;
     if(width<min){left-=(min-width)/2;width=min;}
     if(height<min){top-=(min-height)/2;height=min;}

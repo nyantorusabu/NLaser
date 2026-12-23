@@ -1387,3 +1387,142 @@ to main — main stays `3ffadb9`):
   c6cac23 (cargo 35/35 from c6cac23 stands). Oracle cargo/build
   re-verification was blocked: ssh-2.nyaitter.jp unreachable, egress
   proxy resetting connections (4 attempts, 2026-12-23 15:20 JST).
+
+## Voice-call picker pass (2026-12-23 15:09–15:28 JST, user on voice)
+
+The user listed picker defects he had been sending to Dots. All items below
+are his direct instructions; work runs on branch muse/remediation-1222 with
+active publishing via the NHub pin (game.nyaitter.jp/play/013/). Never merge
+to NLaser main, never touch legacy 013. The title-glitch agent finished
+first (live pin b5003fa, NHub 3f76939); this pass rebases onto the branch
+tip before pushing, never force-pushes.
+
+### Items (each = one user instruction)
+1. FILTER + sort to the left rail (15:11 JST). Move BOTH the floating
+   bottom FILTER chip and the top-right sort chips into the left-side
+   menu; the top-right buttons are too hard to tap on a phone. This
+   SUPERSEDES decision B3 (FILTER "inside the list, with sort") — B3 was
+   chosen before the phone-tap reason was known. Keep sort cycles/order
+   and FILTER behaviour identical.
+2. Pack icon next to history (15:13 JST). The Pack manager is reachable
+   only via Settings today; add a Pack icon beside the history entry on
+   the left rail that opens the same Pack manager.
+3. Songs→difficulty entry animation (15:14 JST). The original has it;
+   Ne:Laser cuts instantly. Restore the original's motion: list-out +
+   chosen-song header expansion + difficulty pills sliding in from the
+   right. Verified against the pinned original project.json (SHA
+   7eff6921…b2b68): MENU.draw.sub runs senkyoku_out_tonanido (0.6 s)
+   then nanido_init (0.6 s); MENU.draw.topBar is a 480×100 "back" button
+   whose y is 85 + 600·ramp² (ramp = max(0, 0.6 − TIME.game.sub)) — the
+   header slides down from above the stage into its settled centre
+   (Scratch y 85, i.e. stage y 45..145 top-left); nanidoBar pills slide
+   in from the right (incoming rows 1000·(0.6−t)², right 400·(0.6−t)²).
+   No ff00ff/magenta anywhere in project.json — the playtest's "magenta
+   ghost" has no colour-literal source; it is not reproduced.
+   Headless-Chromium probe (2026-12-23, local web-dist + fixture WAV,
+   synthetic packs): the pills DO slide in from the right today (pill
+   mid-slide at t+150 ms, settled by t+350 ms) and the outgoing rows DO
+   slide out — but there is no header at all, so the most salient part
+   of the original's motion (the chosen song expanding into the header
+   bar) is absent and the transition reads as a cut. The fix is the
+   header itself (item 4) plus wiring motion.top into it; the route
+   clock/easing (menu_route_frame, 600 ms parts) is already the
+   original's and is not rebuilt.
+4. Difficulty-screen header (15:15 JST). The original shows the chosen
+   song as a large header bar; tapping it returns to Map select. Ne:Laser
+   has no header there, so the user cannot go back. Restore it: the
+   expanded chosen-song bar (full width, stage y 45..145, BACK icon at
+   Scratch x −140 → stage x 100, song-title text at Scratch x −80 →
+   stage x 160, left-aligned, size 150/10 = 15 stage units — the
+   original's text sizes are tenths: 200 → 20, 60 → 6, 75 → 7.5, as
+   calibrated against the row text Ne:Laser already draws). The whole
+   bar is the back control (original: UI.easyButton "back" 480×100).
+   This is the DIFFICULTY header only — the Maps list header stays
+   removed (WS1). Keep one clear way back; pickerBack() already
+   implements difficulty→songs.
+5. i-mark overlay (15:23 JST). On song select, the "i" mark on a row's
+   right side opens the song's settings; with a long song name the mark
+   is pushed off-screen and invisible, so the song cannot be edited.
+   Fix: draw the mark overlaid at a fixed position at the row's right
+   side, on top of the name text (name truncates beneath it), with a
+   fixed tappable hit region in all cases. Same fix on the difficulty
+   screen (15:25 JST, difficulty i-mark probably has the same problem).
+6. i-mark modal as Canvas (15:23 JST). The dialog that opens from the
+   i-mark must be Canvas-drawn, not HTML, with the same fields and
+   actions; no opacity:0 HTML-button double structure — the Canvas panel
+   owns its own hit handling (WS3 editor pattern).
+7. Remove "曲情報" button (15:25 JST). On the difficulty screen in EDIT
+   mode a "曲情報" button appears; remove it entirely (drawing, hit
+   region, action). The action itself is shared with the i-mark modal
+   (openPickerInfo) and stays; only this button goes. The i-mark and
+   the difficulty header/back stay.
+8. Return path after play (15:25 JST). After playing a song and exiting,
+   the game jumps to the very top of the Map select instead of returning
+   to the difficulty select. Fix: exiting a song returns to its
+   difficulty select screen; the Map list's scroll position is preserved
+   as fallback. Cover song end → result → exit, mid-song exit, pause →
+   EXIT. Cause found in code: leaveResult() and restorePickerLaunch()
+   both prefer showAll() whenever allOpen is true (the default Map-list
+   view), so the difficulty screen is skipped entirely on exit.
+9. Scroll position everywhere (15:26 JST). The picker handles scroll
+   sloppily: the transition animation does not take the scroll position
+   into account and replays from the top every time. Audit every
+   scroll set/reset/read (list scroll, difficulty screen, return from
+   play, return from difficulty, FILTER/sort changes, EDIT toggles);
+   scroll must survive transitions and the entry/return animations must
+   run from the preserved offset. Add tests asserting scroll survives a
+   round trip.
+10. HTML → Canvas, app-wide including the picker (15:27 JST). Audit the
+    picker (song list, difficulty screen, FILTER overlay, Pack manager
+    entry, history, settings entry points) for remaining HTML/DOM UI and
+    convert it all to Canvas-drawn UI with Canvas-owned hit handling,
+    keeping function and labels identical. The ONLY exception is
+    browser-required UI that cannot be Canvas (e.g. <input type="file">),
+    which stays invisible and programmatically invoked. The i-mark modal
+    (item 6) is part of this. Verify with a DOM audit of the picker
+    screens. Text/number entry follows the editor precedent: the Canvas
+    draws the field, a transparent input owns keyboard entry (the editor
+    comment says the dock's numeric text inputs live in the panel layer,
+    "which a canvas cannot replace"); the visible UI is Canvas.
+    Toasts are NOT part of this: bottom toast notifications are DELETED
+    everywhere by the editor agent (15:27 JST) — do not convert them to
+    Canvas, do not add toast calls in picker code, leave existing toast
+    call sites for the editor agent's removal.
+
+### Dropped item
+- An aside in the same call about the filter/sort buttons overlapping
+  the i-mark was explicitly withdrawn by the user ("今の話は無視して
+  ください"). Do NOT act on it.
+
+### Left-rail layout (FILTER / sort / Pack)
+- Original left-panel anchors stay (settings, history, AUTO, OFFSET,
+  SKIP INTRO, PRACTICE, EDIT disk). The four new controls go below
+  PRACTICE in roomy stages and into the rail's free gaps in short ones.
+- Roomy (stage height ≥ 500, portrait Full): FILTER [4,285,100,32],
+  sort-type [4,325,48,32], sort-order [56,325,48,32], Pack [4,365,100,32]
+  (EDIT disk top is height−90, so the band 270..height−90 is free).
+- Short (stage height 360, landscape/desktop/4:3): FILTER [36,62,70,20]
+  and Pack [36,86,70,20] right of the history circle; sort-type
+  [4,133,48,19] and sort-order [56,133,48,19] in the band below AUTO.
+  Both skins share these rects (the classic/flat free bands coincide
+  there). Visuals are small in short stages, so the hit targets expand
+  to the 44px touch minimum on coarse pointers (the existing place()
+  rule for AUTO/history, extended to these four).
+- FILTER keeps its isAll condition (songs all-Maps view only); sort and
+  Pack show on songs and difficulty (sort already shows on difficulty).
+
+### Sequencing
+- Phase A (functional, on the current DOM hit layer): items 1, 2, 7
+  (rail move + Pack icon + 曲情報 removal), 3+4 (animation + header),
+  5 (i-mark overlay), 6 (info dialog as Canvas), 8+9 (return path +
+  scroll). Verify each with node tests + headless probe.
+- Phase B (Canvas input layer): item 10 — one hit layer over the picker
+  root mapping pointer coordinates to controls/rows/info/header/FILTER
+  items; row model passed from app.mjs state instead of read back from
+  DOM buttons; #pick-list kept only as a transparent scroll region with
+  a spacer (editor .editor-panel-scroll pattern); keyboard operation via
+  a focusable canvas (arrows move selection, Enter activates, Escape
+  goes back) with an sr-only live region for the selected row.
+- Coordination: the play-HUD agent's uncommitted app.mjs changes (HUD
+  hover/focus state) overlap the files this pass touches. Commit
+  picker-stage.mjs, tests, plan and Tasks.md first; app.mjs / index.html

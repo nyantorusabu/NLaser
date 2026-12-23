@@ -55,10 +55,11 @@ test('no header on any picker screen; the list starts at the top',()=>{
    for(const isAll of [false,true]){
     const layout=pickerLayout(w,h,mode,phase,isAll),ops=[],fills=[];
     // WS1 (B1/B3, user decision 2026-12-22 22:44 JST): no header band, no
-    // back plate, no header chips on any picker screen.
+    // back plate, no header chips on any picker screen. The 曲情報 button
+    // is gone too (2026-12-23 voice decision).
     assert.equal(layout.header,null);
     assert.equal(Object.hasOwn(layout.controls,'pick-back'),false);
-    assert.equal(Object.hasOwn(layout.controls,'picker-packs'),false);
+    assert.equal(Object.hasOwn(layout.controls,'picker-song-info'),false);
     assert.equal(Object.hasOwn(layout.controls,'picker-audio'),false);
     // First row centre 37: the original MENU.scroll.senkyoku rest position.
     assert.equal(layout.top,11);
@@ -66,17 +67,21 @@ test('no header on any picker screen; the list starts at the top',()=>{
     assert.equal(layout.railTop,0);
     assert.equal(layout.rail[0],59);
     assert.deepEqual(layout.rows,[111,11,layout.right-111,layout.height-11]);
-    // Sort stays at the original rightBar position for songs/difficulty;
-    // packs has none. FILTER sits in the list footer, only in ALL.
+    // 2026-12-23 voice decision (supersedes B3): sort, FILTER and the
+    // Pack chip live in the left rail, not the list. Roomy stages stack
+    // them below PRACTICE; short stages use the free rail gaps.
+    const roomy=layout.height>=500;
     if(phase==='packs'){
      assert.equal(Object.hasOwn(layout.controls,'picker-sort-type'),false);
      assert.equal(Object.hasOwn(layout.controls,'picker-sort-order'),false);
+     assert.equal(Object.hasOwn(layout.controls,'picker-packs'),false);
     }else{
-     assert.deepEqual(layout.controls['picker-sort-type'],[layout.right-35,10,30,20]);
-     assert.deepEqual(layout.controls['picker-sort-order'],[layout.right-5,10,20,20]);
+     assert.deepEqual(layout.controls['picker-sort-type'],roomy?[4,324,48,32]:[4,172,48,22]);
+     assert.deepEqual(layout.controls['picker-sort-order'],roomy?[56,324,48,32]:[56,172,48,22]);
+     assert.deepEqual(layout.controls['picker-packs'],roomy?[4,368,100,32]:[36,88,70,24]);
     }
     assert.equal(Object.hasOwn(layout.controls,'picker-filter'),isAll);
-    if(isAll)assert.deepEqual(layout.controls['picker-filter'],[layout.right-96,layout.height-30,96,20]);
+    if(isAll)assert.deepEqual(layout.controls['picker-filter'],roomy?[4,280,100,32]:[36,60,70,24]);
     const target={};
     const ctx=new Proxy(target,{get(t,key){return key==='drawImage'?undefined:t[key]??((...a)=>{
      ops.push([key,...a]);
@@ -111,13 +116,11 @@ test('the left rail is the original three pen strokes, not one polygon',()=>{
  assert.ok(width125>stroke1&&stroke2>width125);
  assert.deepEqual(ops.slice(width125,stroke2).filter(o=>o[0]==='moveTo'||o[0]==='lineTo'),
   [['moveTo',20,187],['lineTo',20,360]]);
- // The sort base is likewise the original's strokes plus the corner dot.
- const sortMove=ops.findIndex((o,i)=>i>stroke2&&o[0]==='moveTo'&&o[1]===480&&o[2]===50);
- const stroke3=ops.findIndex((o,i)=>i>sortMove&&o[0]==='stroke');
- assert.ok(sortMove>stroke2&&stroke3>sortMove);
- assert.deepEqual(ops.slice(sortMove,stroke3).filter(o=>o[0]==='moveTo'||o[0]==='lineTo'),
-  [['moveTo',480,50],['lineTo',425,30],['lineTo',425,0]]);
- assert.ok(ops.some(o=>o[0]==='arc'&&o[1]===480&&o[2]===0&&o[3]===54));
+ // The sort base left the top-right corner with the sort chips (2026-12-23
+ // voice decision): no corner strokes and no corner dot any more, so the
+ // first row's capsule runs clean to the scroll rail.
+ assert.equal(ops.some(o=>o[0]==='moveTo'&&o[1]===480&&o[2]===50),false);
+ assert.equal(ops.some(o=>o[0]==='arc'&&o[1]===480&&o[2]===0&&o[3]===54),false);
 });
 
 test('AUTO and replay history keep their authored rail anchors',()=>{
