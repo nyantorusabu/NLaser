@@ -579,8 +579,9 @@
   442 MB swap used, load ~3-4 on 1.5 CPUs) and the first attempt stalled
   15+ min on a child starved in epoll_wait; the node-only subset above
   is the regression signal, and the browser tests skip in this
-  environment anyway.
-  the title to the flush-right edge.
+  environment anyway. Published 2026-12-23 as commit a4e36bc (NHub
+  c1b24da; ne-build.json gameCommit confirmed, /play/013/ HTTP 200).
+  Live-browser check of the converted buttons is still owed.
 - Pause button MOVED 2026-12-23 (user instruction, voice call 15:17 JST,
   button only — do NOT rework the pause screen/modal, B4 intact): the
   in-Canvas Pause (II) button moved from the top-right HUD gutter to below
