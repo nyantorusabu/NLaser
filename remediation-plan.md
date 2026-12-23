@@ -2142,6 +2142,26 @@ state needed cancelling: none exists.
   a pre-existing selector/environment issue, before any interaction
   the guard could affect.
 - Oracle cargo/build re-verification owed: `ssh-2.nyaitter.jp` still
-  unreachable via the egress proxy (retried this task). Cover: the
-  change is JS-only in `web/app.mjs` (no Rust touched); the NHub deploy
-  run builds with the real WASM toolchain and passed.
+  unreachable via the egress proxy (retried this task: banner-exchange
+  timeout via the proxy). Cover: the change is JS-only in `web/app.mjs`
+  (no Rust touched); the NHub deploy run builds with the real WASM
+  toolchain and passed.
+
+### Publish (this commit)
+- Branch `muse/remediation-1222`: commit `b906a00`, rebased onto origin
+  HEAD `93d37ac` (leftover-Canvas audit docs). The rebase conflicted
+  only in `remediation-plan.md` / `Tasks.md` (both agents appended
+  sections at the end); resolved by keeping both sections, no content
+  dropped. Pushed; main stays `3ffadb9`, legacy `013.nyaitter.jp`
+  untouched (HTTP 200).
+- NHub pin updated to `b906a00` (commit `6226591`), deploy run
+  `51296093566` (workflow_dispatch, deploy=true) completed/success.
+  The build job checked out `b906a00800abef69ddd0137f1b0d2d687f88ff3b`,
+  verified EXPECTED, assembled and smoke-tested routes.
+  Live: `ne-build.json` commit `6226591`, gameCommit
+  `b906a00800abef69ddd0137f1b0d2d687f88ff3b`; `/play/013/` HTTP 200.
+  Note: `ne-build.json` is served at the Hub root
+  (`game.nyaitter.jp/ne-build.json`), not under `/play/013/`.
+- Still owed: a live-browser title → Maps confirmation on the current
+  live build (parent to arrange; subagents cannot use the live browser),
+  and an end-to-end playthrough on a real device by the user.
