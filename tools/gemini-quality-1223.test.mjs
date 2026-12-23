@@ -43,7 +43,7 @@ test('an unplayed difficulty shows no record subline, never NODATA',()=>{
  assert.equal(texts.includes('NODATA'),false);
  assert.ok(texts.includes('012345 S · 2回'));
  // The unplayed row's name stays centred (no subline row offset).
- assert.ok(ops.some(o=>o[0]==='fillText'&&o[1]==='START!'&&Math.abs(o[3]-38)<1));
+ assert.ok(ops.some(o=>o[0]==='fillText'&&o[1]==='START!'&&Math.abs(o[3]-(layout.first+1))<1));
 });
 
 test('the EDIT id chip sits fully inside the card',()=>{
@@ -53,12 +53,13 @@ test('the EDIT id chip sits fully inside the card',()=>{
   {name:'START!',level:'–',record:'',editId:'1'},
   {name:'MODをつくる',level:'1',record:'',editId:'add'},
  ]}));
- // First row centre 37, second 97; card top is centre-25. A 7-unit glyph
- // centred on its baseline must clear the top edge: baseline 16 above the
- // centre puts the glyph top (baseline-3.5) 5.5 units inside the card.
+ // First row centre is layout.first (177 with the difficulty header),
+ // second 60 below; card top is centre-25. A 7-unit glyph centred on its
+ // baseline must clear the top edge: baseline 16 above the centre puts
+ // the glyph top (baseline-3.5) 5.5 units inside the card.
  const ids=ops.filter(o=>o[0]==='fillText'&&/^ID:/.test(o[1]));
  assert.equal(ids.length,2);
- const centres=[37,97];
+ const centres=[layout.first,layout.first+60];
  for(const [i,[,text,,y]] of ids.entries()){
   assert.equal(y,centres[i]-16,`${text} baseline sits 16 above its row centre`);
   assert.ok(y-3.5>=centres[i]-25,`${text} glyph clears the card top edge`);
