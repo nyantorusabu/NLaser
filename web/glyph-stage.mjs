@@ -129,17 +129,25 @@ export function drawStageText(ctx,value,x,y,size,max,align='left',color='#fff'){
  }
  ctx.save();
  const scale=size/8;
+ ctx.font=`${size}px MenuJapanese, "Noto Sans JP", "Noto Sans", monospace`;
  const letters=Array.from(text,char=>{
   const source=glyphSource(char);
   const imported=source==='imported'?importedGlyph(char):null;
-  return {char,source,imported,advance:imported?Math.max(size,imported.advance*scale):size};
+  if(imported)return {char,source,imported,advance:Math.max(size,imported.advance*scale)};
+  if(source==='original')return {char,source,imported,advance:size};
+  // No pixel glyph for this char (e.g. ㋜ in ㋜責任集合体): it is drawn
+  // from the system font, so it takes its measured width. Forcing it into
+  // the pixel advance with a fillText maxWidth crushes any fallback glyph
+  // wider than one advance, next to pixel kanji that are never squeezed.
+  const measured=typeof ctx.measureText==='function'?ctx.measureText(char):null;
+  const width=measured&&typeof measured.width==='number'?measured.width:size;
+  return {char,source,imported,advance:Math.max(size,width)};
  });
  const span=letters.reduce((width,letter)=>width+letter.advance,0);
  const fit=Math.min(1,max/span);
  ctx.translate(x,y);ctx.scale(fit,uniform?fit:1);ctx.imageSmoothingEnabled=false;
  let p=align==='center'?-span/2:align==='right'?-span:0;
  ctx.fillStyle=color;ctx.textAlign='center';ctx.textBaseline='middle';
- ctx.font=`${size}px MenuJapanese, "Noto Sans JP", "Noto Sans", monospace`;
  for(const {char,source,imported:importedData,advance} of letters){
   if(char!==' '&&char!=='　'){
    const entry=source==='original'?originalGlyphs[char]:importedData?.data;

@@ -11,6 +11,10 @@ const trackWidth=track.right-track.left, hitWidth=trackWidth+track.pad*2;
 // units high and wider than its track.
 const pillRect=channel=>{const y=rows[channel];return [-240,y-15,320,30];};
 const sliderRect=channel=>{const y=rows[channel];return [-100,y-14,170,20];};
+// The close mark at the open slider's right end: a 20-unit square the
+// pointer can land on. It sits past the pill's right edge (x=70) so it
+// never overlaps the track or the knob.
+const closeRect=channel=>{const y=rows[channel];return [74,y-14,20,28];};
 const inRect=([x,y,w,h],px,py)=>px>=x&&px<=x+w&&py>=y&&py<=y+h;
 export function titleVolumeValueAt(stageX){
  return Math.min(100,Math.max(0,Math.round((stageX-track.left)/trackWidth*100)));
@@ -25,8 +29,10 @@ export function titleVolumeLayout(w,h,mode='scratch'){
  for(const channel of Object.keys(rows)){
   const [px,py,pw,ph]=pillRect(channel),[sx_,sy_,sw,sh]=sliderRect(channel);
   const p0=toCss(px,py),p1=toCss(px+pw,py+ph),s0=toCss(sx_,sy_),s1=toCss(sx_+sw,sy_+sh);
+  const [cx,cy,cw,ch]=closeRect(channel),c0=toCss(cx,cy),c1=toCss(cx+cw,cy+ch);
   out[channel]={pill:{x:p0.x,y:p0.y,w:p1.x-p0.x,h:p1.y-p0.y},
-   slider:{x:s0.x,y:s0.y,w:s1.x-s0.x,h:s1.y-s0.y}};
+   slider:{x:s0.x,y:s0.y,w:s1.x-s0.x,h:s1.y-s0.y},
+   close:{x:c0.x,y:c0.y,w:c1.x-c0.x,h:c1.y-c0.y}};
  }
  return out;
 }
@@ -36,7 +42,7 @@ export function titleVolumeLayout(w,h,mode='scratch'){
 // (pointerdown prepares, a completed tap or keyboard activation pushes,
 // mouse entry hovers), exactly as the DOM controls did.
 export function mountTitleAudio(queue,hooks={}){
- let enabled=false,expanded=null,grasp=null,touch=null,hover=null,focused=null,downAt=null;
+ let enabled=false,expanded=null,grasp=null,touch=null,hover=null,focused=null,downAt=null,downPart=null;
  const tapSlop=8;
  function show(channel){expanded=channel;queue();}
  // The DOM version had no focusin handler: focusing a pill never opens it.
@@ -48,11 +54,13 @@ export function mountTitleAudio(queue,hooks={}){
   layout(showControls){
    if(enabled!==showControls){enabled=showControls;touch=null;hover=null;grasp=null;focused=null;show(null);}
   },
-  // Stage-coordinate hit test: the slider first (it sits inside the pill's
+  // Stage-coordinate hit test: the close mark first (it sits inside the
+  // pill's rectangle), then the slider (it sits inside the pill's
   // rectangle), then the pill.
   hit(x,y){
    if(!enabled)return null;
    for(const channel of Object.keys(rows)){
+    if(expanded===channel&&inRect(closeRect(channel),x,y))return {channel,part:'close'};
     if(expanded===channel&&inRect(sliderRect(channel),x,y))return {channel,part:'slider'};
     if(inRect(pillRect(channel),x,y))return {channel,part:'pill'};
    }
@@ -70,8 +78,9 @@ export function mountTitleAudio(queue,hooks={}){
   pointerDown(x,y,pointerType){
    const hit=this.hit(x,y);
    if(!hit)return false;
-   downAt={x,y};
+   downAt={x,y};downPart=hit.part;
    hooks.prepare?.();
+   if(hit.part==='close')return true;
    if(hit.part==='slider'){
     grasp=hit.channel;
     audioPreferences.set(hit.channel,titleVolumeValueAt(x));
@@ -85,7 +94,9 @@ export function mountTitleAudio(queue,hooks={}){
   },
   pointerUp(x,y,pointerType){
    const tapped=downAt&&Math.hypot(x-downAt.x,y-downAt.y)<=tapSlop;
-   downAt=null;
+   const part=downPart;downAt=null;downPart=null;
+   // A tap on the close mark collapses the open slider outright.
+   if(part==='close'){if(tapped){touch=null;show(null);hooks.push?.();}return;}
    if(grasp){
     grasp=null;
     if(tapped)hooks.push?.();
@@ -102,7 +113,7 @@ export function mountTitleAudio(queue,hooks={}){
     if(hit?.part==='pill')hooks.push?.();
    }
   },
-  pointerCancel(){grasp=null;queue();},
+  pointerCancel(){grasp=null;downAt=null;downPart=null;queue();},
   pointerLeave(){
    if(hover===null)return;
    hover=null;
@@ -159,9 +170,18 @@ export function mountTitleAudio(queue,hooks={}){
      ctx.fillStyle='#6666ff';ctx.beginPath();ctx.arc(sliderX,y-4,6,0,Math.PI*2);ctx.fill();
      ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(sliderX,y-4,4,0,Math.PI*2);ctx.fill();
      drawStageText(ctx,String(value),-15,y+6,8,40,'center');
+     // The close mark at the open row's right end: the only explicit way
+     // to collapse the slider (hover-leave and the pill toggle are not
+     // discoverable on their own).
+     ctx.strokeStyle='#777';ctx.lineWidth=2.5;ctx.lineCap='round';
+     ctx.beginPath();ctx.moveTo(78,y-6);ctx.lineTo(90,y+6);ctx.moveTo(90,y-6);ctx.lineTo(78,y+6);ctx.stroke();
      if(focusId===channel+'-slider'){
       ctx.strokeStyle='#4a48ae';ctx.lineWidth=1.5;ctx.strokeRect(-100,y-14,170,20);
      }
+    }else{
+     // The current volume stays visible while the slider is closed, so
+     // the pill reads as a volume control instead of a bare label.
+     drawStageText(ctx,String(audioPreferences.get(channel)),-112,y,10,30,'left','#777');
     }
     ctx.restore();
    }

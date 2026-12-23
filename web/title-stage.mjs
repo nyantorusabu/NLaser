@@ -19,9 +19,19 @@ export function titleVersion(wasm){
  const label=readBuildText(wasm,'build_label',24);
  return 'VER '+version+(labelPattern.test(label)?' · '+label:'');
 }
+// PRESS START hit bounds, in stage coordinates: the same rect the
+// keyboard focus ring draws (-114,29,228,42). Exported for tests.
+export const PRESS_START_HIT=[-114,29,228,42];
+export function pressStartHit(x,y){
+ const [rx,ry,rw,rh]=PRESS_START_HIT;
+ return x>=rx&&x<rx+rw&&y>=ry&&y<ry+rh;
+}
 export const titleIntroMs=2600;
 // Canvas CSS-pixel point of the drawn PRESS START text, for the test fixture
 // (same mapping paint uses: stage (0,50) through translate/scale).
+export function titleCenterPoint(clientX,clientY,rect,view){
+ return {x:(clientX-rect.left-view.w/2)/view.sx,y:(clientY-rect.top-view.h/2)/view.sy};
+}
 export function titleStartPoint(w,h,mode='scratch'){
  const {sy}=uiStageViewport(w,h,mode);
  return {x:w/2,y:h/2+50*sy};
@@ -55,13 +65,21 @@ export function mountTitleStage(root,canvas,wasm,onMusic=()=>{},onStart=()=>{},s
  const focusTargets=()=>['start','music','sfx',
   ...(audioPanel.expanded==='music'?['music-slider']:[]),
   ...(audioPanel.expanded==='sfx'?['sfx-slider']:[])];
- let focusId=null,lastView=null,down=null;
+ let focusId=null,lastView=null,down=null,hoverStart=false;
  const focusLabel=()=>focusId==='music'?'MUSIC 音量':focusId==='sfx'?'SFX 音量':
   focusId==='music-slider'?'MUSIC 音量スライダー':focusId==='sfx-slider'?'SFX 音量スライダー':'PRESS START';
  const syncAria=()=>{const label=focusLabel();if(canvas.getAttribute('aria-label')!==label)canvas.setAttribute('aria-label',label);};
  function toStage(clientX,clientY){
   const r=canvas.getBoundingClientRect(),v=lastView??{w:r.width,h:r.height,sx:1,sy:1,cornerX:0,cornerY:0};
   return {x:(clientX-r.left-v.w/2)/v.sx+v.cornerX,y:(clientY-r.top-v.h/2)/v.sy-v.cornerY};
+ }
+ // PRESS START is drawn in the stage-centre frame (translate(w/2,h/2)),
+ // not the 480-box frame the audio panel uses: toStage's corner offsets
+ // displace the hit rect by cornerY in portrait and cornerX in landscape,
+ // so hovering the visible PRESS START never lit it.
+ function toCenter(clientX,clientY){
+  const r=canvas.getBoundingClientRect(),v=lastView??{w:r.width,h:r.height,sx:1,sy:1,cornerX:0,cornerY:0};
+  return titleCenterPoint(clientX,clientY,r,v);
  }
  const audioPanel=mountTitleAudio(queue,sfx);
  function queue(){if(!pending){pending=true;requestAnimationFrame(()=>{pending=false;paint();});}}
@@ -122,7 +140,15 @@ export function mountTitleStage(root,canvas,wasm,onMusic=()=>{},onStart=()=>{},s
    const wordmarkWidth=state.zoom*99/200;
    const wordmarkSize=wordmarkWidth/Array.from(brand).length;
    glyph(ctx,brand,20,state.logoY,wordmarkSize,wordmarkWidth,'center','#6666ff');
-   ctx.save();ctx.globalAlpha=state.press;glyph(ctx,'PRESS START',0,50,12,260,'center','#777');ctx.restore();
+   // PRESS START pulses (state.press, the original's ghost) and brightens
+   // with an underline on pointer hover, so it reads as the thing to press:
+   // a tap anywhere starts, but nothing on the settled title said so.
+   // No key hint is drawn: the original shows none (pinned project.json
+   // SHA 7eff6921…b2b68 draws bare 'press start' at (0,-50), size 20).
+   ctx.save();ctx.globalAlpha=state.press;
+   glyph(ctx,'PRESS START',0,50,12,260,'center',hoverStart?'#6666ff':'#777');
+   if(hoverStart){ctx.strokeStyle='#6666ff';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(-110,64);ctx.lineTo(110,64);ctx.stroke();}
+   ctx.restore();
    // WS4: the NODENOTE title keeps its N button at the stage's top-right
    // corner (the version text owns the top-left). START still covers the
    // screen, so the button is the visual entry point to the songs.
@@ -176,6 +202,10 @@ export function mountTitleStage(root,canvas,wasm,onMusic=()=>{},onStart=()=>{},s
   if(!atTitle()||exiting||!down&&e.pointerType!=='mouse'&&e.pointerType!=='pen')return;
   const p=toStage(e.clientX,e.clientY);
   audioPanel.pointerMove(p.x,p.y,e.pointerType);
+  if(e.pointerType==='mouse'||e.pointerType==='pen'){
+   const c=toCenter(e.clientX,e.clientY);
+   hoverStart=pressStartHit(c.x,c.y);
+  }
   queue();
  });
  canvas.addEventListener('pointerup',e=>{
@@ -189,7 +219,7 @@ export function mountTitleStage(root,canvas,wasm,onMusic=()=>{},onStart=()=>{},s
   const was=down;down=null;
   if(was?.audio){audioPanel.pointerCancel();queue();}
  });
- canvas.addEventListener('pointerleave',()=>{if(!down)audioPanel.pointerLeave();});
+ canvas.addEventListener('pointerleave',()=>{if(hoverStart){hoverStart=false;queue();}if(!down)audioPanel.pointerLeave();});
  canvas.addEventListener('wheel',e=>{
   if(!atTitle()||exiting)return;
   const p=toStage(e.clientX,e.clientY);

@@ -7,7 +7,7 @@ import {audioPreferences,sfxTiming,SFX_OFFSET_MIN,SFX_OFFSET_MAX,SFX_OFFSET_STEP
 import {MIN_SCROLL_SPEED,MAX_SCROLL_SPEED,SCROLL_SPEED_STEP,normalizeScrollSpeed} from './playfield.mjs';
 // Source: Re:LASER 2.17 OPTION.draw / OPTION.bar. Convert centered,
 // Cartesian Scratch coordinates to the shared Canvas stage's top-left.
-import {PICK_COLORS,NODE_CHROME,nodeLabel,glyph,focus,uiStageViewport} from './picker-stage.mjs';
+import {PICK_COLORS,NODE_CHROME,nodeLabel,glyph,focus,plainText,uiStageViewport} from './picker-stage.mjs';
 // 389 authored units including the seven gaps: the right edge tracks the mode row.
 const TABS=[['settings-screen','画面',35],['settings-touch','タッチ',43],['settings-display','表示',35],['settings-system','システム',49],['settings-files','音源',35],['settings-ui-style','UI Style',48],['settings-account','アカウント',58],['settings-resources','Resources',58]];
 const MODES=[['scratch','4:3'],['native','フル']];
@@ -199,7 +199,19 @@ export function drawSettings(ctx,L,state,chrome){
    if(row.box[1]+row.box[3]<=y||row.box[1]>=y+h)continue;
    const [rx,ry,rw,rh]=row.box;
    if(row.button)control(rx+2,ry+2,rw-4,rh-4,row.hover||row.selected,row.disabled);
-   text(ctx,row.text,rx+12,ry+rh/2+1,11,rw-23,'left',flat?inkColor:row.hover||row.selected?white:ink);
+   if(row.link){
+    // External links read in the system font, not the pixel glyphs: in
+    // the 6x6 atlas '6' and 'G' are near-identical, so 'ZVA6' read as
+    // 'ZVAG'. The arrow and underline say it opens a page; the text
+    // itself stays the original's attribution (原作 Re:LASER / ZVA6).
+    const label=row.text+' ↗';
+    const linkColor=flat?inkColor:row.hover||row.selected?white:active;
+    plainText(ctx,label,rx+12,ry+rh/2+1,11,rw-23,'left',linkColor);
+    ctx.save();ctx.strokeStyle=linkColor;ctx.lineWidth=1;
+    ctx.font='700 11px system-ui,-apple-system,"Noto Sans JP",sans-serif';
+    const w=Math.min(ctx.measureText(label).width,rw-23);
+    ctx.beginPath();ctx.moveTo(rx+12,ry+rh/2+8);ctx.lineTo(rx+12+w,ry+rh/2+8);ctx.stroke();ctx.restore();
+   }else text(ctx,row.text,rx+12,ry+rh/2+1,11,rw-23,'left',flat?inkColor:row.hover||row.selected?white:ink);
    if(row.focus)focus(ctx,rx,ry,rw,rh);
   }
   ctx.restore();
@@ -373,7 +385,8 @@ export function mountSettingsStage(root,canvas,getWasm,{getProfileSources}={}){
    .filter(e=>e.getClientRects().length).map(e=>{
     const bb=e.getBoundingClientRect();
     return {text:e.textContent,box:[(bb.left-b.left-L.px)/L.sx,(bb.top-b.top-L.py)/L.sy,bb.width/L.sx,bb.height/L.sy],
-     hover:e===hover,disabled:e.disabled===true,button:e.matches('button,label,a'),selected:e.getAttribute('aria-pressed')==='true',
+     hover:e===hover,disabled:e.disabled===true,button:e.matches('button,label,a'),link:e.tagName==='A',
+     selected:e.getAttribute('aria-pressed')==='true',
      focus:e===activeEl||(e.tagName==='LABEL'&&e.htmlFor&&e.htmlFor===activeEl?.id)};
    }):[];
   const checked=root.querySelector('input[name="screen-mode"]:checked');

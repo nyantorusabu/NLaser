@@ -35,7 +35,13 @@ export function overlayScene(L,model,scroll=0){
    y+=h+6;
   }
   if(model.more){content.push({kind:'more',label:model.moreLabel??'さらに表示',rect:[Math.round((innerW-112)/2),y+2,112,32]});y+=40;}
-  if(!(model.rows??[]).length&&!model.status&&model.loaded){content.push({kind:'text',text:model.emptyText??'保存されたリプレイはありません。',rect:[0,y+6,innerW,20],size:10.5,color:C.ink});y+=32;}
+  if(!(model.rows??[]).length&&!model.status&&model.loaded){
+   // A deliberate empty state, not a lone small line in a bare panel:
+   // the message is centred and larger, with a second line saying when
+   // a replay appears.
+   content.push({kind:'text',text:model.emptyText??'保存されたリプレイはありません。',rect:[0,y+6,innerW,22],size:12,color:C.ink,align:'center'});y+=28;
+   content.push({kind:'text',text:'プレイが終わるとここに保存されます。',rect:[0,y+2,innerW,18],size:9.5,color:C.side,align:'center'});y+=24;
+  }
  }else if(model.kind==='export'){
   for(const section of model.sections??[]){
    content.push({kind:'heading',text:section.title,rect:[0,y,innerW,22],size:10.5});y+=24;
