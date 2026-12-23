@@ -2235,6 +2235,38 @@ invisible `<textarea>` bridge for the rare text fields); no toasts
 anywhere (deleted, not converted); no confirmation dialogs; no save
 button; hit areas ≥44×44 pt / 48×48 dp.
 
+Publish (2026-12-23 18:35–18:45 JST, refined deltas 1–12 as published):
+all 12 refined deltas applied on branch `muse/remediation-1222` in 5
+commits on top of origin `a121817` (store-search dedup): `a6629c7`
+(first-written layout, superseded in place by `2f98546` refined
+layout), `2f98546` (refined 1/7/8), `2fe65ff` (refined 2/3/9),
+`3e125c8` (refined 4/8 + collapse + Lock Notes), `99c9b11` (final
+5/6/10/11/12). No Rust changes (0 lines in `src/`). Full node suite
+after the final rebase: failing files identical to the `a121817`
+baseline (11 pre-existing WASM/dist files, no new failures);
+`git diff --check` clean. Oracle cargo/build re-verification was
+blocked (ssh-2.nyaitter.jp unreachable, egress proxy timeout, retried
+2026-12-23 18:41 JST); cover is the deploy workflow's own build
+(`sh build.sh` + `node tools/package.mjs` on the pinned commit).
+NHub pin `9eabdfc`, deploy run `51300530712` success. Live verified:
+`ne-build.json` gameCommit
+`99c9b1198b72802fb955294fe6e640374ec57cb5`,
+`https://game.nyaitter.jp/play/013/` HTTP 200, legacy
+`013.nyaitter.jp` HTTP 200 untouched. NLaser main stays `3ffadb9`.
+Still owed: live-browser checks of the changed interactions
+(slide-stamp gesture, edge-region pan, Snap-hold Free, event-column
+tap/place, "+ Keyframe", detent-kept-on-swap, "Notes locked" pill,
+snap readout during drag, timing skip → badge, save-failure Retry,
+audio-unavailable state with editable chart, red save slot, gesture-end
+autosave restore) — no headless-Chromium check was possible in this
+environment for any of the six workers; the parent arranges the live
+browser pass. Recorded deviations: waveform zoom is +/− buttons, not
+pinch (not feasible in the sheet); the Linear grid toggle pins the
+existing linear spacing rather than switching engines; 2-finger tap
+undo does not exist and was not built (two fingers are pinch-pan);
+placement click is quieter at default volumes (0.5 × sfx gain) and
+metronome preview clicks now scale with the new metronome slider.
+
 ### Implementation split (files are clean; other agents own the rest)
 - Stage child: `web/editor-stage.mjs` (+ `editor-model.mjs`,
   `editor-waveform.mjs`, `editor-metronome.mjs`, new
