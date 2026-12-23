@@ -61,17 +61,16 @@ test('settings tabs, bars and hint line stay inside the stage',()=>{
  }
 });
 
-test('tall Full spreads the screen rows down the content area',()=>{
+test('tall Full packs the screen rows at their authored rows',()=>{
  const scratch=settingsLayout(480,360,'scratch');
  const tall=settingsLayout(540,1170,'native');
  assert.equal(tall.tall,true);
  const rows=['option-offset','option-speed','option-music','option-sfx','option-sfx-offset']
   .map(id=>tall.bars[id].y);
- assert.deepEqual(rows,[...rows].sort((a,b)=>a-b),'rows keep their authored order');
- assert.ok(rows[0]>scratch.bars['option-offset'].y,'OFFSET moves down from its authored row');
- assert.ok(rows.at(-1)>700,'the last row reaches the lower content area');
- assert.ok(tall.controls['option-mode-native'][1]>800,'the mode row sits near the bottom');
- assert.ok(tall.headings.voice>tall.headings.game,'the VOICE heading follows the spread');
+ assert.deepEqual(rows,[45,75,205,235,255],'tall Full keeps the authored rows');
+ assert.equal(tall.controls['option-mode-native'][1],271,'the mode row stays on its authored row');
+ assert.equal(tall.headings.game,20,'the GAME heading stays on its authored row');
+ assert.equal(tall.headings.voice,180,'the VOICE heading stays on its authored row');
  assert.ok(tall.captionY>tall.controls['option-mode-native'][1],'the hint line sits below the modes row');
  assert.ok(tall.captionY<tall.controls['settings-screen'][1],'the hint line stays above the tabs');
  // 4:3 and wide Full keep the authored rows exactly.

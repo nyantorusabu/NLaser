@@ -751,6 +751,17 @@
   Settings: tall Full rows now spread across the content area
   (`settingsLayout` linear map; DOM rows `space-evenly` via
   `settings-tall`); SFX OFFSET spur capped 16 units from the edge.
+  2026-12-23 15:19 JST (user, voice): the spread itself is the problem —
+  settings content looks deliberately stretched vertically. Reversed:
+  `settingsLayout` spread removed (rows keep authored y 20..285 in every
+  mode), the `.settings-tall` `space-evenly` rule removed (panels pack to
+  the top with flex-start), and the `settings-tall` class toggle removed.
+  Tabs, the tab row, the hint line and the SFX OFFSET right-edge trims are
+  unchanged. Evidence: `tools/settings-layout.test.mjs` "tall Full packs
+  the screen rows at their authored rows",
+  `tools/options-source.test.mjs` "portrait Full packs the rows at the
+  top…", browser assertion in `tools/settings-stage-browser.test.mjs`
+  (mode row at authored 271).
   Tab/heading cut-off and Touch/Display tofu NOT reproduced by a
   recording-canvas probe over 4 viewports in either skin and by a
   fontTools glyph check (Misaki Gothic covers every used character) —

@@ -191,16 +191,16 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' keeps settings and t
   await wait('settings');
   assert.equal(await music.inputValue(),'70');
   assert.equal(await fx.inputValue(),'12');
-  // Portrait/full spreads the screen rows down the content area instead of
-  // leaving a blank gulf below the modes row; the mode row sits at the
-  // spread position of the authored y=271.
+  // Portrait/full packs the screen rows at their authored rows at the top
+  // of the content area instead of spreading them down it; the mode row
+  // sits at the authored y=271.
   await page.setViewportSize({width:390,height:780});
   await page.waitForFunction(()=>{const r=document.querySelector('#option-sfx').getBoundingClientRect();return r.left>=0&&r.right<=390;},{},{polling:20,timeout:3000});
   await checkLaneBoxes();
   const portrait=await fx.boundingBox(), modeBox=await page.locator('#option-mode-native').boundingBox();
   const portraitBack=await page.locator('#settings-close').boundingBox();
   assert.equal(portraitBack.y,0);assert.equal(portraitBack.height,780);
-  assert.ok(Math.abs(modeBox.y-(20+(271-20)*865/265)*390/480)<1);
+  assert.ok(Math.abs(modeBox.y-271*390/480)<1);
   if(process.env.RELASER_SCREENSHOTS)await page.screenshot({path:join(process.env.RELASER_SCREENSHOTS,`${engine.replaceAll(' ','-')}-settings-390x780.png`)});
   assert.ok(portrait.x>=0&&portrait.x+portrait.width<=390&&portrait.y+portrait.height<modeBox.y);
   await page.setViewportSize({width:844,height:390});

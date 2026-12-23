@@ -55,21 +55,17 @@ export function settingsLayout(w,h,mode='scratch',{safeBottomPx=0,safeTopPx=0}={
  const tabsY=tall?Math.max(303,height-35-22-safeUnits):303;
  // Full portrait keeps the authored 4:3 content box (y 35..285) only when
  // there is no extra height. Otherwise the scrollable/clipped option area
- // grows from the heading down to just above the bottom tab row, so the
- // list uses the whole stage without a blank gulf below the old 250-unit box.
+ // grows from the heading down to just above the bottom tab row; the rows
+ // themselves keep their authored positions and pack to the top of that
+ // area instead of spreading down it, so tall Full shows the same compact
+ // layout as 4:3 with blank space below the last row.
  const contentTop=35+safeTop;
  const contentBottom=tall?Math.max(285,Math.max(303,tabsY)-18):285;
- // Tall Full also spreads the screen tab's authored rows across the same
- // content area instead of leaving a blank gulf below the modes row. The
- // mapping keeps the authored order and relative spacing; 4:3 and wide
- // Full are the identity, so the authored layout is untouched there.
- const spreadTop=contentTop-15,spreadBottom=contentBottom;
- const spread=tall?y=>spreadTop+(y-20)/(285-20)*(spreadBottom-spreadTop):y=>y;
  // Keep the authored stacked GAME/VOICE groups and key targets. Only the
  // horizontal tracks grow; the SFX-offset spur stays a right-edge control.
  const placedBars=Object.fromEntries(Object.entries(bars).map(([id,bar])=>{
   const spur=id==='option-sfx-offset';
-  const placed={...bar,x:bar.x+dx*(spur?1:.5),length:bar.length+(spur?0:dx),y:spread(bar.y)};
+  const placed={...bar,x:bar.x+dx*(spur?1:.5),length:bar.length+(spur?0:dx),y:bar.y};
   if(tall&&dx===0){
    if(spur){
     // Preserve the authored left anchor (spur left = 370, aligned 10 units
@@ -86,10 +82,10 @@ export function settingsLayout(w,h,mode='scratch',{safeBottomPx=0,safeTopPx=0}={
  }));
  const controls={'settings-close':[0,0,50,height]};
  for(const [id,{x,y,length}] of Object.entries(placedBars))controls[id]=[x-length/2-10,y-15,length+20,20];
- for(let i=0;i<4;i++)controls['rebind-'+(i+1)]=[120+50*i,spread(120),40,40];
+ for(let i=0;i<4;i++)controls['rebind-'+(i+1)]=[120+50*i,120,40,40];
  const addRow=(items,id,y,h)=>{
   const col=(width-81)/items.length;
-  for(const [i,[key]] of items.entries())controls[id(key)]=[80+col*i,spread(y),col-10,h];
+  for(const [i,[key]] of items.entries())controls[id(key)]=[80+col*i,y,col-10,h];
  };
  addRow(MODES,key=>'option-mode-'+key,271,30);
  // Keep the authored labels intact at 4:3; Full distributes only extra width.
@@ -99,7 +95,7 @@ export function settingsLayout(w,h,mode='scratch',{safeBottomPx=0,safeTopPx=0}={
   controls[id]=[tabX,tabsY,tabWidth,35];tabX+=tabWidth+4;
  }
  return {...L,mode,tall,safeTop,controls,bars:placedBars,options:[78,contentTop,width-90,contentBottom-contentTop],
-  headings:{game:spread(20),voice:spread(180)},captionY:tall?tabsY-12:345};
+  headings:{game:20,voice:180},captionY:tall?tabsY-12:345};
 }
 export function roundedStroke(ctx,x1,x2,y,size,color){
  // A zero-length round-capped stroke is not painted by Canvas, so a pill
@@ -168,7 +164,7 @@ export function drawSettings(ctx,L,state,chrome){
  drawOriginalArt(ctx,'back',25,height/2,chrome.backSize,{color:flat?inkColor:'#fff'});
  if(state.tab==='settings-screen'){
   // OPTION.draw starts the game and audio groups with their own costumes.
-  // In tall Full the group headings follow the same spread as the rows.
+  // The group headings keep their authored rows in every mode.
   const gameY=L.headings?.game??20,voiceY=L.headings?.voice??180;
   drawOriginalArt(ctx,'option-game',80,gameY,300,{color:side});
   const audioX=78,audioHeadingY=voiceY;
@@ -352,9 +348,6 @@ export function mountSettingsStage(root,canvas,getWasm,{getProfileSources}={}){
   const safeBottom=parseFloat(style.getPropertyValue('--settings-safe-bottom'))||0;
   const safeTop=parseFloat(style.getPropertyValue('--settings-safe-top'))||0;
   const L=liveLayout=settingsLayout(w,h,document.body.dataset.screenMode,{safeBottomPx:safeBottom,safeTopPx:safeTop});
-  // Tall Full distributes the option rows across the whole content area
-  // instead of leaving a blank gulf below the last row.
-  root.classList.toggle('settings-tall',Boolean(L.tall));
   const scale=Math.min(window.devicePixelRatio||1,2);
   const dw=Math.round(w*scale),dh=Math.round(h*scale);
   if(canvas.width!==dw||canvas.height!==dh){canvas.width=dw;canvas.height=dh;}
