@@ -3130,6 +3130,80 @@ Verification (2026-12-23, worktree storededup-1223, base bbb832a):
   `game.nyaitter.jp/ne-build.json`, not under `/play/013/`.)
 - Oracle ssh-2 retry at publish time: still unreachable (banner-exchange
   timeout via the egress proxy).
+## Editor sheet no longer shoves the playfield (2026-12-23, follow-up to tap-to-select)
+
+Resolves the known follow-up above: opening the inspector sheet pushed
+the whole stack up by the peek height, so the judgement line and every
+note jumped ~82 CSS px on open/close.
+- Direction picked: (a) the sheet overlays the bottom of the lanes
+  instead of reserving layout space. Direction (b) (decouple
+  toolbar/lanes layout from the sheet) reduces to the same overlay
+  placement for Stance A, so (a) is the decoupled form. `layout()`
+  computes the full-height geometry first; for Stance A the sheet host
+  sits directly above the persistent bottom toolbar (bottom edge ==
+  toolbar top, new exported `editorSheetOverlayBounds`), so the
+  toolbar stays usable while the sheet is open, at peek the sheet top
+  stays below the judgement line, and only a deliberate drag to
+  half/full covers the line. Non-Stance-A layouts keep the old
+  reserved layout. Stance A keeps its bottom sheet with 3 detents, the
+  line fixed near the bottom, the waveform behind the lanes and the
+  minimap on the right edge.
+- `tapEditorTool`/`editorTargetBox` (test helpers only, no product code
+  imports them) already computed points from the full-height layout, so
+  they clicked stale positions while a sheet was open under the old
+  reserved layout and become correct under the fix. The inspect-tap
+  test's `cellPoint` helper is updated the same way (dropped the peekH
+  subtraction).
+- Found by the new browser test: erasing the inspected note left a
+  stale inspector open. Root cause: the deselect-collapse check
+  (`panels.refresh`, `editor-panels.mjs` §D6) never ran on the paint
+  path — its call sat one brace too far out, at stage-factory top
+  level, where it ran once at setup with the sheet closed. It now runs
+  at the end of `paint()`, so erase, undo, redo and delete-selection
+  all collapse the inspector when its selection is gone. The panels'
+  own `paint()` draws only the sheet canvas and never calls back into
+  stage paint, so there is no recursion (closePanel's `dockChanged`
+  runs one extra stage paint, which sees the sheet closed and stops).
+- Test infra: `stubBootAudio` (`tools/editor-test-route.mjs`) answers
+  the boot's relay catalogue-audio fetches
+  (`ne-api.nyaitter.jp/api/relay/scratch/projects/**`,
+  `assets.scratch.mit.edu`) with sine audio generated at test time
+  (WAV synthesized in node, MP3 via ffmpeg when available, WAV bytes
+  as fallback — `decodeAudioData` sniffs the RIFF header). The sandbox
+  egress proxy blocks those fetches and the boot otherwise fails
+  fatally before the title. It must be registered AFTER any catch-all
+  abort route: Playwright tries the most recently registered matching
+  route first (verified: stubs-first hangs at boot, stubs-last boots).
+- Evidence: new `tools/editor-sheet-fixed-line-browser.test.mjs` 2/2 —
+  judge-line row by pixel scan identical closed / open at peek /
+  closed again, sheet top == toolbar top minus peek, same screen spot
+  re-selects the same note, Erase while the sheet is open deletes the
+  note and the sheet closes — at 412x915 and 540x1170 (peek height is
+  viewport-dependent: 82 vs 100, asserted against the layout's own
+  `editorSheetHeight`). Unit: `editor-stance-a-layout` 18/18
+  (overlay bounds at 412x915 / 540x1170 / 393x851 / 360x800).
+  `editor-inspect-tap-browser` 1/1 (regression for the `cellPoint`
+  update). Full node suite 809 tests, 565 pass, 4 fail, 240 skipped —
+  the 4 are the known pre-existing set, identical on a clean `875341d`
+  baseline worktree (full-picker-design-browser settings-canvas-helper
+  import, song-audio-grouping x2, title-landing flake). `git diff
+  --check` clean. `sh build.sh` + `node tools/package.mjs` exit 0.
+  Two-viewport runs back-to-back in one process flaked once under VM
+  load (goto / phase timeouts); each viewport passes in isolation.
+### Publish (this commit)
+- Branch `muse/remediation-1222`: commit `88d5928` (rebased onto
+  origin HEAD `29ffb72` first; no conflicts). Pushed. Main stays
+  `3ffadb9`, legacy `013.nyaitter.jp` untouched (HTTP 200).
+- NHub pin updated to `88d5928` (commit `e5ac68c`, pushed to NHub
+  main); deploy run `51325866557` (workflow_dispatch, deploy=true)
+  completed/success. Live: `ne-build.json` commit
+  `e5ac68cedf3a8ffd9bff7c469ca8de959c23dee0`, gameCommit
+  `88d5928527c789ad3aee2ae0df3e36942743823d`; `/play/013/` HTTP 200;
+  `editor-stage.mjs` serves 200.
+- Oracle ssh-2 retry at publish time: still unreachable (banner-exchange
+  timeout via the egress proxy); cover is the deploy-run build with the
+  real WASM toolchain, as before. Live-browser confirmation on the
+  current live build and a real-device playthrough still owed.
 ## Difficulty header ships first, alone (2026-12-23 19:20 JST user reprioritization)
 
 The user asked how long the difficulty header would keep being deferred
