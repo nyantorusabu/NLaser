@@ -298,8 +298,8 @@ export function mountReplayOverlay(){
  }
  function show(nextModel){
   model=nextModel;
-  if(!model){layer.hidden=true;layer.dataset.dialog='';canvas.style.display='none';focus=null;hover=null;return;}
-  layer.hidden=false;canvas.style.display='block';focus=null;hover=null;
+  if(!model){layer.hidden=true;layer.style.display='none';layer.dataset.dialog='';canvas.style.display='none';focus=null;hover=null;return;}
+  layer.hidden=false;layer.style.display='block';canvas.style.display='block';focus=null;hover=null;
   if(model.kind&&!containers[model.kind]){
    container(model.kind,model.kind==='history'?'replay-history-dialog':model.kind==='export'?'replay-export-dialog':'replay-export-progress');
   }
