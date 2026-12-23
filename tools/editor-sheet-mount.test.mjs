@@ -329,6 +329,53 @@ test('selection sheet mirrors and quantizes through the model, undoably',async()
  panels.close();
 });
 
+test('detent fractions use the full dock height, not the visible host height',async()=>{
+ const model=chartFixture();
+ const {panels,api,host,canvas}=await mount(model);
+ // The stage sizes the host to the visible sheet height (peek: 82 of a
+ // 329 dock) and passes the dock as dockH; detents stay fractions of
+ // the dock, so the peek sheet still fills its host.
+ panels.setBounds({x:0,y:833,w:412,h:82,side:'bottom',dockH:329});
+ host._h=82;
+ panels.open('events',{type:'tempo'});
+ assert.equal(panels.state().detent,'peek');
+ assert.equal(panels.debugHandle().y,0,'peek sheet fills the 82 host, not 25% of it');
+ // Drag the handle up 100: the override clamps to the 329 dock, not
+ // the 82 host, so the detent lands on half and the stage is told live.
+ const dockBefore=api.dockChangedCalls;
+ const handle=panels.debugHandle();
+ pointer(canvas,'pointerdown',206,handle.y+handle.h/2);
+ pointer(canvas,'pointermove',206,handle.y+handle.h/2-100);
+ assert.ok(api.dockChangedCalls>dockBefore,'stage follows the drag live');
+ pointer(canvas,'pointerup',206,handle.y+handle.h/2-100);
+ assert.equal(panels.state().detent,'half');
+ panels.close();
+});
+
+test('More sheet lists the moved entries and routes them through api.openSheet',async()=>{
+ const model=chartFixture();
+ const opened=[];
+ const {panels,canvas}=await mount(model,{
+  openSheet:kind=>{opened.push(kind);},
+  pickRecording:()=>{opened.push('recording');},
+  isRecordingAvailable:()=>true,
+ });
+ panels.open('more');
+ assert.equal(panels.kind(),'more');
+ const keys=panels.debugNodes().map(n=>n.key);
+ for(const key of ['moreMeta','moreInspect','moreMods','moreExport','moreRecording','close'])
+  assert.ok(keys.includes(key),key+' in '+keys.join(','));
+ const mods=panels.debugNodes().find(n=>n.key==='moreMods');
+ clickNode(canvas,mods);
+ assert.deepEqual(opened,['mods']);
+ panels.close();
+ // With no recording available the audio entry is not offered.
+ const second=await mount(model,{isRecordingAvailable:()=>false});
+ second.panels.open('more');
+ assert.ok(!second.panels.debugNodes().some(n=>n.key==='moreRecording'));
+ second.panels.close();
+});
+
 test('text field focuses the textarea bridge synchronously inside the gesture',async()=>{
  const model=chartFixture();
  const {panels,canvas,bridge}=await mount(model);

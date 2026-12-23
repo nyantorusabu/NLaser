@@ -6,7 +6,7 @@ import {pathToFileURL} from 'node:url';
 import {join} from 'node:path';
 import {wav} from './scratch-audio-fixture.mjs';
 import {spriteFile} from './mod-source-fixture.mjs';
-import {tapEditorTool,editorCanvas,editorTargetPoint,waitEditorSaveIdle} from './editor-test-route.mjs';
+import {tapEditorTool,tapSheetButton,editorCanvas,waitEditorSaveIdle} from './editor-test-route.mjs';
 
 const deps=process.env.RELASER_BROWSER_DEPS,wpe=process.env.RELASER_WEBKIT_PATH;
 const sourceFiles=[
@@ -70,14 +70,18 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' imports and removes 
  await page.locator('#project').setInputFiles({name:'feature.rlmap',mimeType:'application/json',buffer:chartFile});
  await phase('songs');
  await tap('EDIT');await tap('Same track EASY 1 Unpackaged · Mod isolation');await phase('editor');
- const audioPoint=await editorTargetPoint(page,'recording'),modPoint=await editorTargetPoint(page,'mods');
- assert.ok(audioPoint.x+22<=modPoint.x-22,'recording and Mod tools do not overlap');
- await etap('mods');
+ // Meta / Mods / export / recording moved off the canvas into the More
+ // sheet (top bar •••): the canvas keeps only back / title / Saved /
+ // more up top, so the old recording-vs-Mods overlap check is gone.
+ // The Mod entry is the third row of the More sheet.
+ assert.equal(await page.evaluate(()=>document.querySelector('#chart-editor > canvas').dataset.visibleTools.split(',').includes('more')),true);
+ assert.equal(await page.evaluate(()=>document.querySelector('#chart-editor > canvas').dataset.visibleTools.split(',').includes('mods')),false);
+ await etap('more');
+ await tapSheetButton(page,2);
  // Mod management is a dock panel in the editor screen now, not a
  // separate dialog section; the panel host is the dialog.
  const manager=page.getByRole('dialog',{name:'MapのMod'});
  await manager.waitFor();
- assert.equal(await page.evaluate(()=>document.querySelector('#chart-editor > canvas').dataset.visibleTools.split(',').includes('mods')),true);
  for(const [label,name,language,buffer] of sourceFiles){
   const [chooser]=await Promise.all([page.waitForEvent('filechooser',{timeout:8000}),tap(label)]);
   await chooser.setFiles({name,mimeType:language==='sprite3'?'application/zip':'text/plain',buffer});
@@ -109,7 +113,9 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' imports and removes 
  assert.deepEqual(saved.find(x=>x.edited).songs[0],[{difficulty:'EASY',mods:expected}]);
  await page.reload();await tap('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
  await tap('ALL');await phase('songs');
- await tap('EDIT');await tap('Same track EASY 1 Unpackaged · Same track（編集コピー）');await phase('editor');await etap('mods');
+ await tap('EDIT');await tap('Same track EASY 1 Unpackaged · Same track（編集コピー）');await phase('editor');
+ // Mods live in the More sheet now (top bar •••), third row.
+ await etap('more');await tapSheetButton(page,2);
  await manager.waitFor();
  await tap('first.ts 再生未対応 · Mapから削除');
  assert.equal(await button('first.ts 再生未対応 · Mapから削除').count(),0);

@@ -9,7 +9,7 @@ import {wav} from './scratch-audio-fixture.mjs';
 import {readRustLaserMap} from '../web/charts.mjs';
 import {editorViewport} from '../web/editor-stage.mjs';
 import {noteLayoutHash} from '../web/play-records.mjs';
-import {tapEditorTool,setEditStyle,editorCanvas,editorSliderValue,setEditorSlider,editorMode,editorHitState,waitEditorSaveIdle} from './editor-test-route.mjs';
+import {tapEditorTool,tapSheetButton,setEditStyle,editorCanvas,editorSliderValue,setEditorSlider,editorMode,editorHitState,waitEditorSaveIdle} from './editor-test-route.mjs';
 
 const deps=process.env.RELASER_BROWSER_DEPS,wpe=process.env.RELASER_WEBKIT_PATH;
 for(const engine of ['Chromium','WPE WebKit'])test(engine+' uses every editor feature on a phone: picker metadata, canvas panels, typed events, note inspect/links, preview, save copy, add level/song and export',
@@ -91,7 +91,9 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' uses every editor fe
   assert.match(await page.locator('#chart-editor-title').textContent(),/Mobile Song \/ HARD EX/);
 
   // Map info is edited inside the editor: title/BPM/offset/difficulty/level, with undo.
-  await etap('meta');
+  // Meta lives in the More sheet now (top bar •••), first row.
+  await etap('more');
+  await tapSheetButton(page,0);
   await panel.waitFor({state:'visible'});
   assert.equal(await textbox('曲名').inputValue(),'Mobile Song');
   assert.equal(await textbox('BPM').inputValue(),'140');
@@ -310,7 +312,9 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' uses every editor fe
   await etap('selectNotes');
   const [n1x,n1y]=await point(1,1);
   await page.touchscreen.tap(n1x,n1y);
-  await etap('inspect');
+  // Note attributes live in the More sheet now (top bar •••), second row.
+  await etap('more');
+  await tapSheetButton(page,1);
   await panel.waitFor({state:'visible'});
   assert.equal(await textbox('幅').inputValue(),'1');
   await textbox('幅').fill('1.5');
@@ -387,7 +391,9 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' uses every editor fe
   assert.deepEqual(editedChart.guides,expectedGuides);
 
   // 6. Export .rlmap on a phone: every edited field, event and link survives.
-  await etap('export');
+  // Export lives in the More sheet now (top bar •••), fourth row.
+  await etap('more');
+  await tapSheetButton(page,3);
   const [download]=await Promise.all([page.waitForEvent('download',{timeout:60000}),tap('Ne:Laser (.rlmap)')]);
   const exportedFile=new File([await readFile(await download.path())],download.suggestedFilename());
   const exported=(await readRustLaserMap(exportedFile)).charts[0];
@@ -400,7 +406,8 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' uses every editor fe
   assert.equal(exported.notes[0].width,2);assert.equal(exported.notes[0].height,10);assert.equal(exported.notes[0].links.length,1);
   // A short phone screen still reaches the export controls.
   await page.setViewportSize({width:412,height:560});
-  await etap('export');
+  await etap('more');
+  await tapSheetButton(page,3);
   const nativeExport=await button('Ne:Laser (.rlmap)').boundingBox();
   assert.ok(nativeExport&&nativeExport.y>=0&&nativeExport.y+nativeExport.height<=560+1,JSON.stringify(nativeExport));
   await page.keyboard.press('Escape');

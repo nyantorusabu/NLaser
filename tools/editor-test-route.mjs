@@ -56,6 +56,22 @@ export async function tapEditorTool(page,id,state={}){
  if(point.disabled)throw new Error('editor tool is disabled: '+id);
  await page.mouse.click(point.x,point.y);
 }
+// Tap a button row in the open bottom sheet by its 0-based row index.
+// The sheet opens at half, so drag the handle up to full first, where
+// every row is visible without scrolling: rows are 38 tall with an 8
+// gap under a 24 handle and a 34 header (ne013; re013 headers are 28).
+export async function tapSheetButton(page,index){
+ const sheet=page.locator('[data-editor-panels] > canvas');
+ const box=await sheet.boundingBox();
+ const handleX=box.x+box.width/2,handleY=box.y+12;
+ await page.mouse.move(handleX,handleY);
+ await page.mouse.down();
+ await page.mouse.move(handleX,handleY-200,{steps:12});
+ await page.mouse.up();
+ await page.waitForTimeout(300);
+ const full=await sheet.boundingBox();
+ await page.mouse.click(full.x+full.width/2,full.y+24+34+index*46+19);
+}
 export async function editorToolAt(page,x,y,state={}){
  return page.evaluate(async({x,y,state})=>{
   const {editorViewport,editorHitTargets,hitEditorTarget}=await import('./editor-stage.mjs');

@@ -8,7 +8,7 @@ import {readFile} from 'node:fs/promises';
 import {wav} from './scratch-audio-fixture.mjs';
 import {parseRows,readRustLaserMap} from '../web/charts.mjs';
 import {writeNativeMap} from '../web/native-map.mjs';
-import {tapEditorTool,editorTargetPoint} from './editor-test-route.mjs';
+import {tapEditorTool,tapSheetButton,editorTargetPoint} from './editor-test-route.mjs';
 
 const deps=process.env.RELASER_BROWSER_DEPS,wpe=process.env.RELASER_WEBKIT_PATH;
 const asset='1'.repeat(32)+'.wav';
@@ -90,7 +90,9 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' preview panel: wavef
  await btn('バックアップから復元').tap();
  await savePanel.waitFor({state:'hidden'});
  // Export the restored chart and check the placed note survived.
- await etap('export');
+ // Export lives in the More sheet now (top bar •••), fourth row.
+ await etap('more');
+ await tapSheetButton(page,3);
  const [download]=await Promise.all([page.waitForEvent('download',{timeout:60000}),btn('Ne:Laser (.rlmap)').tap()]);
  const file=new File([await readFile(await download.path())],download.suggestedFilename());
  const exported=(await readRustLaserMap(file)).charts[0];

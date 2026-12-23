@@ -130,7 +130,7 @@ body[data-screen-mode=scratch] :is(.entry,.song-picker,.result,.settings-stage){
 body[data-phase=editor] :is(.entry,.field,.song-picker){display:none}
 body[data-phase=editor]{position:fixed;inset:0;overflow:hidden}
 body[data-phase=editor] main{min-height:0}
-#chart-editor{position:fixed;inset:0;width:100%;height:100dvh;overflow:hidden;background:#fff;overscroll-behavior-y:none}
+#chart-editor{position:fixed;inset:0;width:100%;height:100dvh;overflow:hidden;background:#fff;overscroll-behavior-y:none;--editor-safe-bottom:env(safe-area-inset-bottom,0px)}
 body[data-screen-mode=scratch] #chart-editor{inset:auto;top:50%;left:50%;translate:-50% -50%;width:min(100vw,calc(100dvh * 4 / 3));height:min(100dvh,calc(100vw * 3 / 4))}
 #chart-editor canvas{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;aspect-ratio:auto}
 /* The editor canvas is the one transparent hit layer: it draws every tool

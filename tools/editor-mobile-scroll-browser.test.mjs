@@ -51,7 +51,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' scrolls the timeline
  // Every feature tool is reachable in the 412x915 portrait layout for each style.
  // Tool ids per style; the same Japanese labels as before, now Canvas-drawn.
  const toolsByStyle={
-  ne013:['meta','inspect','events','playHere','playStart'],
+  ne013:['more','events','playHere','playStart'],
   nodenote:['meta','inspect','events','playHere','playStart'],
   re013:['meta','inspect','events','playHere','playStart'],
  };

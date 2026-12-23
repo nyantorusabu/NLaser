@@ -1696,14 +1696,33 @@ P1: record mode + pattern matrix (C); also minimap + section jumps,
 pattern presets / clipboard history, loop + autoplay playtest, auto-chart
 draft, ghost difficulty, long-press precision + snap bypass, live stats.
 
-Layout (top → bottom): thin top bar (back, song — difficulty, Saved
-HH:MM, BPM, snap divisor); transport row (playtest-from-playhead,
-0.5×/0.75×/1×, metronome, loop); bar-number ruler; full-width vertical
-lanes with judgement line fixed near the bottom (the editor IS the
-playfield); minimap strip on right edge; slim colour-coded event rail
-under the lanes (BPM red, SPEED green, CAM purple, COL amber);
-bottom-sheet inspector (peek by default, only when something is
-selected); bottom toolbar exactly four tools with undo/redo flanking.
+Layout (top → bottom, revised 2026-12-23 by editor deltas 1/7/8,
+branch `editor-deltas-1223`): one compact top bar (back, song —
+difficulty, Saved HH:MM, more — the More sheet holds Map info, note
+attributes, Mods, export and audio); a timing strip sharing the ruler
+row (BPM, snap divisor, bar numbers `m.42` with `mm:ss.ms` timecode,
+guide); full-width vertical lanes with judgement line fixed near the
+bottom (the editor IS the playfield); minimap strip 28 dp in from the
+right edge; slim colour-coded event rail under the lanes (BPM red,
+SPEED green, CAM purple, COL amber); bottom thumb dock (playtest from
+playhead / from start, 0.5×/0.75×/1×, metronome, loop); bottom-sheet
+inspector (peek by default, only when something is selected); bottom
+toolbar exactly four tools with undo/redo flanking; safe-area inset
+plus 16 dp dead margin below the toolbar. The stage reserves only the
+sheet's visible detent height (peek 82 of a 329 dock at 412×915), so
+the judgement line always sits above the peek sheet while the lanes
+keep the rest of the dock. This supersedes the earlier thin-top-bar +
+transport-row layout that stood in this paragraph before this revision
+(transport row removed, BPM/snap/guide moved to the ruler row,
+meta/inspect/Mods/export/recording moved to the More sheet).
+
+P1 (not built): A–B loop handles on the measure/timecode ruler.
+Anchor: the ruler row (`geometry.ruler`, `rulerBarAt` /
+`rulerBarLabel` / `formatRulerTimecode` in `web/editor-stage.mjs`).
+The existing loop toggle keeps looping the current
+selection/section as today; the handles set its start/end. Do not
+build before the gesture/tool deltas land — the handles need the
+selection model the later workers own.
 
 Hard constraints (unchanged): one screen, portrait phone, Canvas-only,
 no separate screens, no modals, no HTML controls (sole exception: one

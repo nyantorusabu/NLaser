@@ -292,7 +292,11 @@ export function mountEditorPanels(root,api){
  }
  function sheetSide(){return bounds?.side??'bottom';}
  function detentHeight(){
-  const H=host.clientHeight||1;
+  // Detents are fractions of the full dock height. The stage sizes the
+  // host to the visible sheet height, so the reference is bounds.dockH
+  // when the stage passes it; a standalone host falls back to its own
+  // height, which is the dock height there.
+  const H=(bounds?.dockH??host.clientHeight)||1;
   if(state?.sheetHOverride!=null)return Math.max(80,Math.min(H,state.sheetHOverride));
   return sheetHeightForDetent(state?.detent??'peek',H,sheetSide());
  }
@@ -395,6 +399,7 @@ export function mountEditorPanels(root,api){
   if(s.kind==='save')return '保存';
   if(s.kind==='confirm')return '未保存の変更';
   if(s.kind==='meta')return 'Map情報';
+  if(s.kind==='more')return 'その他';
   if(s.kind==='timing')return 'タイミング';
   if(s.kind==='check')return `確認 ${s.findings?.length??0}件`;
   if(s.kind==='selection')return `選択中 ${s.count??0}件`;
@@ -919,7 +924,11 @@ export function mountEditorPanels(root,api){
   if(!gesture||e.pointerId!==gesture.pointerId)return;
   const {x,y}=canvasPos(e);
   if(gesture.type==='handle'){
-   state.sheetHOverride=Math.max(80,Math.min(host.clientHeight||1,gesture.startH+(gesture.startY-y)));
+   const refH=(bounds?.dockH??host.clientHeight)||1;
+   state.sheetHOverride=Math.max(80,Math.min(refH,gesture.startH+(gesture.startY-y)));
+   // The stage sizes its dock from the detent, so it must follow the
+   // drag live or the growing sheet would cover the lanes mid-drag.
+   api.dockChanged?.();
    paint();
    return;
   }
@@ -981,9 +990,10 @@ export function mountEditorPanels(root,api){
    state.sheetHOverride=null;
    // A deep swipe down closes the sheet — unless a selection exists,
    // in which case it only collapses to peek.
-   const peekH=sheetHeightForDetent('peek',host.clientHeight||1,sheetSide());
+   const refH=(bounds?.dockH??host.clientHeight)||1;
+   const peekH=sheetHeightForDetent('peek',refH,sheetSide());
    if(provisional<peekH*0.5&&!hasSelection()){closePanel();return;}
-   let next=nearestDetent(provisional,host.clientHeight||1,sheetSide());
+   let next=nearestDetent(provisional,refH,sheetSide());
    // Swipe down never closes the sheet while a selection exists.
    if(next==='peek'&&hasSelection())next='peek';
    const from=state.detent;
@@ -1822,6 +1832,24 @@ export function mountEditorPanels(root,api){
     onCommit:value=>{s.jumpValue=undefined;api.jumpToBeat?.(value);}});
    b.button({key:'previewJumpGo',label:'移動',
     onClick:()=>{const value=s.jumpValue??String(api.getBase?.()??0);s.jumpValue=undefined;api.jumpToBeat?.(value);}});
+   b.button({key:'close',label:'閉じる',onClick:closePanel});
+   return;
+  }
+  if(s.kind==='more'){
+   // The compact top bar's overflow: Map info, note attributes,
+   // Mods, export and audio live here instead of a second bar.
+   // Opening one replaces this sheet; sheets never stack.
+   b.button({key:'moreMeta',label:'Map情報',
+    onClick:()=>api.openSheet?.('meta')});
+   b.button({key:'moreInspect',label:'ノーツ属性・リンク',
+    onClick:()=>api.openSheet?.('inspect')});
+   b.button({key:'moreMods',label:'MapのMod',
+    onClick:()=>api.openSheet?.('mods')});
+   b.button({key:'moreExport',label:'書き出し',
+    onClick:()=>api.openSheet?.('export')});
+   b.button({key:'moreRecording',label:'音源を追加・変更',
+    disabled:!api.isRecordingAvailable?.(),
+    onClick:()=>api.pickRecording?.()});
    b.button({key:'close',label:'閉じる',onClick:closePanel});
    return;
   }

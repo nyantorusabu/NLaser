@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {editorViewport,editorViewportCell,editorHitTargets,hitEditorTarget,snapNoteColour,resolveOpenedChart,buildSampleNotes} from '../web/editor-stage.mjs';
+import {editorViewport,editorViewportCell,editorHitTargets,hitEditorTarget,snapNoteColour,resolveOpenedChart,buildSampleNotes,editorSheetHeight,formatRulerTimecode,rulerBarLabel} from '../web/editor-stage.mjs';
 
 const phone=(w=412,h=915)=>editorViewport(w,h,'native','ne013');
 const state=(over={})=>({style:'ne013',mode:'move',guideActive:false,previewing:false,
@@ -14,22 +14,27 @@ test('stance A: portrait phone gets the new top-to-bottom layout',()=>{
  assert.equal(v.portrait,true);
  assert.equal(v.sx,v.sy);
  assert.ok(Math.abs(v.width*v.sx-412)<1e-8);
- // Thin top bar, transport row, ruler, lanes, event rail, bottom toolbar.
- assert.ok(v.topH===44&&v.transportH===44&&v.rulerH===30&&v.railH===28&&v.toolbarH===56);
- assert.equal(v.lanesTop,118);
- assert.equal(v.lanesBottom,v.height-84);
+ // Compact top bar, timing strip on the ruler row, lanes, event rail,
+ // bottom thumb dock, bottom toolbar, safe margin below the toolbar.
+ assert.ok(v.topH===44&&v.rulerH===44&&v.railH===28&&v.thumbDockH===56&&v.toolbarH===56);
+ assert.equal(v.safeMargin,16);
+ assert.equal(v.lanesTop,88);
+ assert.equal(v.lanesBottom,v.height-156);
  assert.equal(v.grid.y,v.lanesBottom-72);
- // Full-width lanes: four lanes across the width minus the minimap strip.
+ // Full-width lanes minus the inset minimap: the lanes end 28 dp
+ // short of the right edge and the minimap sits inside that gap.
  assert.equal(v.grid.x,0);
- assert.ok(Math.abs(v.grid.pitch*4-(v.width-16))<1e-9);
- assert.deepEqual(v.minimap,[v.width-16,v.lanesTop,16,v.lanesH]);
- assert.deepEqual(v.eventRail,[0,v.height-84,v.width,28]);
- assert.deepEqual(v.ruler,[0,88,v.width,30]);
+ assert.ok(Math.abs(v.grid.pitch*4-(v.width-44))<1e-9);
+ assert.deepEqual(v.minimap,[v.width-44,v.lanesTop,16,v.lanesH]);
+ assert.deepEqual(v.eventRail,[0,v.height-156,v.width,28]);
+ assert.deepEqual(v.ruler,[110,44,v.width-110-48,44]);
+ assert.equal(v.toolbarY,v.height-16-56);
+ assert.equal(v.thumbDockY,v.toolbarY-56);
  // The dock grid spans to the bottom (uniform-scaling contract) while
  // the lanes themselves stop above the rail and toolbar.
  assert.equal(v.dock.grid[3]+v.dock.grid[1],v.height);
  assert.ok(v.dock.grid[2]>v.width*0.54);
- assert.deepEqual(v.lanesClip,[0,v.lanesTop,v.width-16,v.lanesH]);
+ assert.deepEqual(v.lanesClip,[0,v.lanesTop,v.width-44,v.lanesH]);
 });
 
 test('stance A: layout is scale-invariant and cells map to beats and lanes',()=>{
@@ -65,9 +70,12 @@ test('stance A: guide tool and height slider exist without overlapping another t
 test('stance A: hit targets cover the four tools, transport, ruler, minimap and rail at 44pt',()=>{
  const v=phone(),targets=editorHitTargets(v,state());
  const ids=new Set(targets.map(t=>t.id));
- for(const id of ['back','save','meta','bpm','snap','guide','recording','mods','export',
-  'playHere','playStart','rate','metronome','loop','inspect',
+ for(const id of ['back','save','more','bpm','snap','guide',
+  'playHere','playStart','rate','metronome','loop',
   'ruler','minimap','events','undo','redo','move','note','selectNotes','erase','grid'])assert.ok(ids.has(id),id);
+ // Meta / inspect / Mods / export / recording live in the More sheet,
+ // not on the canvas.
+ for(const id of ['meta','inspect','mods','export','recording'])assert.ok(!ids.has(id),id);
  // Every non-grid target is at least 44 CSS px on each side.
  for(const t of targets){
   if(t.kind==='grid')continue;
@@ -78,20 +86,93 @@ test('stance A: hit targets cover the four tools, transport, ruler, minimap and 
  const rate=targets.find(t=>t.id==='rate');
  assert.ok(rate);
  assert.ok(rate.rect[2]*v.sx>=44);
- // Top bar and transport segments are each a real 44 CSS px hit area,
+ // Top bar and thumb dock segments are each a real 44 CSS px hit area,
  // so no inflation is needed and neighbours never overlap.
  assert.deepEqual(v.dock.back,[0,0,44,44]);
- assert.deepEqual(v.dock.rate,[88,44,90,44]);
- assert.deepEqual(v.dock.recording,[346,0,44,44]);
- assert.equal(hitEditorTarget(targets,v.width-8,v.lanesTop+100)?.id,'minimap');
+ assert.deepEqual(v.dock.rate,[132,v.thumbDockY,126,56]);
+ assert.deepEqual(v.dock.more,[336,0,54,44]);
+ assert.deepEqual(v.dock.bpm,[0,44,52,44]);
+ assert.deepEqual(v.dock.guide,[v.width-48,44,48,44]);
+ // The minimap sits 28 dp in from the right edge, not flush against it.
+ assert.equal(hitEditorTarget(targets,v.width-36,v.lanesTop+100)?.id,'minimap');
+ assert.equal(hitEditorTarget(targets,v.width-8,v.lanesTop+100)?.id,'grid');
  // The event rail wins over the grid below the lanes.
- assert.equal(hitEditorTarget(targets,v.width/2,v.height-84+14)?.id,'events');
+ assert.equal(hitEditorTarget(targets,v.width/2,v.lanesBottom+14)?.id,'events');
  // The ruler wins over the grid above the lanes.
- assert.equal(hitEditorTarget(targets,v.width/2,88+15)?.id,'ruler');
+ assert.equal(hitEditorTarget(targets,v.width/2,44+22)?.id,'ruler');
+ // The timing-strip controls win over the ruler row.
+ assert.equal(hitEditorTarget(targets,26,44+22)?.id,'bpm');
+ assert.equal(hitEditorTarget(targets,v.width-24,44+22)?.id,'guide');
  // Bottom toolbar: undo | Move Note Select Erase | redo, in order.
  const bar=targets.filter(t=>['undo','move','note','selectNotes','erase','redo'].includes(t.id))
   .sort((a,b)=>a.rect[0]-b.rect[0]).map(t=>t.id);
  assert.deepEqual(bar,['undo','move','note','selectNotes','erase','redo']);
+ // Bottom thumb dock: playtest from playhead / from start, rate,
+ // metronome, loop, in order, above the toolbar.
+ const dock=targets.filter(t=>['playHere','playStart','rate','metronome','loop'].includes(t.id))
+  .sort((a,b)=>a.rect[0]-b.rect[0]).map(t=>t.id);
+ assert.deepEqual(dock,['playHere','playStart','rate','metronome','loop']);
+ for(const t of targets.filter(t=>['playHere','playStart','rate','metronome','loop'].includes(t.id))){
+  assert.ok(t.rect[1]+t.rect[3]<=v.toolbarY+1e-9,t.id);
+ }
+});
+
+test('stance A: the judgement line stays above the peek inspector sheet',()=>{
+ // The stage reserves only the visible sheet height: at peek the dock
+ // is 329 px tall but the sheet shows 82, so the chart is 915-82 tall
+ // and the judgement line sits above the sheet's top edge.
+ assert.equal(editorSheetHeight(412,915,'peek'),82);
+ assert.equal(editorSheetHeight(412,915,'half'),181);
+ assert.equal(editorSheetHeight(412,915,'full'),329);
+ for(const detent of ['peek','half','full']){
+  const sheetH=editorSheetHeight(412,915,detent);
+  const v=editorViewport(412,915-sheetH,'native','ne013');
+  assert.ok(v.judgeY*v.sy<915-sheetH,`${detent} judge line`);
+  assert.ok(v.lanesBottom*v.sy<915-sheetH,`${detent} lanes end`);
+  // The toolbar and thumb dock ride above the sheet too.
+  assert.ok((v.toolbarY+v.toolbarH)*v.sy<915-sheetH,`${detent} toolbar`);
+ }
+ // A handle drag part-way between detents reserves its own height.
+ assert.equal(editorSheetHeight(412,915,'peek',200),200);
+ assert.equal(editorSheetHeight(412,915,'peek',500),329);
+ assert.equal(editorSheetHeight(412,915,'peek',10),80);
+});
+
+test('stance A: ruler labels are m.42 bars with mm:ss.ms timecodes',()=>{
+ assert.equal(rulerBarLabel(42),'m.42');
+ assert.equal(rulerBarLabel(0),'m.0');
+ assert.equal(formatRulerTimecode(0),'00:00.000');
+ assert.equal(formatRulerTimecode(83456),'01:23.456');
+ assert.equal(formatRulerTimecode(60000),'01:00.000');
+ assert.equal(formatRulerTimecode(59999),'00:59.999');
+ assert.equal(formatRulerTimecode(-5),'00:00.000');
+});
+
+test('stance A: minimap is inset 28 dp and the lanes shrink to fit',()=>{
+ for(const [w,h] of [[412,915],[393,851],[320,568]]){
+  const v=editorViewport(w,h,'native','ne013');
+  const [mx,my,mw,mh]=v.minimap;
+  assert.equal(mx+mw,v.width-28,[w,h].join('/'));
+  assert.equal(mw,16,[w,h].join('/'));
+  assert.equal(my,v.lanesTop,[w,h].join('/'));
+  assert.equal(mh,v.lanesH,[w,h].join('/'));
+  assert.ok(Math.abs(v.grid.pitch*4-(v.width-44))<1e-9,[w,h].join('/'));
+  assert.equal(v.lanesClip[2],v.width-44,[w,h].join('/'));
+  assert.equal(v.minimapInset,28,[w,h].join('/'));
+ }
+});
+
+test('stance A: safe-area inset plus 16 dp dead margin sit below the toolbar',()=>{
+ const plain=phone();
+ assert.equal(plain.safeMargin,16);
+ assert.equal(plain.toolbarY+plain.toolbarH,plain.height-16);
+ // A 34 CSS px bottom inset pushes the toolbar up by 34/unit more.
+ const inset=editorViewport(412,915,'native','ne013',undefined,'note',{safeBottomPx:34});
+ assert.ok(Math.abs(inset.safeMargin-(16+34/inset.unit))<1e-9);
+ assert.ok(Math.abs(inset.toolbarY+inset.toolbarH-(inset.height-inset.safeMargin))<1e-9);
+ assert.ok(inset.toolbarY<plain.toolbarY);
+ // The lanes shrink by the same amount; nothing else moves.
+ assert.ok(Math.abs((plain.lanesH-inset.lanesH)-(34/inset.unit))<1e-9);
 });
 
 test('stance A: note tools are visibly disabled until timing is confirmed',()=>{
