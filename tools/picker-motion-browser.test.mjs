@@ -1,4 +1,5 @@
 import {wav,routeScratchFixtureAudio} from './scratch-audio-fixture.mjs';
+import {clickTitleStart} from './canvas-title-fixture.mjs';
 import {fixtureOriginal,withBootFixtureAudio} from './original-pack.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
@@ -71,7 +72,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' draws both source-ti
   });
   await page.goto('http://127.0.0.1:'+server.address().port);
   const wait=phase=>page.waitForFunction(phase=>document.body.dataset.phase===phase,phase,{polling:25,timeout:6000});
-  await page.waitForFunction(()=>window.pickerTitleReady&&!document.querySelector('#start').disabled,null,{polling:25,timeout:25000});
+  await page.waitForFunction(()=>window.pickerTitleReady&&document.body.dataset.titleReady==='true',null,{polling:25,timeout:25000});
   const stageOpacity = selector => page.locator(selector).evaluate(el => {
     const style = getComputedStyle(el);
     return { opacity: style.opacity, animation: style.animationName };
@@ -79,8 +80,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' draws both source-ti
   const noExtraFade = {opacity:'1',animation:'none'};
   assert.deepEqual(await stageOpacity('.entry'),noExtraFade,'title runs only its authored Canvas animation');
   await page.evaluate(()=>addUiMs(3000));
-  const startBox=await page.locator('#start').boundingBox();
-  await page.mouse.click(startBox.x+startBox.width*.5,startBox.y+startBox.height*.64);
+  await clickTitleStart(page);
   await page.evaluate(()=>addUiMs(801));
   await page.evaluate(()=>addUiMs(0)); // Present the actual terminal title frame before switching.
   await wait('songs');

@@ -62,7 +62,7 @@ for(const [engine,exe] of [['Chromium',process.env.RELASER_CHROMIUM_PATH],['WPE 
   });
   const wait=phase=>page.waitForFunction(p=>document.body.dataset.phase===p,phase);
   await page.goto(address);
-  await page.waitForFunction(()=>!document.querySelector('#start').disabled);
+  await page.waitForFunction(()=>document.body.dataset.titleReady==='true');
   await page.getByRole('button',{name:'PRESS START',exact:true}).click();
   await wait('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await wait('packs');
   await page.getByRole('button',{name:'Manage Package',exact:true}).click();

@@ -106,7 +106,7 @@ for(const [engine,webkitMode] of [['Chromium',false],['WPE WebKit',true]])test(e
  const until=(fn,arg)=>page.waitForFunction(fn,arg,{timeout:12000,polling:35});
  const phase=value=>until(p=>document.body.dataset.phase===p,value);
  await page.goto('http://127.0.0.1:'+server.address().port);await phase('title');
- await until(()=>!document.querySelector('#start').disabled&&!document.querySelector('.entry').classList.contains('title-intro'));
+ await until(()=>document.body.dataset.titleReady==='true'&&!document.querySelector('.entry').classList.contains('title-intro'));
  await tap('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');await tap('Re:LASER');
  assert.deepEqual(requests,[0,0]);await tap('First');await phase('difficulty');
  await until(()=>trace.requests.some(([i])=>i===0));

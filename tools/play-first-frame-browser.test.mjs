@@ -59,7 +59,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' sizes the first visi
    },mode);
    const phase=name=>page.waitForFunction(x=>document.body.dataset.phase===x,name,{polling:30,timeout:25000});
    await page.goto('http://127.0.0.1:'+server.address().port);
-   await page.waitForFunction(()=>!document.querySelector('#start').disabled,null,{polling:30,timeout:25000});
+   await page.waitForFunction(()=>document.body.dataset.titleReady==='true',null,{polling:30,timeout:25000});
    await page.getByRole('button',{name:'PRESS START'}).click({timeout:25000});
    await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');
    await page.getByRole('button',{name:'Re:LASER',exact:true}).click({timeout:25000});

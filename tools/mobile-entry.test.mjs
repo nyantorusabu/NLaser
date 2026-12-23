@@ -113,7 +113,7 @@ test('mobile opens on the title, enters the original catalogue and plays four la
   });
   const wait=phase=>page.waitForFunction(phase=>document.body.dataset.phase===phase,phase,{timeout:5000,polling:25});
   const ready=()=>page.waitForFunction(()=>document.querySelector('#boot-loader')?.hidden
-    &&!document.querySelector('#start').disabled,null,{timeout:15000,polling:25});
+    &&document.body.dataset.titleReady==='true',null,{timeout:15000,polling:25});
   await page.goto('http://127.0.0.1:'+server.address().port);
   await ready();await wait('title');
   assert.equal(await page.locator('#settings').isVisible(),false);

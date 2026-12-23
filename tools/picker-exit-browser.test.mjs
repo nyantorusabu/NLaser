@@ -1,4 +1,5 @@
 import {tapCanvasBack} from './canvas-button-fixture.mjs';
+import {tapTitleStart} from './canvas-title-fixture.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -45,7 +46,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' animates nanido_out 
   const page=await browser.newPage({viewport:{width:480,height:360},hasTouch:true,deviceScaleFactor:1});
   // The boot loads the built-in song audio through the Scratch relay, not
   // the direct asset host; without this route the boot fails in this
-  // environment and #start stays disabled.
+  // environment and the title never becomes ready.
   await page.route('https://ne-api.nyaitter.jp/api/relay/scratch/projects/*/assets/*',route=>
     route.fulfill({body:wav,contentType:'audio/wav',headers:{'Access-Control-Allow-Origin':'*'}}));
   await page.route('https://assets.scratch.mit.edu/**',async route=>{
@@ -93,8 +94,8 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' animates nanido_out 
     // sit 6 units below each row centre, as before.
     [43,103].map(y=>[...c.getContext('2d').getImageData(142,y,1,1).data].slice(0,3)));
   await step(2600);await step(400);
-  await page.waitForFunction(()=>!document.querySelector('#start').disabled,null,{polling:25,timeout:10000});
-  await page.locator('#start').tap();
+  await page.waitForFunction(()=>document.body.dataset.titleReady==='true',null,{polling:25,timeout:10000});
+  await tapTitleStart(page);
   await step(801);await step(0);await wait('songs');
   await step(650); // finish the title landing ring and Map list entrance
 

@@ -44,7 +44,7 @@ test('packed play draws each judgment at the note position and resets on replay'
     };
   });
   await page.goto('http://127.0.0.1:'+server.address().port);
-  await page.waitForFunction(()=>!document.querySelector('#start').disabled,null,{polling:25});
+  await page.waitForFunction(()=>document.body.dataset.titleReady==='true',null,{polling:25});
   const chart={targets:[{isStage:true,lists:{chart:['譜面データ/charts',[
     '#Judgment colors/120/320','*PLAY/01','2/1/0/1/null','4/2/0/1/null','6/3/0/1/null','10/4/0/1/null',
   ]]}}]};

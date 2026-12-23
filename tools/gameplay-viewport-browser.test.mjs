@@ -83,7 +83,7 @@ for(const [engine,executablePath] of engines)test(engine+' reflows Native gamepl
   });
   const wait=phase=>page.waitForFunction(p=>document.body.dataset.phase===p,phase,{polling:25});
   await page.goto(address);
-  await page.waitForFunction(()=>!document.querySelector('#start').disabled,null,{polling:25});
+  await page.waitForFunction(()=>document.body.dataset.titleReady==='true',null,{polling:25});
   await page.locator('#project').setInputFiles(beatmapFixture('viewport.sb3',chart));
   await page.getByRole('button',{name:'VIEWPORT',exact:true}).click();
   await wait('difficulty');

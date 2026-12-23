@@ -100,7 +100,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' keeps picker sort se
   };
   await routeScratchFixtureAudio(page);
   await page.goto('http://127.0.0.1:'+server.address().port);
-  await page.waitForFunction(()=>!document.querySelector('#start').disabled,null,{polling:25,timeout:20000});
+  await page.waitForFunction(()=>document.body.dataset.titleReady==='true',null,{polling:25,timeout:20000});
   // WS1: PRESS START lands on the ALL Map list directly; there is no Pack
   // list detour and no back plate. ALL rows are one per song, labelled
   // with every chart and the Pack, and sort starts at Pack order.

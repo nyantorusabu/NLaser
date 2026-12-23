@@ -1,4 +1,5 @@
 import {wav} from './scratch-audio-fixture.mjs';
+import {tapTitleStart} from './canvas-title-fixture.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -100,7 +101,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' only renders each ti
   assert.deepEqual(phases.filter(p=>p!=='blank'),['creator','trails','single','wordmark']);
   assert.equal(phases[phases.indexOf('single')+1],'blank','retains the authored white gap');
   const atStart=await page.evaluate(()=>window.titleFrames.length);
-  await page.locator('#start').tap();
+  await tapTitleStart(page);
   await page.setViewportSize({width:844,height:390});
   await advance(2750,()=>window.titleFrames.at(-1)?.starting);
   await page.evaluate(()=>window.advanceTitle(3400));

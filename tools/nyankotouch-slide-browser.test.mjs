@@ -88,7 +88,7 @@ for(const engine of ['Chromium (trusted touch)','WPE WebKit (synthetic pointer)'
   const wait=phase=>page.waitForFunction(phase=>document.body.dataset.phase===phase,phase,{timeout:15000,polling:25});
   const activate=name=>page.getByRole('button',{name,exact:typeof name==='string'}).tap();
   await page.goto('http://127.0.0.1:'+server.address().port);
-  await page.waitForFunction(()=>!document.querySelector('#start').disabled,null,{timeout:20000,polling:25});
+  await page.waitForFunction(()=>document.body.dataset.titleReady==='true',null,{timeout:20000,polling:25});
   await activate('PRESS START');await wait('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await wait('packs');
   await activate('Re:LASER');await wait('songs');
   await activate('NyankoTouch slide test');await wait('difficulty');

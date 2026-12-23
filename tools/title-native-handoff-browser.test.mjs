@@ -1,4 +1,5 @@
 import {wav} from './scratch-audio-fixture.mjs';
+import {tapTitleStart} from './canvas-title-fixture.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -78,7 +79,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' presents the actual 
    await page.locator('#boot-loader').waitFor({state:'hidden',timeout:45000});
    await page.evaluate(()=>advanceClock(2600));
    await page.waitForFunction(()=>!document.querySelector('.entry')?.classList.contains('title-intro'));
-   await page.locator('#start').tap();
+   await tapTitleStart(page);
    await at(2600);
    await page.evaluate(()=>advanceClock(2950));await at(2950);
    await page.evaluate(()=>advanceClock(3240));await at(3240);

@@ -48,7 +48,7 @@ const phase=(page,v,timeout=20000)=>page.waitForFunction(v=>document.body.datase
 const unlocked=page=>page.waitForFunction(()=>{const r=document.querySelector('#song-picker');return r&&!r.inert&&!r.classList.contains('pick-entering')&&!r.classList.contains('pick-exiting');},null,{polling:25,timeout:20000});
 const startButton=page=>page.getByRole('button',{name:'PRESS START',exact:true});
 const tapStart=async page=>{
- await page.waitForFunction(()=>!document.querySelector('#start').disabled,null,{polling:25,timeout:60000});
+ await page.waitForFunction(()=>document.body.dataset.titleReady==='true',null,{polling:25,timeout:60000});
  await startButton(page).tap();
 };
 

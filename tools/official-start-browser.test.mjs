@@ -47,7 +47,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' starts the packaged 
   const wait=phase=>page.waitForFunction(phase=>document.body.dataset.phase===phase,phase,{polling:25,timeout:15000});
   assert.deepEqual(scoreRequests,[]);
   assert.equal(await page.locator('.entry-content').evaluate(el=>getComputedStyle(el,'::before').content),'none');
-  await page.waitForFunction(()=>!document.querySelector('#start').disabled&&!document.querySelector('.entry').classList.contains('title-intro'),null,{polling:30,timeout:20000});
+  await page.waitForFunction(()=>document.body.dataset.titleReady==='true'&&!document.querySelector('.entry').classList.contains('title-intro'),null,{polling:30,timeout:20000});
   await page.getByRole('button',{name:'PRESS START'}).tap();
   await wait('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await wait('packs');
   assert.equal(await page.locator('body').getAttribute('data-screen-mode'),'native');

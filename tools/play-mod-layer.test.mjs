@@ -96,7 +96,7 @@ test('real app composites data-only foreground with its camera and clears it on 
   const requested=new Set();
   plain.on('request',req=>requested.add(new URL(req.url()).pathname));
   await plain.goto(origin+'/');
-  await plain.waitForFunction(()=>!document.querySelector('#start').disabled);
+  await plain.waitForFunction(()=>document.body.dataset.titleReady==='true');
   assert.ok(requested.has('/main.mjs')&&requested.has('/app.mjs')&&requested.has('/rustlaser.wasm'));
   for(const path of ['/fixture.mjs','/play-mod-layer.mjs','/mod-renderer.mjs']){
     assert.equal(requested.has(path),false,'ordinary play must not request '+path);
@@ -143,7 +143,7 @@ test('real app composites data-only foreground with its camera and clears it on 
     };
   });
   await page.goto(origin+'/?fixture');
-  await page.waitForFunction(()=>!document.querySelector('#start').disabled,{}, {polling:25});
+  await page.waitForFunction(()=>document.body.dataset.titleReady==='true',{}, {polling:25});
   const chart={targets:[{isStage:true,lists:{chart:['譜面データ/charts',[
     '#Mod camera/120/0','*PLAY/01','cam/1/1/50/0/0/0/0/0','6/1/0/1/null',
   ]]}}]};

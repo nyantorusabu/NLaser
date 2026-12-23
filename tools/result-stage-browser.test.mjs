@@ -116,7 +116,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' renders a whole char
     };
   });
   await page.goto('http://127.0.0.1:'+server.address().port);
-  await page.waitForFunction(()=>!document.querySelector('#start').disabled);
+  await page.waitForFunction(()=>document.body.dataset.titleReady==='true');
   const chart={targets:[{isStage:true,lists:{c:['譜面データ/charts',[
     '#リザルトテスト/120/140','*NORMAL/3','1/1/0/1/null','3/4/0/1/null',
   ]]}}]};

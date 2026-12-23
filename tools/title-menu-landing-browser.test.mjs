@@ -1,4 +1,5 @@
 import {routeScratchFixtureAudio} from './scratch-audio-fixture.mjs';
+import {clickTitleStart} from './canvas-title-fixture.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from 'node:http';
@@ -65,7 +66,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' paints the original 
  await page.goto('http://127.0.0.1:'+server.address().port);
  await page.waitForFunction(()=>window.landingTitleReady,null,{polling:25,timeout:20000});
  await phase('title');await advance(3000);await armed();
- await page.locator('#start').click({timeout:20000});
+ await clickTitleStart(page);
  // Scratch 2.17 TITLE.draw.sub/l=: at t=.75 s the centered solid interior
  // covers this viewport. Exercise actual pixels, not just the transform.
  await advance(3750);
@@ -110,7 +111,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' paints the original 
  assert.deepEqual(errors,[]);
 
  await page.emulateMedia({reducedMotion:'reduce'});await page.reload();
- await phase('title');await armed();await page.locator('#start').click({timeout:20000});await phase('songs');
+ await phase('title');await armed();await clickTitleStart(page);await phase('songs');
  assert.equal(await page.locator('#song-picker').evaluate(el=>el.inert),false);
  assert.equal(await page.evaluate(()=>window.landingFrames.some(f=>f.ring)),false);
 });

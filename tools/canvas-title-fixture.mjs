@@ -31,9 +31,9 @@ export async function titleVolumeValue(page,channel){
  },channel);
 }
 // Boot readiness, replacing the old !document.querySelector('#start').disabled
-// wait: phase becomes 'title' in the same statement that used to enable #start.
+// wait: titleReady is set where mountGame used to enable #start.
 export async function waitTitleReady(page,timeout=20000){
- await page.waitForFunction(()=>document.body.dataset.phase==='title',null,{polling:25,timeout});
+ await page.waitForFunction(()=>document.body.dataset.titleReady==='true',null,{polling:25,timeout});
 }
 export async function nyaPoint(page,id){
  return page.evaluate(id=>{

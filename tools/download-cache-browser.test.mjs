@@ -64,7 +64,7 @@ for(const [engine,isWebKit] of [['Chromium',false],['WPE WebKit',true]])test(eng
  const phase=value=>until(p=>document.body.dataset.phase===p,value);
  const tap=name=>page.getByRole('button',{name,exact:true}).tap({timeout:18000});
  const boot=async()=>{
-  await until(()=>!document.querySelector('#start').disabled&&!document.querySelector('.entry').classList.contains('title-intro'));
+  await until(()=>document.body.dataset.titleReady==='true'&&!document.querySelector('.entry').classList.contains('title-intro'));
   assert.equal(await page.evaluate(()=>cacheTrace.opens),0);
   await tap('PRESS START');await phase('songs');await page.getByRole('button',{name:'Pack一覧',exact:true}).click();await phase('packs');await tap('Re:LASER');await phase('songs');
   assert.equal(await page.evaluate(()=>cacheTrace.opens),0);

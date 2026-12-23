@@ -72,7 +72,7 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' saves record on resu
    page.on('console',message=>{if(message.type()==='error')errors.push(message.text());});
    page.on('pageerror',error=>errors.push(error.message));
    await page.goto(base);
-   try{await page.waitForFunction(()=>!document.querySelector('#start').disabled,null,{polling:25,timeout:20000});}
+   try{await page.waitForFunction(()=>document.body.dataset.titleReady==='true',null,{polling:25,timeout:20000});}
    catch(error){throw Error(`Boot: ${await page.locator('#boot-message').textContent()} / ${errors.join(' | ')}`,{cause:error});}
   };
   const tap=name=>page.getByRole('button',{name,exact:true}).click();

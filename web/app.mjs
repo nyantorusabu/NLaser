@@ -3668,6 +3668,11 @@ try{
  routeChart(practice);
  new ResizeObserver(resize).observe(canvas);resize();
  setPhase('title');
+ // Boot is done: the title is ready for input. The old #start button
+ // carried this signal as disabled=false; the Canvas title has no button,
+ // so the readiness is a body flag instead (the markup phase starts as
+ // 'title', so phase alone cannot tell a booted title from a loading one).
+ document.body.dataset.titleReady='true';
  if(accountOutcome)openSettings(el('title-canvas'),'settings-account');
  const intent=ndntLaunchIntent(globalThis.location);
  if(intent&&phase==='title')void (async()=>{

@@ -1,4 +1,5 @@
 import {wav} from './scratch-audio-fixture.mjs';
+import {tapTitleStart} from './canvas-title-fixture.mjs';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {createServer} from 'node:http';
@@ -43,7 +44,7 @@ async function openApp(t,{viewport={width:480,height:360},hasTouch=true,screenMo
 
 const phase=page=>page.evaluate(()=>document.body.dataset.phase);
 const waitPhase=(page,value)=>page.waitForFunction(x=>document.body.dataset.phase===x,value,{polling:25,timeout:15000});
-const waitReady=page=>page.waitForFunction(()=>!document.querySelector('#start').disabled,null,{polling:25,timeout:20000});
+const waitReady=page=>page.waitForFunction(()=>document.body.dataset.titleReady==='true',null,{polling:25,timeout:20000});
 const waitStatus=(page,needle)=>page.waitForFunction(text=>document.querySelector('#account-status').textContent.includes(text),needle,{polling:25,timeout:10000});
 const accountTab=page=>page.locator('#settings-account');
 const openTab=async page=>{
@@ -53,7 +54,7 @@ const openTab=async page=>{
  assert.equal(await page.locator('#settings-account-panel').isVisible(),true);
 };
 const enterSongs=async page=>{
- await page.locator('#start').tap();await waitPhase(page,'packs');
+ await tapTitleStart(page);await waitPhase(page,'packs');
  await page.getByRole('button',{name:'Re:LASER',exact:true}).tap();await waitPhase(page,'songs');
 };
 function absentShortcuts(page){
