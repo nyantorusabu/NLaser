@@ -209,3 +209,20 @@ test('hit layer: toolbar rects do not overlap each other',()=>{
   }
  }
 });
+
+test('hit layer: snap mode is a tool; note pills and the pan edge are stance-A only',()=>{
+ const g=layout(412,915,'native','ne013');
+ const noteState=state({guideActive:false,mode:'note'});
+ const targets=editorHitTargets(g,noteState);
+ const byId=new Map(targets.map(t=>[t.id,t]));
+ assert.ok(byId.has('snapMode'));
+ assert.deepEqual(byId.get('snapMode').rect,[262,0,42,44]);
+ assert.equal(byId.get('snapMode').kind,'tool');
+ for(const id of ['noteTap','noteHold','noteSlide'])assert.ok(byId.has(id),id);
+ assert.ok(byId.has('panEdge'));
+ assert.equal(byId.get('panEdge').kind,'pan-edge');
+ assert.deepEqual(byId.get('panEdge').rect,[0,g.lanesTop,48,g.lanesH]);
+ // The pills and the pan edge do not exist in the other styles.
+ const classic=editorHitTargets(layout(480,360,'scratch','re013'),state({style:'re013'}));
+ assert.equal(classic.some(t=>['noteTap','panEdge','snapMode'].includes(t.id)),false);
+});

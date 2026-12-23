@@ -364,7 +364,7 @@ export function nextEditStyle(style){
 }
 export const EDITOR_TOOL_LABELS=Object.freeze({
  grid:'4レーンのMapグリッド',back:'エディターから戻る',save:'Mapを保存',recording:'音源を追加・変更',
- move:'ノーツを移動',note:'ノーツを置く・消す',earlier:'前の拍へ',later:'次の拍へ',
+ move:'ノーツを移動',note:'ノーツを置く',noteTap:'タップノーツ',noteHold:'ホールドノーツ',noteSlide:'スライドを作成（新規）',earlier:'前の拍へ',later:'次の拍へ',
  undo:'元に戻す',redo:'やり直す',selectNotes:'選択',copyNotes:'コピー',pasteNotes:'貼付',
  link:'ノードをリンク',meta:'Map情報',more:'その他',inspect:'ノーツ属性・リンク',guide:'ガイドを置く・消す',
  events:'イベント編集',playHere:'この位置から試聴',playStart:'先頭から試聴',mods:'MapのModを管理',
@@ -448,13 +448,27 @@ export function editorHitTargets(layout,state={}){
   const locked=Boolean(state.timingLocked);
   tool('back');tool('save',state.recordingBusy);tool('more');
   tool('bpm');slider('snap');tool('guide');
-  // The timing badge and the Fine/Snap mode are layout slots the top
-  // bar reserves and paints (delta 6 owns the badge behaviour, delta 9
-  // the snap-mode behaviour), not hit targets yet.
+  // The timing badge is a layout slot the top bar reserves and paints
+  // (delta 6 owns the badge behaviour), not a hit target. The Fine/Snap
+  // mode (delta 9) IS a hit target: tap toggles Snap/Fine, press-and-
+  // hold is temporary Free for the current gesture.
+  tool('snapMode');
   add('transportExpand','tool',dock.transportExpand);
   if(state.transportExpanded){
    tool('playHere');tool('playStart');tool('rate');
    tool('metronome');tool('loop');
+  }
+  // Note sub-selector (refined delta 2): Tap | Hold | Slide pills
+  // above the Note tool while it is active. They overlay the lanes
+  // bottom (as the expanded transport does) and win over the event
+  // rail and grid below them, so they are added before both.
+  if(state.mode==='note'&&!locked){
+   const pills=editorNotePillRects(layout,state.transportExpanded);
+   if(pills){
+    add('noteTap','tool',pills.tap);
+    add('noteHold','tool',pills.hold);
+    add('noteSlide','tool',pills.slide);
+   }
   }
   if(layout.ruler)add('ruler','ruler',layout.ruler);
   if(layout.minimapColumn)add('minimap','minimap',layout.minimapColumn);
@@ -462,6 +476,12 @@ export function editorHitTargets(layout,state={}){
   tool('undo',!state.canUndo);tool('redo',!state.canRedo);
   tool('move');tool('note',locked);tool('selectNotes',locked);tool('erase',locked);
   if(state.guideActive)slider('guideHeight',state.previewing);
+  // Pan edge (refined delta 3): an invisible 48 dp strip at the
+  // screen's left edge, over the lanes only. It sits above the grid
+  // but below the guide-height slider, so the slider keeps its left
+  // end; a tap here still falls through to the grid at pointerup.
+  const panEdge=editorPanEdgeRect(layout);
+  if(panEdge)add('panEdge','pan-edge',panEdge);
   add('grid','grid',dock.grid,busy);
   // 44 pt hit areas: visuals stay small, but every hit rect is inflated
   // to at least 44 CSS px (44 / sx layout units), centred on the drawn
@@ -527,26 +547,105 @@ export function hitEditorTarget(targets,x,y){
 // tools in the order they used to appear in the document, then the sliders.
 // Disabled targets are skipped; the list is rebuilt from the live targets
 // on every key press, so it never goes stale.
-export const EDITOR_FOCUS_ORDER=Object.freeze(['grid','back','save','more','meta','bpm','guide','editStyle','mods','export','recording','move','note','selectNotes','erase','earlier','later','undo','redo','copyNotes','pasteNotes','link','inspect','events','playHere','playStart','rate','metronome','loop','transportExpand','preview','zoom','snap','guideHeight','xGrid','seek','ruler','minimap','bandTempo','bandSpeed','bandCamera','bandColors','bandGuides','xMinus','xPlus','yMinus','yPlus','gridFit','gridReset','craftResizeMinus','craftResizePlus','craftRotate','craftBend','craftSubdivide','craftIntersect','craftRandom','craftFlip','invSave','invLoad','invReset','craftParams','thumbnail']);
+export const EDITOR_FOCUS_ORDER=Object.freeze(['grid','back','save','more','meta','bpm','snapMode','guide','editStyle','mods','export','recording','move','note','noteTap','noteHold','noteSlide','selectNotes','erase','earlier','later','undo','redo','copyNotes','pasteNotes','link','inspect','events','playHere','playStart','rate','metronome','loop','transportExpand','preview','zoom','snap','guideHeight','xGrid','seek','ruler','minimap','bandTempo','bandSpeed','bandCamera','bandColors','bandGuides','xMinus','xPlus','yMinus','yPlus','gridFit','gridReset','craftResizeMinus','craftResizePlus','craftRotate','craftBend','craftSubdivide','craftIntersect','craftRandom','craftFlip','invSave','invLoad','invReset','craftParams','thumbnail']);
 export function editorFocusList(targets){
  const byId=new Map(targets.map(t=>[t.id,t]));
  return EDITOR_FOCUS_ORDER.filter(id=>{const t=byId.get(id);return t&&!t.disabled;}).map(id=>byId.get(id));
 }
 
-// The four touch gestures on the chart are separated by how the drag
-// starts and moves (handover section 2 rule 7): two fingers always
-// pan/zoom, select mode always drags a rectangle, a drag that starts on
-// a note in move mode (or link mode in the graph style) moves the note,
-// and any other sufficiently vertical touch drag scrolls the timeline.
-// Mouse drags never scroll the timeline. Returns 'pinch-pan' |
-// 'range-select' | 'timeline-pan' | 'pointer-drag' | 'tap'.
-export function classifyEditorDrag({pointerType='mouse',mode='note',dx=0,dy=0,fingers=1,onNote=false,graph=false}={}){
+// Pan edge (refined delta 3): the invisible 48 dp strip at the
+// screen's left edge, over the lanes only. A 1-finger drag starting
+// here ALWAYS pans, in any tool, at any density; a tap here still
+// falls through to the grid. The future event column sits beside
+// Lane 1 INSIDE the lanes (see remediation-plan.md D05/WS3) and must
+// not occupy this strip as a tap target — the strip is the pan
+// region's exact rect. Non-Stance-A layouts have no such region.
+export function editorPanEdgeRect(layout){
+ if(!layout?.stanceA)return null;
+ return [0,layout.lanesTop,48,layout.lanesH];
+}
+
+// Note sub-selector pills (refined delta 2): three 56x42 pills above
+// the Note tool while it is active, centred on the tool. Their bottom
+// sits on the top of whatever is above the toolbar: the collapsed
+// transport strip, or the expanded transport controls. They overlay
+// the lanes bottom (as the expanded transport does) and never move
+// the layout. Returns null outside Stance A.
+export function editorNotePillRects(layout,transportExpanded=false){
+ if(!layout?.stanceA)return null;
+ const w=56,h=42,gap=4,total=3*w+2*gap;
+ const note=layout.dock.note??[119,0,75,56];
+ const cx=note[0]+note[2]/2,x0=cx-total/2;
+ const y=(transportExpanded?layout.transportY:layout.toolbarY-layout.transportStripH)-h;
+ return {tap:[x0,y,w,h],hold:[x0+w+gap,y,w,h],slide:[x0+2*(w+gap),y,w,h]};
+}
+
+// Hold-tail hit test (operation lock, InferHub §5 / doc §A4): the
+// resize handle is the tail END of a hold, within ~18 layout units
+// (about one finger's half-width); the body below it moves the whole
+// hold. `height` is stored in layout units, so the tail sits
+// height/spacing beats above the head.
+export function editorHoldTailHit(note,pointBeat,spacing){
+ if(!note||!(note.height>0)||!Number.isFinite(pointBeat)||!Number.isFinite(spacing)||spacing<=0)return false;
+ const tail=note.beat+note.height/spacing;
+ return Math.abs(pointBeat-tail)<=Math.max(0.125,18/spacing);
+}
+
+// A raw pointer point ({lane, beat} as floats) snapped to a cell.
+// Free keeps the raw touched beat (no magnet); otherwise the beat
+// snaps to the divisor, exactly as editorViewportCell does.
+export function editorCellFromPoint(point,divide=4,free=false){
+ if(!point?.inField)return null;
+ const lane=Math.min(4,Math.max(1,Math.floor(point.lane+0.5)));
+ const beat=free?point.beat:snapBeat(point.beat,divide);
+ return Number.isFinite(beat)&&Math.abs(beat)<=10000?{beat,lane}:null;
+}
+
+// Fine drag (refined delta 9, doc §L2): the pointer moves the note at
+// 1:3 from the drag start — three lanes of finger travel move the
+// note one lane, three beats of travel move it one beat.
+export function editorFinePoint(point,start,ratio=3){
+ if(!point||!start)return point;
+ return {...point,lane:start.lane+(point.lane-start.lane)/ratio,beat:start.beat+(point.beat-start.beat)/ratio};
+}
+
+// The four touch gestures on the chart, decided from the touch TARGET
+// first and the movement direction second (operation lock, InferHub
+// §5 / doc §A4 mode + proximity hierarchy: resize handle > selected
+// body > unselected body > empty space; doc §A3 direction lock from
+// the first ~10 px). `target` is 'resize' | 'note' | 'selected-note' |
+// 'edge' | 'empty'; the legacy `onNote` flag means target 'note'.
+// Returns 'pinch-pan' | 'range-select' | 'timeline-pan' |
+// 'pointer-drag' | 'tap'.
+export function classifyEditorDrag({pointerType='mouse',mode='note',dx=0,dy=0,fingers=1,onNote=false,graph=false,target=null,selected=false}={}){
  if(fingers>=2)return 'pinch-pan';
- if(mode==='select')return 'range-select';
  if(Math.hypot(dx,dy)<8)return 'tap';
- if(pointerType!=='mouse'&&Math.abs(dy)>=Math.abs(dx)*.75&&
-  !(onNote&&(mode==='move'||(mode==='link'&&graph))))return 'timeline-pan';
- return 'pointer-drag';
+ // The edge strip always pans, in any tool, at any density.
+ const touchTarget=target??(onNote?'note':'empty');
+ if(touchTarget==='edge')return 'timeline-pan';
+ // A hold tail never pans: it resizes.
+ if(touchTarget==='resize')return 'pointer-drag';
+ if(mode==='select'){
+  // A drag starting on a selected body moves the selection (§A4);
+  // empty space (or an unselected note) drags a box.
+  if(touchTarget==='selected-note')return 'pointer-drag';
+  return 'range-select';
+ }
+ const vertical=pointerType!=='mouse'&&Math.abs(dy)>=Math.abs(dx)*.75;
+ if(touchTarget==='note'||touchTarget==='selected-note'){
+  // A note body never scrolls in a tool that grabs it; in the other
+  // modes a vertical touch drag still scrolls past it.
+  if(mode==='move'||mode==='note'||(mode==='link'&&graph))return 'pointer-drag';
+  return vertical?'timeline-pan':'pointer-drag';
+ }
+ // Empty space: the mode decides. Move pans on empty space (1-finger
+ // drag, touch only — a mouse keeps its wheel); Note creates (a
+ // vertical drag is a hold, refined delta 2), so it never scrolls;
+ // Erase, Guide and Link have nothing to create there, so a vertical
+ // touch drag scrolls.
+ if(mode==='move')return pointerType==='mouse'?'pointer-drag':'timeline-pan';
+ if(mode==='note')return 'pointer-drag';
+ return vertical?'timeline-pan':'pointer-drag';
 }
 
 // Ruler labels (delta 7): bar numbers read `m.42` and the second line
@@ -842,9 +941,13 @@ export function mountChartEditor(root){
  let localClipboard=null,selectionDrag=null,selectionRect=null,touchMove=null,linkStart=null,classicLinkStart=null,pan=null,panFrame=0;
  // Stance A state: timing lock, transport rates/loop, the collapsed
  // transport strip, drag readout and the minimap / event-rail / ruler
- // gestures. snapFine is the Fine/Snap mode the top bar renders; its
- // toggle is delta 9's (press-and-hold Snap), so it stays Snap here.
- let timingConfirmed=false,playRate=1,loopPreview=false,transportExpanded=false,snapFine=false,dragReadout=null,minimapDrag=null,eventRailTap=null,rulerTap=null,noteDrag=null,audioCtx=null;
+ // gestures. snapFine is the Fine/Snap mode the top bar renders (delta
+ // 9: tap toggles it, press-and-hold the Snap control is temporary
+ // Free while held); notePill is the Note sub-selector (delta 2:
+ // tap/hold/slide-stamp); operationLock is the touch-target lock
+ // (InferHub §5) painted from touch-down until release; edgePanPending
+ // is a touch that started in the left 48 dp pan strip (delta 3).
+ let timingConfirmed=false,playRate=1,loopPreview=false,transportExpanded=false,snapFine=false,snapHeldFree=false,snapHoldTimer=0,notePill='tap',operationLock=null,edgePanPending=null,pressedPointerId=null,dragReadout=null,minimapDrag=null,eventRailTap=null,rulerTap=null,noteDrag=null,audioCtx=null;
  const fieldPointerTrack=new Map();let pinchGesture=null,longPressTimer=0,suppressTap=false;
  function setGuideHeight(raw,origin=0){
   const height=Math.max(0,Math.min(100,origin+Math.round((raw-origin)/10)*10))||0;
@@ -1634,7 +1737,9 @@ export function mountChartEditor(root){
    uiText(ctx,badgeText,x+w/2,y+h/2,uiFitSize(ctx,badgeText,9,w-10,700),w-10,verified?'#2f9e44':'#e8590c','center',700);
   }
   seg('snap','1/'+divide);
-  seg('snapMode',snapFine?'Fine':'Snap',snapFine);
+  // Snap / Fine / Free (delta 9): tap toggles Snap and Fine (1:3);
+  // press-and-hold the control shows Free while it is held.
+  seg('snapMode',snapHeldFree?'Free':snapFine?'Fine':'Snap',snapFine||snapHeldFree);
   {
    const [x,y,w,h]=dock.save;
    uiText(ctx,editorSaveStatusText({saving}),x+w/2,y+h/2,10,w-4,dirty()?palette.accent:ink,'center',700);
@@ -1717,6 +1822,14 @@ export function mountChartEditor(root){
    ctx.fillStyle=palette.accent;ctx.beginPath();
    ctx.moveTo(x-5,fieldGrid.y-9);ctx.lineTo(x+5,fieldGrid.y-9);ctx.lineTo(x,fieldGrid.y-2);ctx.closePath();ctx.fill();
   }
+  // Pan edge (refined delta 3): invisible at rest; while an edge pan
+  // is active the strip shows itself so the gesture's source is
+  // visible, then it disappears again on release.
+  if(pan?.fromEdge){
+   const [ex,ey,ew,eh]=editorPanEdgeRect(geometry);
+   ctx.fillStyle='rgba(35,32,100,0.08)';ctx.fillRect(ex,ey,ew,eh);
+   ctx.fillStyle='rgba(35,32,100,0.25)';ctx.fillRect(ex,ey,2,eh);
+  }
   // ---- minimap strip, 28 dp in from the right edge: density + viewport rect
   {
    const [mx,my,mw,mh]=geometry.minimap,total=stanceTotalBeats();
@@ -1762,6 +1875,26 @@ export function mountChartEditor(root){
   seg('note','ノーツ',mode==='note',locked);
   seg('selectNotes','選択',mode==='select',locked);
   seg('erase','消去',mode==='erase',locked);
+  // ---- Note sub-selector (refined delta 2): Tap | Hold | Slide pills
+  // above the Note tool while it is active. Slide is the slide-STAMP
+  // (one drag creates two notes + a link); linking existing notes is
+  // the Slide action in the selection sheet, not this pill — the pill
+  // says so with its 新規作成 sub-label.
+  if(mode==='note'&&timingConfirmed){
+   const pills=editorNotePillRects(geometry,transportExpanded);
+   if(pills){
+    for(const [id,label,sub,pill] of [['noteTap','Tap','置く','tap'],['noteHold','Hold','伸ばす','hold'],['noteSlide','Slide','新規作成','slide']]){
+     const [x,y,w,h]=pills[pill],active=notePill===pill;
+     ctx.fillStyle=active?'#dde':'#ffffff';
+     roundRectPath(ctx,x,y,w,h,8);ctx.fill();
+     ctx.strokeStyle=active?palette.chosen:'#8a8a9a';ctx.lineWidth=active?2:1;ctx.stroke();
+     const tint=active?palette.chosen:ink;
+     uiText(ctx,label,x+w/2,y+14,11,w-4,tint,'center',700);
+     uiText(ctx,sub,x+w/2,y+30,7,w-4,active?palette.chosen:'#666666','center',600);
+     if(hitFocused(id)){ctx.strokeStyle=palette.chosen;ctx.lineWidth=1.5;roundRectPath(ctx,x+1,y+1,w-2,h-2,7);ctx.stroke();}
+    }
+   }
+  }
   // ---- guide-height gauge while placing guides
   if(mode==='guide'||guideMove){
    const [x,y,w,h]=dock.guideHeight,value=guideMove?.height??guideHeight;
@@ -1825,6 +1958,9 @@ export function mountChartEditor(root){
   canvas.dataset.playRate=String(playRate);
   canvas.dataset.loop=loopPreview?'true':'false';
   canvas.dataset.stanceA=geometry.stanceA?'true':'false';
+  canvas.dataset.snapMode=snapHeldFree?'free':snapFine?'fine':'snap';
+  canvas.dataset.notePill=notePill;
+  canvas.dataset.operationLock=operationLock?.kind??'';
   syncCanvasLabel();
   const styleNow=prefs.edit,classic=styleNow==='re013';
   const guideHeightVisible=mode==='guide'||Boolean(guideMove);
@@ -2011,6 +2147,59 @@ export function mountChartEditor(root){
     ctx.strokeStyle=palette.chosen;
    }
    ctx.lineWidth=1.5;ctx.setLineDash([4,3]);ctx.strokeRect(rx+.5,ry+.5,rw,rh);ctx.restore();
+  }
+  // Drag previews (refined delta 2: the slide-stamp shows its two
+  // endpoints + ribbon before release) and the operation-lock
+  // highlight (InferHub §5): the locked target is ringed from
+  // touch-down until release, so the operation never silently changes
+  // mid-gesture. The ring appears on the same frame as the touch, well
+  // inside the 100–150 ms the lock must be visible within.
+  if(!palette.graph&&geometry.stanceA){
+   const plate=(beat,lane)=>{
+    const x=laneX(lane),y=yAt(beat),half=plateHalf({width:1}),ph=plateHeight({height:0});
+    ctx.save();roundRectPath(ctx,x-half,y-ph/2,half*2,ph,Math.min(3,ph/2));
+    ctx.fillStyle=palette.chosen+'44';ctx.fill();
+    ctx.strokeStyle=palette.chosen;ctx.lineWidth=1.5;ctx.setLineDash([3,2]);ctx.stroke();ctx.restore();
+   };
+   const holdOutline=(beat,height)=>{
+    const y0=yAt(beat),top=Math.min(y0,y0-Math.max(0,height));
+    return {top,hgt:Math.max(plateHeight({height:0}),Math.abs(Math.max(0,height)))};
+   };
+   if(noteDrag?.kind==='hold'){
+    const {top,hgt}=holdOutline(noteDrag.cell.beat,noteDrag.height);
+    ctx.save();ctx.strokeStyle=palette.chosen;ctx.lineWidth=2;ctx.setLineDash([4,3]);
+    ctx.strokeRect(laneX(noteDrag.cell.lane)-plateHalf({width:1})+.5,top+.5,plateHalf({width:1})*2,hgt);ctx.restore();
+    plate(noteDrag.cell.beat,noteDrag.cell.lane);
+   }else if(noteDrag?.kind==='slide'){
+    plate(noteDrag.start.beat,noteDrag.start.lane);
+    plate(noteDrag.end.beat,noteDrag.end.lane);
+    ctx.save();ctx.strokeStyle=palette.chosen;ctx.lineWidth=1.6;ctx.setLineDash([4,3]);
+    ctx.beginPath();ctx.moveTo(laneX(noteDrag.start.lane),yAt(noteDrag.start.beat));
+    ctx.lineTo(laneX(noteDrag.end.lane),yAt(noteDrag.end.beat));ctx.stroke();ctx.restore();
+   }else if(noteDrag?.kind==='tap'){
+    plate(noteDrag.cell.beat,noteDrag.cell.lane);
+   }else if(noteDrag?.kind==='resize'){
+    const n=noteDrag.note,y0=yAt(n.beat),top=Math.min(y0,y0-Math.max(0,noteDrag.height));
+    ctx.save();ctx.strokeStyle=palette.chosen;ctx.lineWidth=2;ctx.setLineDash([4,3]);
+    ctx.strokeRect(xAt(n)-plateHalf(n)+.5,top+.5,plateHalf(n)*2,Math.max(plateHeight(n),Math.abs(Math.max(0,noteDrag.height))));ctx.restore();
+   }else if(noteDrag?.kind==='move'){
+    const cur=current??{beat:noteDrag.note.beat,lane:noteDrag.note.lane};
+    plate(cur.beat,cur.lane);
+   }
+   if(operationLock?.note&&(operationLock.kind==='move'||operationLock.kind==='resize')){
+    const n=operationLock.note;
+    if(working.notes.includes(n)){
+     const y=noteY(n);
+     ctx.save();ctx.strokeStyle=palette.chosen;ctx.lineWidth=2;
+     if(operationLock.kind==='resize'&&n.height>0){
+      const tailY=yAt(n.beat)-n.height;
+      ctx.strokeRect(xAt(n)-plateHalf(n)-3,Math.min(y,tailY)-3,plateHalf(n)*2+6,Math.abs(y-tailY)+6);
+     }else{
+      ctx.strokeRect(xAt(n)-plateHalf(n)-3,y-plateHeight(n)/2-3,plateHalf(n)*2+6,plateHeight(n)+6);
+     }
+     ctx.restore();
+    }
+   }
   }
   // Guides are drawn in every style: the guide tool is no longer hidden
   // in Ne:013, so its points and links must be visible there too.
@@ -2226,7 +2415,23 @@ export function mountChartEditor(root){
   const r=root.getBoundingClientRect(),{px,py,sx,sy}=geometry;
   const x=(e.clientX-r.left-px)/sx,y=(e.clientY-r.top-py)/sy;
   if(mode==='guide'||mode==='classic-link'||guideMove)return classicGuideCell(editorViewportPoint(geometry,x,y,base),divide,guideMove?.original.lane);
-  return palette.graph?editorGraphCell(geometry,x,y,base,divide,xDivision):editorViewportCell(geometry,x,y,base,divide);
+  if(palette.graph)return editorGraphCell(geometry,x,y,base,divide,xDivision);
+  // Snap states (refined delta 9): press-and-hold Free places at the
+  // raw touched beat (no magnet); Fine drags at 1:3 from the drag
+  // start and then snaps. Both read the live drag start, never a
+  // stored cell, so the gesture stays anchored where it began.
+  const point=editorViewportPoint(geometry,x,y,base);
+  if(snapHeldFree)return editorCellFromPoint(point,divide,true);
+  if(snapFine&&dragging?.startPoint)return editorCellFromPoint(editorFinePoint(point,dragging.startPoint),divide,false);
+  return editorViewportCell(geometry,x,y,base,divide);
+ }
+ // Raw pointer point, Fine-scaled from the drag start while a note
+ // drag is active (the same 1:3 as xy(); the resize/hold math reads
+ // the beat from here, so it stays consistent with the cell).
+ function dragPoint(e){
+  const point=pointAt(e);if(!point)return null;
+  if(snapFine&&dragging?.startPoint)return editorFinePoint(point,dragging.startPoint);
+  return point;
  }
  function noteNearPoint(point){
   if(!working||!geometry||!point)return null;
@@ -2242,6 +2447,7 @@ export function mountChartEditor(root){
   cancelGuideMove();
   if(mode!==value&&[mode,value].some(v=>v==='guide'||v==='classic-link'))current=null;
   guideHeightGesture=null;lastGuidePointerY=null;
+  clearTimeout(snapHoldTimer);snapHoldTimer=0;snapHeldFree=false;operationLock=null;edgePanPending=null;
   mode=value;dragging=null;keyboardMove=null;touchMove=null;selectionDrag=null;selectionRect=null;linkStart=null;classicLinkStart=null;eventHover=null;noteDrag=null;dragReadout=null;setStatus('');paint();
  }
  function askBack(){
@@ -2270,6 +2476,7 @@ export function mountChartEditor(root){
   if(!working||confirming||saving||modsOpen()||exportOpen())return;
   cancelGuideMove();
   const ok=kind==='undo'?working.undo():working.redo();
+  operationLock=null;edgePanPending=null;
   dragging=null;keyboardMove=null;touchMove=null;selectionDrag=null;selectionRect=null;linkStart=null;classicLinkStart=null;
   if(ok){changed=true;setStatus('');scheduleAutosaveBackup();}
   paint();
@@ -2551,6 +2758,10 @@ export function mountChartEditor(root){
    case 'recording':recordingInput.click();break;
    case 'move':selectMode('move');break;
    case 'note':selectMode('note');break;
+   case 'noteTap':notePill='tap';paint();break;
+   case 'noteHold':notePill='hold';paint();break;
+   case 'noteSlide':notePill='slide';paint();break;
+   case 'snapMode':snapFine=!snapFine;paint();break;
    case 'selectNotes':selectMode(mode==='select'?'note':'select');break;
    case 'link':
     if(working?.selected.size>=2){linkStart=classicLinkStart=null;edit(()=>working.toggleSelectionLinks());break;}
@@ -2633,7 +2844,13 @@ export function mountChartEditor(root){
   if(mode==='select'){const note=working.at(cell.beat,cell.lane);if(note)working.select(note,{toggle:true});paint();return;}
   if(mode==='erase'){const note=working.at(cell.beat,cell.lane);if(note)edit(()=>working.toggleNote(note));return;}
   edit(()=>{
-   if(mode!=='move')return working.toggle(cell.beat,cell.lane);
+   if(mode!=='move'){
+    // Keyboard placement follows the same rule as a tap: an existing
+    // note is selected, never deleted (refined delta 2).
+    const existing=working.at(cell.beat,cell.lane);
+    if(existing){working.selectOnly(existing);return false;}
+    return working.toggle(cell.beat,cell.lane);
+   }
    if(keyboardMove){const selected=keyboardMove;keyboardMove=null;return working.move(selected,cell.beat,cell.lane);}
    keyboardMove=working.at(cell.beat,cell.lane);return false;
   });
@@ -2676,49 +2893,71 @@ export function mountChartEditor(root){
   const r=root.getBoundingClientRect(),{px,py,sx,sy}=geometry;
   return {x:(clientX-r.left-px)/sx,y:(clientY-r.top-py)/sy};
  }
- // Note-mode drag tracking (Stance A P0 3): press-drag-release on an
- // empty cell draws a hold; dragging a hold's tail resizes it (the tail
- // is above the head in beat terms); dragging a note's body moves it.
- // A vertical touch drag on an empty cell still scrolls (the pinned
- // gesture rule); the tail drag starts on the note, so it never scrolls.
+ // Note-mode drag tracking (Stance A P0 3, refined deltas 2/9): the
+ // operation was locked at touch-down, so a drag never re-decides
+ // mid-gesture — a hold tail resizes, a body moves. On an empty cell
+ // the active pill decides what the drag creates: Tap places one note
+ // at the start cell, Hold grows a hold from it, Slide stamps two
+ // notes + a link from the start cell to here. The drag point is
+ // Fine-scaled (1:3) while Fine is on; the readout shows the beat
+ // the gesture will actually land on.
  function updateNoteDrag(e){
   if(!dragging||!geometry)return;
-  const point=pointAt(e);if(!point)return;
+  const point=dragPoint(e);if(!point)return;
   const startBeat=dragging.start.beat,spacing=geometry.grid.distance;
   const p=layoutXY(e.clientX,e.clientY);
   if(dragging.hit){
-   const note=dragging.hit;
-   if(note.height>0&&point.beat>note.beat+0.05){
+   if(dragging.target==='resize'){
+    const note=dragging.hit;
     const height=Math.max(0,Math.round((note.height+(point.beat-startBeat)*spacing)*1000)/1000);
     noteDrag={kind:'resize',note,height};
     if(p)dragReadout={...p,text:`ホールド ${Math.round(height)}`};
    }else{
-    noteDrag={kind:'move',note};
+    noteDrag={kind:'move',note:dragging.hit};
     if(p)dragReadout={...p,text:`${point.beat.toFixed(2)}拍 · ${point.lane}レーン`};
    }
-  }else{
+   return;
+  }
+  const pill=dragging.pill??'tap';
+  if(pill==='slide'){
+   const end=placementCell(e)??dragging.start;
+   noteDrag={kind:'slide',start:dragging.start,end};
+   if(p)dragReadout={...p,text:`スライド ${dragging.start.beat.toFixed(2)} → ${end.beat.toFixed(2)}拍`};
+   return;
+  }
+  if(pill==='hold'){
    const height=Math.max(0,Math.round((point.beat-startBeat)*spacing*1000)/1000);
    noteDrag={kind:'hold',cell:dragging.start,height};
    if(p)dragReadout={...p,text:height>0?`ホールド ${Math.round(height)}`:`${point.beat.toFixed(2)}拍 · ${point.lane}レーン`};
+   return;
   }
+  noteDrag={kind:'tap',cell:dragging.start};
+  if(p)dragReadout={...p,text:`${dragging.start.beat.toFixed(2)}拍 · ${dragging.start.lane}レーン`};
  }
  field.addEventListener('pointerdown',e=>{
   if(e.pointerType==='touch'){
    fieldPointerTrack.set(e.pointerId,{x:e.clientX,y:e.clientY});
-   if(fieldPointerTrack.size>=2){
+   if(fieldPointerTrack.size>=2&&!pressedId&&!sliderDrag){
     // Two fingers: drag pans the timeline and pinching zooms, in every mode.
+    // (A tool/slider held by the first finger — e.g. Snap held for
+    // temporary Free — is not a pinch: the second finger works
+    // normally, so the hold + drag flow keeps working.)
     const pts=[...fieldPointerTrack.values()];
     const cx=(pts[0].x+pts[1].x)/2,cy=(pts[0].y+pts[1].y)/2;
     pinchGesture={startDist:Math.hypot(pts[0].x-pts[1].x,pts[0].y-pts[1].y)||1,startDistance:distance,startBase:base,
      startCenterY:cy,lastCenterY:cy,moved:false,started:performance.now(),center:{x:cx,y:cy},
      startCenterYL:geometry?((cy-root.getBoundingClientRect().top-geometry.py)/geometry.sy):0};
-    clearTimeout(longPressTimer);longPressTimer=0;dragging=null;selectionDrag=null;selectionRect=null;pan=null;touchMove=null;noteDrag=null;
+    clearTimeout(longPressTimer);longPressTimer=0;dragging=null;selectionDrag=null;selectionRect=null;pan=null;touchMove=null;noteDrag=null;operationLock=null;edgePanPending=null;
     stopPanMomentum();
     try{field.releasePointerCapture(e.pointerId);}catch{}
     paint();return;
    }
   }
-  if(!working||!e.isPrimary||e.button!==0||saving||confirming||((mode==='guide'||mode==='classic-link')&&(previewing||modsOpen()||exportOpen())))return;
+  // A second touch finger works normally while the first holds a tool
+  // or slider (the Snap-hold + drag flow); otherwise only the primary
+  // pointer starts a gesture.
+  const secondFingerOnHeldTool=e.pointerType==='touch'&&!e.isPrimary&&(pressedId||sliderDrag);
+  if(!working||(!e.isPrimary&&!secondFingerOnHeldTool)||e.button!==0||saving||confirming||((mode==='guide'||mode==='classic-link')&&(previewing||modsOpen()||exportOpen())))return;
   keyboardFocus=false;
   // The canvas is the hit layer: a toolbar tool, a slider, an event
   // track, or the chart itself, decided by the drawn rects.
@@ -2738,7 +2977,20 @@ export function mountChartEditor(root){
     playRate=[0.5,0.75,1][zone];focusId='rate';
     field.focus({preventScroll:true});paint();return;
    }
-   pressedId=target.id;focusId=target.id;keyboardFocus=false;
+   pressedId=target.id;pressedPointerId=e.pointerId;focusId=target.id;keyboardFocus=false;
+   if(target.id==='snapMode'){
+    // Press-and-hold Snap (delta 9, doc §C3 hold-Alt on a phone):
+    // holding past 500 ms engages temporary Free for the current
+    // gesture; a short tap instead toggles Snap/Fine at pointerup.
+    clearTimeout(snapHoldTimer);
+    snapHoldTimer=setTimeout(()=>{
+     snapHoldTimer=0;
+     if(pressedId!=='snapMode')return;
+     snapHeldFree=true;
+     try{globalThis.navigator?.vibrate?.(10);}catch{}
+     paint();
+    },500);
+   }
    field.focus({preventScroll:true});try{field.setPointerCapture(e.pointerId);}catch{}paint();return;
   }
   if(target?.kind==='event-track'){
@@ -2762,16 +3014,39 @@ export function mountChartEditor(root){
    rulerTap={id:e.pointerId,x:e.clientX,y:e.clientY};
    field.focus({preventScroll:true});try{field.setPointerCapture(e.pointerId);}catch{}paint();return;
   }
-  if(!target||target.kind!=='grid')return;
+  if(!target||(target.kind!=='grid'&&target.kind!=='pan-edge'))return;
+  // Pan edge (refined delta 3): a 1-finger drag starting in the left
+  // 48 dp strip ALWAYS pans, in any tool. A tap here still falls
+  // through to the grid below — the mount decides tap-vs-pan by
+  // movement, so the tap target is never stolen.
+  const edgeTouch=target.kind==='pan-edge'&&e.pointerType!=='mouse';
+  if(edgeTouch)edgePanPending={id:e.pointerId,x:e.clientX,y:e.clientY};
+  const point=pointAt(e),cell=placementCell(e);
+  if(!point||!point.inField||!cell)return;
+  current=cell;
+  const near=palette.graph&&point?noteNearPoint(point):null;
+  const hit=near??working.at(cell.beat,cell.lane);
+  // Operation lock (InferHub §5 / doc §A4): the operation is decided
+  // from the touch TARGET at pointerdown and kept until release.
+  // Resize handle > selected body > unselected body > empty space.
+  const onTail=hit&&!palette.graph?editorHoldTailHit(hit,point.beat,geometry.grid.distance):false;
   if(mode==='select'){
-   const point=pointAt(e);if(!point||!point.inField)return;
-   current=xy(e);
-   selectionDrag={id:e.pointerId,start:{beat:point.beat,lane:point.lane},last:{beat:point.beat,lane:point.lane},
-    moved:false,additive:e.shiftKey||e.ctrlKey||e.metaKey,base:[...working.selected]};
+   if(hit&&working.selected.has(hit)){
+    // A drag starting on a selected body moves the whole selection
+    // (group move, relative beats preserved); a tap toggles it off.
+    operationLock={kind:'move',note:hit,fromEdge:false};
+    dragging={id:e.pointerId,start:cell,startPoint:{beat:point.beat,lane:point.lane},hit,
+     startClient:{x:e.clientX,y:e.clientY},lastClient:{x:e.clientX,y:e.clientY},lastTime:e.timeStamp||performance.now(),velocity:0,
+     note:hit,group:[...working.selected],target:'selected-note'};
+   }else{
+    operationLock={kind:'select-box',note:hit??null,fromEdge:false};
+    selectionDrag={id:e.pointerId,start:{beat:point.beat,lane:point.lane},last:{beat:point.beat,lane:point.lane},
+     moved:false,additive:e.shiftKey||e.ctrlKey||e.metaKey,base:[...working.selected]};
+   }
    field.focus({preventScroll:true});try{field.setPointerCapture(e.pointerId);}catch{}paint();return;
   }
   guideHover=null;
-  const point=pointAt(e),picked=!guideMove&&pickGuide(point);
+  const picked=!guideMove&&pickGuide(point);
   if(guideMove){
    stopPanMomentum();
    dragging={id:e.pointerId,guide:true,picked,startClient:{x:e.clientX,y:e.clientY}};
@@ -2779,14 +3054,13 @@ export function mountChartEditor(root){
    lastGuidePointerY=e.clientY;
    field.focus({preventScroll:true});try{field.setPointerCapture(e.pointerId);}catch{}paint();return;
   }
-  const cell=placementCell(e);if(!cell)return;
-  current=cell;
-  const near=palette.graph&&point?noteNearPoint(point):null;
-  const hit=near??working.at(cell.beat,cell.lane);
+  operationLock={kind:edgeTouch?'pan':mode==='move'?(hit?'move':'pan'):mode==='note'?(onTail?'resize':hit?'move':'create'):mode==='erase'?(hit?'erase':'pan'):mode==='guide'?'guide':mode==='link'||mode==='classic-link'?'link':'tap',note:hit??null,fromEdge:edgeTouch};
   dragging={id:e.pointerId,start:cell,startPoint:point?{beat:point.beat,lane:point.lane}:null,hit,
    startClient:{x:e.clientX,y:e.clientY},lastClient:{x:e.clientX,y:e.clientY},lastTime:e.timeStamp||performance.now(),velocity:0,
    note:mode==='move'?hit:null,
-   group:mode==='move'&&hit&&working.selected.size>1&&working.selected.has(hit)?[...working.selected]:null};
+   group:mode==='move'&&hit&&working.selected.size>1&&working.selected.has(hit)?[...working.selected]:null,
+   target:onTail?'resize':hit?(working.selected.has(hit)?'selected-note':'note'):'empty',
+   pill:mode==='note'?notePill:null};
   field.focus({preventScroll:true});try{field.setPointerCapture(e.pointerId);}catch{}
   if(e.pointerType==='touch'&&palette.graph&&prefs.edit==='nodenote'&&hit){
    clearTimeout(longPressTimer);
@@ -2862,6 +3136,21 @@ export function mountChartEditor(root){
    base=Math.min(limit(),Math.max(0,eventDrag.base+dy/geometry.sy/geometry.grid.distance));
    paint();return;
   }
+  if(edgePanPending?.id===e.pointerId){
+   // The left 48 dp strip always pans, in any tool, at any density:
+   // once the touch moves past the tap threshold, the pending tap /
+   // box / select drag becomes a timeline pan.
+   if(Math.hypot(e.clientX-edgePanPending.x,e.clientY-edgePanPending.y)>8){
+    stopPanMomentum();
+    pan={id:e.pointerId,startBase:base,startY:edgePanPending.y,lastY:e.clientY,
+     lastTime:e.timeStamp||performance.now(),velocity:0,fromEdge:true};
+    dragging=null;selectionDrag=null;selectionRect=null;noteDrag=null;edgePanPending=null;
+    operationLock={kind:'pan',note:null,fromEdge:true};
+    applyPan(e.clientY-pan.startY);
+    paint();return;
+   }
+   return;
+  }
   if(e.pointerType==='mouse'&&!dragging&&!selectionDrag&&!pan){
    const hit=hitAt(e);
    const next=hit&&hit.kind!=='grid'&&!hit.disabled?hit.id:null;
@@ -2898,8 +3187,10 @@ export function mountChartEditor(root){
    const dx=(point.lane-selectionDrag.start.lane)*geometry.grid.pitch,dy=(point.beat-selectionDrag.start.beat)*geometry.grid.distance;
    if(Math.hypot(dx,dy)>6)selectionDrag.moved=true;
    selectionRect={start:selectionDrag.start,end:selectionDrag.last};
+   // Box select replaces the selection, unless a modifier key was
+   // held at drag start (then the pre-drag selection is kept).
    working.clearSelection();
-   for(const note of selectionDrag.base)working.select(note,{additive:true});
+   if(selectionDrag.additive)for(const note of selectionDrag.base)working.select(note,{additive:true});
    working.selectInRect({beatMin:selectionRect.start.beat,beatMax:selectionRect.end.beat,
     laneMin:selectionRect.start.lane,laneMax:selectionRect.end.lane},{additive:true});
    const p=layoutXY(e.clientX,e.clientY);if(p)dragReadout={...p,text:`選択 ${working.selected.size}件`};
@@ -2916,21 +3207,23 @@ export function mountChartEditor(root){
    const dx=e.clientX-dragging.startClient.x,dy=e.clientY-dragging.startClient.y;
    const movedDistance=Math.hypot(dx,dy);
    if(movedDistance>10&&longPressTimer){clearTimeout(longPressTimer);longPressTimer=0;}
-   // Touch/pen vertical drags scroll the timeline; taps still toggle or move notes.
-   // A drag that started on a note in move mode moves the note instead.
-   // A drag that started on a note in Note mode resizes/moves it instead
-   // of scrolling (the pinned gesture rule still scrolls an empty-cell
-   // drag in Note mode).
-   const scrollsTimeline=classifyEditorDrag({pointerType:e.pointerType,mode,dx,dy,fingers:1,onNote:Boolean(dragging.hit),graph:palette.graph})==='timeline-pan'
-    &&!(mode==='note'&&dragging.hit);
+   // The operation was locked from the touch target at pointerdown;
+   // the grammar only refines it by direction (§A3, first ~10 px).
+   // A vertical touch drag on empty space scrolls in Move/Erase/
+   // Guide/Link modes, but in Note mode it creates (a hold) instead.
+   const scrollsTimeline=classifyEditorDrag({pointerType:e.pointerType,mode,dx,dy,fingers:1,target:dragging.target??(dragging.hit?'note':'empty'),onNote:Boolean(dragging.hit),graph:palette.graph})==='timeline-pan';
    if(scrollsTimeline){
     stopPanMomentum();
     pan={id:e.pointerId,startBase:base,startY:dragging.startClient.y,lastY:e.clientY,
      lastTime:e.timeStamp||performance.now(),velocity:0};
-    dragging=null;current=null;noteDrag=null;applyPan(e.clientY-pan.startY);
+    dragging=null;current=null;noteDrag=null;operationLock={kind:'pan',note:null,fromEdge:false};applyPan(e.clientY-pan.startY);
     return;
    }
    if(mode==='note')updateNoteDrag(e);
+   else if(mode==='select'&&dragging.target==='selected-note'){
+    const point=pointAt(e),p=layoutXY(e.clientX,e.clientY);
+    if(point&&p)dragReadout={...p,text:`${working.selected.size}件を移動`};
+   }
    if(e.pointerType==='mouse'||dragging?.id===e.pointerId){current=xy(e);paint();}
   }else if(e.pointerType==='mouse'){
    guideHover=mode==='move'&&prefs.edit==='re013'?pointAt(e):null;
@@ -2956,7 +3249,7 @@ export function mountChartEditor(root){
    if(fieldPointerTrack.size>0)return;
    suppressTap=false;clearTimeout(longPressTimer);longPressTimer=0;return;
   }
-  clearTimeout(longPressTimer);longPressTimer=0;dragReadout=null;
+  clearTimeout(longPressTimer);longPressTimer=0;dragReadout=null;operationLock=null;edgePanPending=null;
   if(sliderDrag?.id===e.pointerId){sliderDrag=null;paint();return;}
   if(eventDrag?.id===e.pointerId){
    const drag=eventDrag;eventDrag=null;
@@ -2981,6 +3274,16 @@ export function mountChartEditor(root){
   }
   if(pressedId){
    const id=pressedId;pressedId=null;
+   const pointerMatch=pressedPointerId===e.pointerId;
+   pressedPointerId=null;
+   // A finger that did not press the tool must not release it: the
+   // press still belongs to its pointer (the Snap-hold + drag flow
+   // lifts the dragging finger first).
+   if(!pointerMatch){paint();return;}
+   clearTimeout(snapHoldTimer);snapHoldTimer=0;
+   // A hold engaged temporary Free: releasing the control returns to
+   // Snap, and the hold itself was the action — no toggle.
+   if(snapHeldFree){snapHeldFree=false;paint();return;}
    const hit=hitAt(e);
    if(hit?.id===id&&hit.kind==='tool')activateTool(id);
    else paint();
@@ -3008,16 +3311,20 @@ export function mountChartEditor(root){
    const drag=selectionDrag;selectionDrag=null;selectionRect=null;
    const point=pointAt(e);if(point)drag.last={beat:point.beat,lane:point.lane};
    if(drag.moved){
+    // Box select replaces the selection, unless a modifier key was
+    // held at drag start (then the pre-drag selection is kept).
     working.clearSelection();
-    for(const note of drag.base)working.select(note,{additive:true});
+    if(drag.additive)for(const note of drag.base)working.select(note,{additive:true});
     working.selectInRect({beatMin:drag.start.beat,beatMax:drag.last.beat,laneMin:drag.start.lane,laneMax:drag.last.lane},{additive:true});
     // A finished box select opens the selection sheet: copy / paste /
-    // delete / mirror / quantize live there.
+    // delete / mirror / quantize / slide-link live there.
     if(working.selected.size)openSheet('selection',{count:working.selected.size});
    }else{
+    // Tap-toggle: tapping a note flips its membership and keeps the
+    // rest; tapping empty space clears the selection.
     const note=noteNearPoint(point??drag.start);
-    if(note){if(drag.additive)working.select(note,{toggle:true});else working.selectOnly(note);}
-    else if(!drag.additive)working.clearSelection();
+    if(note)working.select(note,{toggle:true});
+    else working.clearSelection();
    }
    current=xy(e);paint();return;
   }
@@ -3058,7 +3365,17 @@ export function mountChartEditor(root){
   }
   edit(()=>{
    if((mode==='note'||mode==='select'||mode==='erase')&&!timingConfirmed)return false;
-   if(mode==='select')return false;
+   if(mode==='select'){
+    // A drag that started on a selected body moves the whole
+    // selection (group move, relative beats preserved); a tap
+    // toggles that note off.
+    if(event.group&&event.hit&&tapDistance>=8){
+     if(cell.beat===event.start.beat&&cell.lane===event.start.lane)return false;
+     return working.moveMany(event.group,cell.beat-event.start.beat,cell.lane-event.start.lane);
+    }
+    if(tapDistance<8&&event.hit){working.select(event.hit,{toggle:true});return false;}
+    return false;
+   }
    if(mode==='addevent')return false;
    if(mode==='erase'){
     if(tapDistance<8){const note=event.hit??working.at(cell.beat,cell.lane);if(note)return working.toggleNote(note);}
@@ -3074,9 +3391,27 @@ export function mountChartEditor(root){
    const upPoint=pointAt(e),pointerMoved=event.startPoint&&upPoint?
     Math.hypot((upPoint.lane-event.startPoint.lane)*geometry.grid.pitch,(upPoint.beat-event.startPoint.beat)*geometry.grid.distance)>8:false;
    if(mode==='note'){
+    if(held?.kind==='slide'){
+     const a=held.start,b=held.end;
+     // A tap with the Slide pill places one note, like Tap.
+     if(a.beat===b.beat&&a.lane===b.lane){
+      const result=working.toggle(a.beat,a.lane);
+      if(result)placementClick();
+      return result;
+     }
+     const ok=working.addSlide(a.beat,a.lane,b.beat,b.lane);
+     if(ok)placementClick();
+     return ok;
+    }
     if(held?.kind==='hold'){
      if(held.height>0){const ok=working.addHold(held.cell.beat,held.cell.lane,held.height);if(ok)placementClick();return ok;}
      return working.toggle(held.cell.beat,held.cell.lane);
+    }
+    if(held?.kind==='tap'){
+     // Tap pill: a drag still places one note, at the drag-start cell.
+     const result=working.toggle(held.cell.beat,held.cell.lane);
+     if(result)placementClick();
+     return result;
     }
     if(held?.kind==='resize')return working.updateNote(held.note,{height:held.height});
     if(held?.kind==='move'&&pointerMoved)return working.move(held.note,cell.beat,cell.lane);
@@ -3084,6 +3419,13 @@ export function mountChartEditor(root){
      if(prefs.edit==='nodenote'&&pointerMoved)return working.move(event.hit,cell.beat,cell.lane);
      return working.toggleNote(event.hit);
     }
+    // Tap (no drag): an empty cell places a note; an existing note is
+    // selected, never deleted (refined delta 2 — delete via the Erase
+    // tool or selection delete). A drag that started on empty space
+    // can only place, because a note at the snapped start cell would
+    // have been hit (the hit reach covers the snap distance).
+    const existing=event.hit??working.at(cell.beat,cell.lane);
+    if(existing){working.selectOnly(existing);return false;}
     const placed=!working.at(cell.beat,cell.lane);
     const result=working.toggle(cell.beat,cell.lane);
     if(result&&placed)placementClick();
@@ -3115,13 +3457,14 @@ export function mountChartEditor(root){
  for(const type of ['pointercancel','lostpointercapture'])field.addEventListener(type,e=>{
   if(e.pointerType==='touch')fieldPointerTrack.delete(e.pointerId);
   if(pinchGesture&&fieldPointerTrack.size<2)pinchGesture=null;
-  clearTimeout(longPressTimer);longPressTimer=0;dragReadout=null;noteDrag=null;
+  clearTimeout(longPressTimer);longPressTimer=0;dragReadout=null;noteDrag=null;operationLock=null;edgePanPending=null;
+  clearTimeout(snapHoldTimer);snapHoldTimer=0;snapHeldFree=false;
   if(minimapDrag?.id===e.pointerId)minimapDrag=null;
   if(eventRailTap?.id===e.pointerId)eventRailTap=null;
   if(rulerTap?.id===e.pointerId)rulerTap=null;
   if(sliderDrag?.id===e.pointerId)sliderDrag=null;
   if(eventDrag?.id===e.pointerId)eventDrag=null;
-  if(pressedId){pressedId=null;paint();}
+  if(pressedId){pressedId=null;pressedPointerId=null;paint();}
   if(pan?.id===e.pointerId){pan=null;stopPanMomentum();base=snapBeat(Math.min(limit(),Math.max(0,base)),divide);paint();}
   if(dragging?.id===e.pointerId){cancelGuideMove();dragging=null;current=null;paint();}
   if(selectionDrag?.id===e.pointerId){selectionDrag=null;selectionRect=null;paint();}
@@ -3269,7 +3612,7 @@ export function mountChartEditor(root){
    // confirmed. A chart that already has both is confirmed on open.
    timingConfirmed=(()=>{const bpm=Number(openedChart.bpm),offset=openedChart.offset;
     return Number.isFinite(bpm)&&bpm>0&&offset!==undefined&&offset!==null&&Number.isFinite(Number(offset));})();
-   playRate=1;loopPreview=false;transportExpanded=false;snapFine=false;dragReadout=null;minimapDrag=null;eventRailTap=null;rulerTap=null;noteDrag=null;
+   playRate=1;loopPreview=false;transportExpanded=false;snapFine=false;snapHeldFree=false;clearTimeout(snapHoldTimer);snapHoldTimer=0;notePill='tap';operationLock=null;edgePanPending=null;dragReadout=null;minimapDrag=null;eventRailTap=null;rulerTap=null;noteDrag=null;
    cancelGuideMove();setGuideHeight(0);guideHeightGesture=null;lastGuidePointerY=null;
    const style=prefs.edit;palette=stylePalette(style);blue=palette.accent;grey=palette.soft;disabledInk=palette.graph?'#a8b2bc':'#aaa';
    root.dataset.editStyle=style;

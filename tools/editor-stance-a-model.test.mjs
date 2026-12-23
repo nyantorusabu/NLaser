@@ -47,3 +47,53 @@ test('model: addHold places a hold in one undo step and refuses occupied cells',
  assert.equal(editor.addHold(3,3,0),true);
  assert.equal(editor.at(3,3).height,0);
 });
+
+test('model: addSlide stamps two notes + a link in one undo step',()=>{
+ const editor=openChartEdit(chart([note(1,0,1)]));
+ assert.equal(editor.addSlide(2,2,4,3),true);
+ assert.equal(editor.notes.length,3);
+ assert.equal(editor.connections.length,1);
+ assert.equal(editor.canUndo,true);
+ editor.undo();
+ assert.equal(editor.notes.length,1);
+ assert.equal(editor.connections.length,0);
+ // Reuses existing endpoints instead of duplicating them.
+ assert.equal(editor.addSlide(0,1,4,3),true);
+ assert.equal(editor.notes.length,2);
+ assert.equal(editor.connections.length,1);
+ // Same cell twice, and an already-linked pair, are no-ops.
+ assert.equal(editor.addSlide(2,2,2,2),false);
+ assert.equal(editor.addSlide(0,1,4,3),false);
+ assert.equal(editor.canUndo,true);
+ editor.undo();
+ assert.equal(editor.notes.length,1);
+ assert.equal(editor.connections.length,0);
+});
+
+test('model: moveMany moves a group by one delta, keeping relative beats',()=>{
+ const editor=openChartEdit(chart([note(1,0,1),note(2,1,2),note(3,4,3)]));
+ editor.selectOnly(editor.notes[0]);editor.select(editor.notes[1],{additive:true});
+ assert.equal(editor.moveMany([...editor.selected],2,1),true);
+ assert.deepEqual(editor.notes.map(n=>[n.beat,n.lane]),[[2,2],[3,3],[4,3]]);
+ assert.equal(editor.canUndo,true);
+ editor.undo();
+ assert.deepEqual(editor.notes.map(n=>[n.beat,n.lane]),[[0,1],[1,2],[4,3]]);
+ // A move that would stack two notes on one cell is refused whole.
+ assert.throws(()=>editor.moveMany([...editor.selected],4,2),/同じ位置/);
+ assert.deepEqual(editor.notes.map(n=>[n.beat,n.lane]),[[0,1],[1,2],[4,3]]);
+});
+
+test('model: tap-toggle flips one note and keeps the rest; box select replaces unless additive',()=>{
+ const editor=openChartEdit(chart([note(1,0,1),note(2,1,2),note(3,2,3),note(4,3,4)]));
+ editor.selectOnly(editor.notes[0]);
+ editor.select(editor.notes[1],{toggle:true});
+ assert.deepEqual([...editor.selected].map(n=>n.id),[1,2]);
+ editor.select(editor.notes[0],{toggle:true});
+ assert.deepEqual([...editor.selected].map(n=>n.id),[2]);
+ // Box select replaces: only the boxed notes stay.
+ editor.selectInRect({beatMin:0,beatMax:2,laneMin:1,laneMax:2});
+ assert.deepEqual([...editor.selected].map(n=>n.id),[1,2]);
+ // Additive box keeps the pre-drag selection and adds the box.
+ editor.selectInRect({beatMin:3,beatMax:3,laneMin:4,laneMax:4},{additive:true});
+ assert.deepEqual([...editor.selected].map(n=>n.id),[1,2,4]);
+});

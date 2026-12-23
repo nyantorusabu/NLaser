@@ -1730,6 +1730,126 @@ this paragraph before this revision (permanent bottom thumb dock,
 BPM/snap/guide in the ruler row, judgement line moved by reserving
 the visible sheet height, 16 dp minimap hit area).
 
+### Refined deltas 2/3/9 + operation lock + multi-selection semantics (2026-12-23, branch `editor-deltas-1223`, second sequential worker)
+
+Source: `local-evidence/editor-multi-model-review.md` ("InferHub
+verification" + "InferHub refinements" — the refined specs override the
+original 12 deltas) and `local-evidence/editor-ux-research.md` (§A2–A4,
+§B1–B4, §B7, §B9, §C3, §C4, §E1, §E2, §G6, §L2, §M4). Item 3 of the
+Stance A list above is superseded by refined delta 2: tap-again-to-delete
+is removed; a tap on an existing note selects it, never deletes it
+(delete via the Erase tool or the selection sheet).
+
+- Delta 2 (Note sub-selector): a 3-pill sub-selector (Tap | Hold |
+  Slide) sits above the Note tool while it is active, 56×42 layout
+  units each, gap 4, centred on the Note tool (hit ids `noteTap`,
+  `noteHold`, `noteSlide`, 44 CSS px at 412 px wide). Collapsed
+  transport: bottom at toolbarY−24 (y = toolbarY−66); expanded
+  transport: bottom at transportY (y = transportY−42, 2 units clear of
+  the judgement line). The Slide pill is a SLIDE-STAMP: one drag creates
+  two notes + a link in one undo step (`model.addSlide`, endpoints
+  reused if present; a tap with the Slide pill places one note), with a
+  live preview (ghost plates + link ribbon) before release. The pill
+  label says what it does (Slide / 新規作成). Linking EXISTING notes is
+  a different operation: select exactly two notes, then the Slide
+  action in the selection action sheet (`selSlide`, labelled
+  スライド（リンク）, enabled only with exactly two selected; toggles
+  the link). Vertical drag = hold. `classifyEditorDrag` decides from
+  the touch target first: a drag starting on a note body moves it;
+  Note-mode tap on an existing note selects it (`selectOnly`), never
+  deletes — keyboard placement (`editAtCursor`) follows the same rule.
+  Paint is P1, not built (see below).
+- Delta 3 (pan): NO visible permanent gutter. An INVISIBLE 48 dp edge
+  hit region at the left edge of the lanes — exact rect
+  `[0, lanesTop, 48, lanesH]` in layout units (hit id `panEdge`, kind
+  `pan-edge`, added after the guide-height slider so the slider keeps
+  its left end, before the grid) — where a 1-finger drag ALWAYS pans,
+  in any tool, at any density; a tap there falls through to the grid
+  (tap-vs-pan is the >8 unit movement threshold). PLUS empty-space pan
+  in Move mode (1-finger drag on empty lane space pans). 2-finger
+  pan/zoom stays everywhere. Move is the default tool on open.
+  COORDINATION NOTE for the event-column worker (delta 8): the pan
+  region is the screen's left edge strip; the event column sits beside
+  Lane 1 INSIDE the lanes and must not occupy this strip as a tap
+  target — place the column with the strip in mind.
+- Delta 9 (Snap/Fine): the top-bar Fine/Snap slot `[262,0,42]` is the
+  visible Snap magnet toggle + 1:3 Fine toggle (hit id `snapMode`,
+  kind tool; tap toggles Snap/Fine — `snapFine` mount var, shown as
+  `canvas.dataset.snapMode` = snap/fine/free; Fine scales drag travel
+  1:3 with the magnet still on). Press-and-hold on the Snap control
+  (500 ms, doc §A3 long-press default) = temporary Free for the CURRENT
+  gesture only: the control shows Free + an active highlight while
+  held (and `navigator.vibrate(10)` when available); releasing returns
+  to Snap. Free suppresses both snap AND Fine scaling (raw 1:1). A
+  second finger can drag while the first holds Snap — a touch on a
+  held tool/slider never starts a pinch. VERIFIED ABSENT, no removal
+  needed: no 3-finger Redo gesture and no mid-drag 2nd-finger
+  snap-bypass exist anywhere in `web/` or `tools/` (grep 2026-12-23);
+  regression tests pin fingers 3 → pinch-pan. ALSO ABSENT, flagged for
+  the delta-13 (labelled undo) worker: 2-finger tap = undo does NOT
+  exist in the stage (only the nodenote 2-finger tap → long/short
+  toggle) — not built here.
+- Operation lock (new P0, InferHub §5): the operation is decided from
+  the INITIAL TOUCH TARGET, not the final movement direction, and kept
+  locked until release (§A4 hierarchy: resize handle > selected body >
+  unselected body > empty space; §A3 direction lock from the first
+  ~10 px). Note body → move, hold tail (within `max(0.125 beat,
+  18/spacing)` of the tail end) → resize, edge region → pan, empty lane
+  → no edit in Move, explicit tool → create. The lock is visible: the
+  target highlights/locks in the pointerdown paint (same frame, well
+  inside the 100–150 ms window) and the lock ring persists until
+  release; `canvas.dataset.operationLock` exposes the kind
+  (move/resize/create/select-box/erase/pan/guide/link/tap).
+- Multi-selection semantics (P0 contract, specified here and
+  implemented in the Select tool + action sheet): tap-toggle ADDS —
+  tapping a note flips its membership and keeps the rest; tapping
+  empty space clears. Box select REPLACES the selection, unless a
+  modifier key (Shift/Ctrl/Cmd) was held at drag start, in which case
+  the pre-drag selection is kept. Group move: a drag starting on a
+  selected body moves the whole selection by one delta via
+  `model.moveMany`, preserving relative beat positions, all-or-nothing
+  (refused whole if any note would stack). Property change across
+  heterogeneous selected objects: applied to every selected note that
+  has the property; notes where the value is already equal are skipped;
+  the sheet reports the changed count (e.g. 左右を反転しました（2件）。).
+  Selection is notes-only in `working.selected` — events are never
+  mixed in. The Notes/Events lock (which kind is selectable) is the
+  event worker's (delta 12); the semantics above do not assume mixed
+  selection, and Select tap-toggle operates on notes while the lock is
+  on notes — when the lock is on events, the same tap-toggle applies
+  to events and `working.selected` holds events instead.
+- Tests: targeted 85 pass, 0 fail (editor-gestures,
+  editor-hit-layer, editor-stance-a-layout, editor-stance-a-model,
+  editor-sheet-mount, editor-sheet-helpers, editor-model,
+  editor-stance-a-checks). Full node suite `node --test
+  tools/*.test.mjs`: 703 tests, 449 pass, 32 fail, 222 skipped —
+  vs the 5d3ea30 baseline (690 / 436 / 32 / 222): +13 tests, +13
+  passes, the same 32 pre-existing WASM/dist failures, no new
+  failures. `git diff --check` clean. No headless-Chromium check was
+  possible in this environment: the browser tests need `dist/` +
+  the WASM build and there is no cargo here, and the editor stage
+  cannot mount standalone without the full app graph — so the
+  slide-stamp gesture, edge-region pan in Note mode, and Snap-hold
+  Free still need a live-browser check (parent arranges it).
+
+P1 (not built): paint behind an explicit toggle (refined delta 2 —
+paint only via an explicit toggle, never by default drag; the toggle
+itself is a later item). Long-press precision mode (refined delta 9 —
+the 1:3 Fine toggle is the P0 visible alternative; do not build
+long-press precision before the Fine toggle ships). Device checks
+(D05/WS3, still open): exact pan-edge width on a 360 dp phone
+(48 dp as specified — confirm the strip is findable without being
+told and does not steal Lane 1 taps at that width); Snap-hold
+discoverability on a real phone (the 500 ms hold + Free label —
+confirm users find it without being told); judgement-line height
+(see the open device check above).
+
+P2 (not built): chord-aware select (#23).
+
+Known gap (not in these deltas): erase-drag is currently a no-op —
+the pointerup erase branch only deletes on a tap (`tapDistance<8`);
+dragging the Erase tool across notes deletes nothing.
+
 Device check (D05/WS3, still open): exact judgement-line height on a
 real phone — the default above (judgeY = lanesBottom − 72) is picked
 from the 707dd36 geometry adjusted for the new bottom band; confirm

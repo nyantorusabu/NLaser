@@ -662,6 +662,29 @@ export function openChartEdit(source){
    if(!Number.isSafeInteger(next+1)||draft.notes.length>=MAX_NOTES)throw Error('ノーツの上限に達しました。');
    return mutate(()=>{insert({beat,lane,height:length,width:1,id:++next,links:[]});return true;});
   },
+  // Slide-stamp (refined delta 2): one gesture creates two notes + the
+  // link between them, in a single undo step. Endpoints that already
+  // exist are reused, never duplicated; the same cell twice, or an
+  // already-linked pair, is a no-op.
+  addSlide(startBeat,startLane,endBeat,endLane){
+   if(!valid(startBeat,startLane)||!valid(endBeat,endLane))return false;
+   if(startBeat===endBeat&&startLane===endLane)return false;
+   const first=draft.notes.find(n=>n.beat===startBeat&&n.lane===startLane);
+   const second=draft.notes.find(n=>n.beat===endBeat&&n.lane===endLane);
+   if(first&&second&&connections.some(([a,b])=>a===first&&b===second||a===second&&b===first))return false;
+   const missing=(first?0:1)+(second?0:1);
+   if(draft.notes.length+missing>MAX_NOTES)throw Error('ノーツの上限に達しました。');
+   if(!Number.isSafeInteger(next+missing))throw Error('ノーツの上限に達しました。');
+   return mutate(()=>{
+    const a=first??{beat:startBeat,lane:startLane,height:0,width:1,id:++next,links:[]};
+    if(!first)insert(a);
+    const b=second??{beat:endBeat,lane:endLane,height:0,width:1,id:++next,links:[]};
+    if(!second)insert(b);
+    if(!Array.isArray(a.links))a.links=[];
+    if(!a.links.includes(b.id))a.links.push(b.id);
+    connections.push([a,b]);refreshLinked();return true;
+   });
+  },
   selectOnly(note){selected=new Set();if(note&&draft.notes.includes(note))selected.add(note);return selected.size;},
   selectAll(){selected=new Set(draft.notes);return selected.size;},
   clearSelection(){selected=new Set();return true;},

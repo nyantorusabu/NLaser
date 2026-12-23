@@ -1740,12 +1740,25 @@ export function mountEditorPanels(root,api){
    ],{height:38,size:12});
    b.buttonRow([
     {key:'selMirror',label:'ミラー',width:1,onClick:()=>{
+      const before=new Map([...model.selected].map(n=>[n,n.lane]));
       const ok=applyPanel(()=>model.transformSelected(n=>({lane:5-n.lane})));
-      if(ok!==undefined&&ok!==false)s.message='左右を反転しました。';api.repaint();}},
+      if(ok!==undefined&&ok!==false)s.message=`左右を反転しました（${[...model.selected].filter(n=>before.get(n)!==n.lane).length}件）。`;api.repaint();}},
     {key:'selQuantize',label:'量子化',width:1,onClick:()=>{
       const divide=api.getDivide?.()??4;
+      const before=new Map([...model.selected].map(n=>[n,n.beat]));
       const ok=applyPanel(()=>model.transformSelected(n=>({beat:quantizeBeatValue(n.beat,divide)})));
-      if(ok!==undefined&&ok!==false)s.message='スナップに合わせました。';api.repaint();}},
+      if(ok!==undefined&&ok!==false)s.message=`スナップに合わせました（${[...model.selected].filter(n=>before.get(n)!==n.beat).length}件）。`;api.repaint();}},
+   ],{height:38,size:12});
+   // Slide, link-existing (refined delta 2, doc §B7): select exactly
+   // two notes and link them. The Slide pill in the Note tool is the
+   // other operation (slide-stamp: creates two notes + a link); this
+   // action only ever links notes that already exist.
+   b.buttonRow([
+    {key:'selSlide',label:'スライド（リンク）',width:1,disabled:count!==2,onClick:()=>{
+      const [a,b]=[...model.selected];
+      const linked=model.connections.some(([x,y])=>(x===a&&y===b)||(x===b&&y===a));
+      const ok=applyPanel(()=>model.toggleSelectionLinks());
+      if(ok!==undefined&&ok!==false)s.message=linked?'スライドを外しました。':'スライドにしました。';api.repaint();}},
    ],{height:38,size:12});
    b.button({key:'close',label:'閉じる',onClick:closePanel});
    return;

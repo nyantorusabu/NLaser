@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {editorViewport,editorViewportCell,editorHitTargets,hitEditorTarget,snapNoteColour,resolveOpenedChart,buildSampleNotes,editorSheetHeight,formatRulerTimecode,rulerBarLabel,timingBadgeText,editorSaveStatusText} from '../web/editor-stage.mjs';
+import {editorViewport,editorViewportCell,editorHitTargets,hitEditorTarget,snapNoteColour,resolveOpenedChart,buildSampleNotes,editorSheetHeight,formatRulerTimecode,rulerBarLabel,timingBadgeText,editorSaveStatusText,editorNotePillRects,editorPanEdgeRect,editorHoldTailHit,editorCellFromPoint,editorFinePoint} from '../web/editor-stage.mjs';
 
 const phone=(w=412,h=915)=>editorViewport(w,h,'native','ne013');
 const state=(over={})=>({style:'ne013',mode:'move',guideActive:false,previewing:false,
@@ -88,7 +88,7 @@ test('stance A: guide tool and height slider exist without overlapping another t
 test('stance A: hit targets cover the four tools, top bar, ruler, minimap column and rail at 44pt',()=>{
  const v=phone(),targets=editorHitTargets(v,state());
  const ids=new Set(targets.map(t=>t.id));
- for(const id of ['back','save','more','bpm','snap','guide','transportExpand',
+ for(const id of ['back','save','more','bpm','snap','snapMode','guide','transportExpand',
   'ruler','minimap','events','undo','redo','move','note','selectNotes','erase','grid'])assert.ok(ids.has(id),id);
  // Transport controls exist only while the strip is expanded; collapsed
  // it is one tap away, not a second permanent band.
@@ -96,9 +96,13 @@ test('stance A: hit targets cover the four tools, top bar, ruler, minimap column
  // Meta / inspect / Mods / export / recording live in the More sheet,
  // not on the canvas.
  for(const id of ['meta','inspect','mods','export','recording'])assert.ok(!ids.has(id),id);
- // The timing badge and the Fine/Snap mode are layout slots the top bar
- // reserves and paints, not hit targets (deltas 6 and 9 own them).
- for(const id of ['timingBadge','snapMode'])assert.ok(!ids.has(id),id);
+ // The timing badge is a layout slot the top bar reserves and paints,
+ // not a hit target (delta 6 owns the badge). The Fine/Snap mode
+ // (delta 9) IS a hit target: tap toggles Snap/Fine, press-and-hold
+ // is temporary Free for the current gesture.
+ assert.ok(!ids.has('timingBadge'),'timingBadge');
+ assert.ok(ids.has('snapMode'),'snapMode');
+ assert.deepEqual(targets.find(t=>t.id==='snapMode').rect,[262,0,42,44]);
  // Every non-grid target is at least 44 CSS px on each side — except
  // the transport expand strip, a full-width 24-unit affordance whose
  // tap area is the whole width, not a 44 px button.
@@ -343,4 +347,77 @@ test('stance A: a crash backup is restored automatically when it differs',()=>{
  // A corrupt backup is ignored, not fatal.
  storage.setItem(key,'{not json');
  assert.equal(resolveOpenedChart(chart,storage).restored,false);
+});
+
+test('stance A: note sub-selector pills sit above the Note tool while it is active',()=>{
+ const v=phone();
+ // Collapsed transport: the pills sit on the strip, over the rail.
+ const pills=editorNotePillRects(v,false);
+ assert.deepEqual(Object.keys(pills).sort(),['hold','slide','tap']);
+ for(const rect of Object.values(pills)){
+  assert.equal(rect[2],56);assert.equal(rect[3],42);
+ }
+ // Centred on the Note tool, in Tap | Hold | Slide order.
+ const cx=v.dock.note[0]+v.dock.note[2]/2;
+ assert.ok(Math.abs((pills.tap[0]+pills.slide[0]+56)/2-cx)<1e-9);
+ assert.ok(pills.tap[0]<pills.hold[0]&&pills.hold[0]<pills.slide[0]);
+ assert.equal(pills.tap[1],v.toolbarY-24-42);
+ // Expanded transport: the pills sit on the transport controls, below
+ // the judgement line (2 layout units clear).
+ const open=editorNotePillRects(v,true);
+ assert.equal(open.tap[1],v.transportY-42);
+ assert.ok(open.tap[1]>v.judgeY);
+ // Hit targets: the pills exist only in Note mode, never while timing
+ // is locked (the Note tool itself is disabled then).
+ const noteTargets=editorHitTargets(v,state({mode:'note'}));
+ for(const id of ['noteTap','noteHold','noteSlide'])assert.ok(noteTargets.some(t=>t.id===id),id);
+ assert.equal(editorHitTargets(v,state({mode:'move'})).some(t=>t.id==='noteTap'),false);
+ assert.equal(editorHitTargets(v,state({mode:'note',timingLocked:true})).some(t=>t.id==='noteTap'),false);
+ // Each pill is a real 44 CSS px hit area at 412 px wide.
+ for(const t of noteTargets.filter(t=>['noteTap','noteHold','noteSlide'].includes(t.id)))
+  assert.ok(t.rect[2]*v.sx>=44-1e-6&&t.rect[3]*v.sy>=44-1e-6,t.id);
+ // The pills win over the event rail and the grid where they overlap.
+ assert.equal(hitEditorTarget(noteTargets,156,v.toolbarY-40)?.id,'noteHold');
+ assert.equal(hitEditorTarget(noteTargets,100,v.toolbarY-40)?.id,'noteTap');
+ assert.equal(hitEditorTarget(noteTargets,220,v.toolbarY-40)?.id,'noteSlide');
+ // Outside Stance A there are no pills.
+ assert.equal(editorNotePillRects(editorViewport(480,360,'scratch','ne013'),false),null);
+});
+
+test('stance A: the pan edge is an invisible 48 dp strip at the left edge of the lanes',()=>{
+ for(const [w,h] of [[412,915],[393,851],[320,568]]){
+  const v=phone(w,h);
+  assert.deepEqual(editorPanEdgeRect(v),[0,v.lanesTop,48,v.lanesH],[w,h].join('/'));
+  const targets=editorHitTargets(v,state());
+  const edge=targets.find(t=>t.id==='panEdge');
+  assert.ok(edge,[w,h].join('/'));
+  assert.equal(edge.kind,'pan-edge',[w,h].join('/'));
+  // The strip wins over the grid and loses to nothing else in the lanes.
+  assert.equal(hitEditorTarget(targets,10,v.lanesTop+100)?.id,'panEdge',[w,h].join('/'));
+  assert.equal(hitEditorTarget(targets,60,v.lanesTop+100)?.id,'grid',[w,h].join('/'));
+  // It never reaches into the top bar or the toolbar.
+  assert.notEqual(hitEditorTarget(targets,10,10)?.id,'panEdge');
+  assert.notEqual(hitEditorTarget(targets,10,v.toolbarY+10)?.id,'panEdge');
+ }
+ // Outside Stance A there is no pan edge.
+ assert.equal(editorPanEdgeRect(editorViewport(480,360,'scratch','ne013')),null);
+});
+
+test('stance A: hold-tail, free-cell and fine-point helpers',()=>{
+ // Tail: a hold of 90 units at spacing 90 is 1 beat long; the tail
+ // sits 1 beat above the head, within ~18 units of it.
+ const hold={beat:2,lane:1,height:90};
+ assert.equal(editorHoldTailHit(hold,3,90),true);
+ assert.equal(editorHoldTailHit(hold,2.5,90),false);
+ assert.equal(editorHoldTailHit(hold,2,90),false);
+ assert.equal(editorHoldTailHit({beat:2,lane:1,height:0},2,90),false);
+ assert.equal(editorHoldTailHit(null,3,90),false);
+ // Free cell: the raw touched beat, no magnet; snapped otherwise.
+ assert.deepEqual(editorCellFromPoint({lane:2.4,beat:1.13,inField:true},4,false),{beat:1.25,lane:2});
+ assert.deepEqual(editorCellFromPoint({lane:2.4,beat:1.13,inField:true},4,true),{beat:1.13,lane:2});
+ assert.equal(editorCellFromPoint({lane:2.4,beat:1.13,inField:false},4),null);
+ assert.equal(editorCellFromPoint({lane:2,beat:20000,inField:true},4),null);
+ // Fine point: a third of the travel from the drag start.
+ assert.deepEqual(editorFinePoint({lane:4,beat:9,inField:true},{lane:1,beat:0}),{lane:2,beat:3,inField:true});
+ assert.equal(editorFinePoint(null,{lane:1,beat:0}),null);
 });

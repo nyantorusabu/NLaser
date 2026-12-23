@@ -393,3 +393,42 @@ test('text field focuses the textarea bridge synchronously inside the gesture',a
  assert.equal(model.meta().title,'Test'); // meta applies on the Apply button, not on typing
  panels.close();
 });
+
+test('selection sheet links exactly two notes with Slide, and hides it otherwise',async()=>{
+ const model=chartFixture();
+ model.selectOnly(model.notes[0]);
+ const first=await mount(model);
+ first.panels.open('selection');
+ // One note: no Slide action (it needs exactly two).
+ assert.ok(!first.panels.debugNodes().some(n=>n.key==='selSlide'));
+ first.panels.close();
+ // Two notes: the Slide action links them.
+ model.select(model.notes[1],{additive:true});
+ const second=await mount(model);
+ second.panels.open('selection');
+ const slide=second.panels.debugNodes().find(n=>n.key==='selSlide');
+ assert.ok(slide,'Slide action exists with two selected');
+ clickNode(second.canvas,slide);
+ assert.equal(model.connections.length,1);
+ assert.equal(second.panels.state().message,'スライドにしました。');
+ // Tapping it again unlinks the pair.
+ const again=second.panels.debugNodes().find(n=>n.key==='selSlide');
+ clickNode(second.canvas,again);
+ assert.equal(model.connections.length,0);
+ assert.equal(second.panels.state().message,'スライドを外しました。');
+ model.undo();
+ assert.equal(model.connections.length,1);
+ second.panels.close();
+});
+
+test('selection sheet reports how many notes a bulk action changed',async()=>{
+ const model=chartFixture();
+ model.selectAll();
+ const {panels,canvas}=await mount(model);
+ panels.open('selection');
+ const mirror=panels.debugNodes().find(n=>n.key==='selMirror');
+ assert.ok(mirror);
+ clickNode(canvas,mirror);
+ assert.equal(panels.state().message,'左右を反転しました（2件）。');
+ panels.close();
+});
