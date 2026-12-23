@@ -13,6 +13,47 @@ const EPS=1e-9;
 const MAX_NOTES=250000;
 const META_KEYS=['title','sortTitle','difficulty','sortDifficulty','level','bpm','offset'];
 export const snapBeat=(value,divide=EDIT_GRID.divide)=>Math.round(value*divide)/divide;
+// Grid-relative snap magnet (refined delta 5, doc §C6): the magnet
+// radius is min(45 ms, 0.35 × snap_interval_ms). Grid positions are the
+// beat subdivisions and beats are stored as truth (§G7), so a note that
+// lands outside the radius stays off-grid — and off-grid notes are
+// visibly grey (snapNoteColour), never silently "aligned".
+export function snapMagnetRadiusMs(bpm,divide=EDIT_GRID.divide){
+ const div=Math.max(1,Math.round(Number(divide)||EDIT_GRID.divide));
+ const interval=60000/Number(bpm)/div;
+ if(!Number.isFinite(interval)||interval<=0)return 45;
+ return Math.min(45,0.35*interval);
+}
+// Snap to the nearest grid line only while the raw beat sits inside
+// the magnet radius; outside it the raw beat is kept (off-grid).
+export function magnetSnapBeat(value,bpm,divide=EDIT_GRID.divide){
+ const grid=snapBeat(value,divide);
+ const msPerBeat=60000/Number(bpm);
+ if(!Number.isFinite(msPerBeat)||msPerBeat<=0)return grid;
+ return Math.abs(value-grid)*msPerBeat<=snapMagnetRadiusMs(bpm,divide)?grid:cleanBeat(value);
+}
+// Signed ms from the raw beat to its nearest grid line (0 on-grid).
+export function snapResidualMs(value,bpm,divide=EDIT_GRID.divide){
+ const grid=snapBeat(value,divide);
+ const msPerBeat=60000/Number(bpm);
+ if(!Number.isFinite(msPerBeat)||msPerBeat<=0)return 0;
+ return Math.round((value-grid)*msPerBeat*10)/10;
+}
+// Signed ms from the raw beat to where the magnet actually lands
+// (0 when the magnet keeps the raw beat off-grid).
+export function magnetResidualMs(value,bpm,divide=EDIT_GRID.divide){
+ const landed=magnetSnapBeat(value,bpm,divide);
+ const msPerBeat=60000/Number(bpm);
+ if(!Number.isFinite(msPerBeat)||msPerBeat<=0)return 0;
+ return Math.round((value-landed)*msPerBeat*10)/10;
+}
+// Drag readout text (refined delta 5): snapped beat + lane, plus the
+// residual offset in ms while the dragged position sits off the grid.
+export function dragReadoutBeatText(beat,lane,residualMs){
+ const base=Number(beat).toFixed(2)+'拍 · '+lane+'レーン';
+ if(!Number.isFinite(residualMs)||Math.abs(residualMs)<0.5)return base;
+ return base+' · '+(residualMs>0?'+':'')+Math.round(residualMs)+'ms';
+}
 const cleanBeat=value=>Math.round(value*1e9)/1e9;
 const cleanLane=value=>Math.round(value*1e6)/1e6;
 // NLaser charts store a continuous lane coordinate (real original charts use
@@ -307,7 +348,8 @@ export function openChartEdit(source){
   for(const ref of note.links??[])if(Number.isSafeInteger(ref))next=Math.max(next,ref);
  }
  let selected=new Set();
- const past=[],future=[];
+ const past=[],future=[],pastLabels=[],futureLabels=[];
+ let lastActionLabel=null;
  // Insert before the first later beat without reordering unrelated authored rows.
  const insert=note=>{
   const index=draft.notes.findIndex(n=>n.beat>note.beat);
@@ -343,16 +385,18 @@ export function openChartEdit(source){
   selected=new Set();
   for(const i of copy.selection)if(draft.notes[i])selected.add(draft.notes[i]);
  };
- const commit=before=>{
-  past.push(before);if(past.length>HISTORY_LIMIT)past.shift();
-  future.length=0;
+ const commit=(before,label='edit')=>{
+  past.push(before);pastLabels.push(label);
+  if(past.length>HISTORY_LIMIT){past.shift();pastLabels.shift();}
+  future.length=0;futureLabels.length=0;
  };
  // Record one undo entry only for an operation that actually changed the draft.
- const mutate=action=>{
+ const mutate=(action,label='edit')=>{
   const before=snapshot();
   const result=action();
   if(result===false)return false;
-  commit(before);
+  lastActionLabel=label;
+  commit(before,label);
   return result;
  };
  const selectionOptions=options=>{
@@ -393,27 +437,32 @@ export function openChartEdit(source){
   get mods(){return mods.map(({id,name,language})=>({id,name,language}));},
   addMod(source){
    validateModSourceSet([...mods,source]);
-   return mutate(()=>{mods.push(structuredClone(source));return true;});
+   return mutate(()=>{mods.push(structuredClone(source));return true;},'add mod');
   },
   removeMod(id){
    const index=mods.findIndex(mod=>mod.id===id);
    if(index<0)return false;
-   return mutate(()=>{mods.splice(index,1);return true;});
+   return mutate(()=>{mods.splice(index,1);return true;},'remove mod');
   },
-  undo(){if(!past.length)return false;const current=snapshot();restore(past.pop());future.push(current);return true;},
-  redo(){if(!future.length)return false;const current=snapshot();restore(future.pop());past.push(current);return true;},
+  undo(){if(!past.length)return false;const label=pastLabels.pop()??'edit';const current=snapshot();restore(past.pop());future.push(current);futureLabels.push(label);lastActionLabel=label;return true;},
+  redo(){if(!future.length)return false;const label=futureLabels.pop()??'edit';const current=snapshot();restore(future.pop());past.push(current);pastLabels.push(label);lastActionLabel=label;return true;},
+  undoLabel(){return pastLabels.at(-1)??null;},
+  redoLabel(){return futureLabels.at(-1)??null;},
+  lastActionLabel(){return lastActionLabel;},
+  // First selected note after an undo/redo, for scroll-to + highlight.
+  focusNote(){const note=[...selected][0];return note?{beat:note.beat,lane:note.lane,id:note.id}:null;},
   toggle(beat,lane){
    if(!valid(beat,lane))return false;
    const note=exact(beat,lane);
    if(note){
-    return mutate(()=>{detachNotes(new Set([note]));return true;});
+    return mutate(()=>{detachNotes(new Set([note]));return true;},'delete note');
    }
    if(!Number.isSafeInteger(next+1)||draft.notes.length>=MAX_NOTES)throw Error('ノーツの上限に達しました。');
-   return mutate(()=>{insert({beat,lane,height:0,width:1,id:++next,links:[]});return true;});
+   return mutate(()=>{insert({beat,lane,height:0,width:1,id:++next,links:[]});return true;},'place note');
   },
   toggleNote(note){
    if(!note||!draft.notes.includes(note))return false;
-   return mutate(()=>{detachNotes(new Set([note]));return true;});
+   return mutate(()=>{detachNotes(new Set([note]));return true;},'delete note');
   },
   updateNote(note,patch){
    if(!note||!draft.notes.includes(note)||!patch||typeof patch!=='object')return false;
@@ -434,7 +483,7 @@ export function openChartEdit(source){
     note.beat=target.beat;note.lane=target.lane;note.width=target.width;note.height=target.height;
     if(moved)insert(note);
     return true;
-   });
+   },'update note');
   },
   // Set or clear every outgoing link of one note; remaining notes keep their order.
   setLinks(note,targetIds){
@@ -458,7 +507,7 @@ export function openChartEdit(source){
      connections.push([note,target]);note.links.push(target.id);
     }
     refreshLinked();return true;
-   });
+   },'link notes');
   },
   toggleClassicNoteLink(first,second){
    if(!draft.notes.includes(first)||!draft.notes.includes(second))return false;
@@ -469,7 +518,7 @@ export function openChartEdit(source){
   },
   toggleClassicGuideLink(first,second){
    const next=toggleGuideConnection(draft.guides,first,second);
-   return next?mutate(()=>{draft.guides=next;return true;}):false;
+   return next?mutate(()=>{draft.guides=next;return true;},'update guide'):false;
   },
   toggleNoteLink(a,b){return this.toggleClassicNoteLink(a,b);},
   clearLinks(note){
@@ -510,7 +559,7 @@ export function openChartEdit(source){
      connections.push([a,b]);
     }
     refreshLinked();return true;
-   });
+   },'link notes');
   },
   linkNotes(a,b){
    if(!a||!b||a===b||!draft.notes.includes(a)||!draft.notes.includes(b))return false;
@@ -519,7 +568,7 @@ export function openChartEdit(source){
     if(!Array.isArray(a.links))a.links=[];
     if(!a.links.includes(b.id))a.links.push(b.id);
     connections.push([a,b]);refreshLinked();return true;
-   });
+   },'link notes');
   },
   unlinkNotes(a,b){
    if(!a||!b)return false;
@@ -529,7 +578,7 @@ export function openChartEdit(source){
     connections.splice(index,1);
     if(Array.isArray(a.links))a.links=a.links.filter(id=>id!==b.id);
     refreshLinked();return true;
-   });
+   },'unlink notes');
   },
   move(note,beat,lane){
    if(!draft.notes.includes(note)||!valid(beat,lane)||note.beat===beat&&note.lane===lane)return false;
@@ -538,7 +587,7 @@ export function openChartEdit(source){
    return mutate(()=>{
     draft.notes.splice(draft.notes.indexOf(note),1);
     note.beat=beat;note.lane=lane;insert(note);return true;
-   });
+   },'move note');
   },
   moveMany(notes,deltaBeat,deltaLane){
    if(!Array.isArray(notes)||!notes.length||!Number.isFinite(deltaBeat)||!Number.isFinite(deltaLane))return false;
@@ -569,17 +618,17 @@ export function openChartEdit(source){
     draft.notes=draft.notes.filter(note=>!moved.has(note));
     for(const note of order){const target=targets.get(note);note.beat=target.beat;note.lane=target.lane;insert(note);}
     return true;
-   });
+   },'move notes');
   },
   removeSelected(){
    if(!selected.size)return false;
    const targets=draft.notes.filter(note=>selected.has(note));
    if(!targets.length)return false;
-   return mutate(()=>{detachNotes(new Set(targets));return true;});
+   return mutate(()=>{detachNotes(new Set(targets));return true;},'delete notes');
   },
   removeAllNotes(){
    if(!draft.notes.length)return false;
-   return mutate(()=>{detachNotes(new Set(draft.notes));selected=new Set();connections=[];refreshLinked();return true;});
+   return mutate(()=>{detachNotes(new Set(draft.notes));selected=new Set();connections=[];refreshLinked();return true;},'delete all notes');
   },
   updateSelected(patch){
    if(!patch||typeof patch!=='object')return false;
@@ -596,9 +645,9 @@ export function openChartEdit(source){
     updates.push([note,next]);
    }
    if(!updates.length)return false;
-   return mutate(()=>{for(const [note,next] of updates){note.width=next.width;note.height=next.height;}return true;});
+   return mutate(()=>{for(const [note,next] of updates){note.width=next.width;note.height=next.height;}return true;},'update notes');
   },
-  transformSelected(patchFn){
+  transformSelected(patchFn,label='transform notes'){
    const targets=draft.notes.filter(note=>selected.has(note));
    if(!targets.length)return false;
    const updates=[];
@@ -631,7 +680,7 @@ export function openChartEdit(source){
     for(const note of ordered){const at=rest.findIndex(n=>n.beat>note.beat);if(at<0)rest.push(note);else rest.splice(at,0,note);}
     draft.notes=rest;
     return true;
-   });
+   },label);
   },
   select(note,options){
    if(!draft.notes.includes(note))return false;
@@ -645,11 +694,11 @@ export function openChartEdit(source){
   // every other transform.
   quantizeSelected(divide=EDIT_GRID.divide){
    const div=Math.max(1,Math.min(16,Math.round(Number(divide)||EDIT_GRID.divide)));
-   return this.transformSelected(note=>({beat:snapBeat(note.beat,div)}));
+   return this.transformSelected(note=>({beat:snapBeat(note.beat,div)}),'quantize notes');
   },
   // Mirror the selection across the lane centre (lane -> 5 - lane).
   mirrorSelected(){
-   return this.transformSelected(note=>({lane:5-note.lane}));
+   return this.transformSelected(note=>({lane:5-note.lane}),'mirror notes');
   },
   // Place one hold note (a tap with a stored length) in a single undo
   // step, for the Note-mode press-drag-release gesture. An occupied cell
@@ -660,7 +709,7 @@ export function openChartEdit(source){
    if(!Number.isFinite(length)||length<0||length>1e6)throw Error('ホールドの長さが範囲外です。');
    if(draft.notes.some(n=>n.beat===beat&&n.lane===lane))return false;
    if(!Number.isSafeInteger(next+1)||draft.notes.length>=MAX_NOTES)throw Error('ノーツの上限に達しました。');
-   return mutate(()=>{insert({beat,lane,height:length,width:1,id:++next,links:[]});return true;});
+   return mutate(()=>{insert({beat,lane,height:length,width:1,id:++next,links:[]});return true;},'add hold');
   },
   // Slide-stamp (refined delta 2): one gesture creates two notes + the
   // link between them, in a single undo step. Endpoints that already
@@ -683,7 +732,7 @@ export function openChartEdit(source){
     if(!Array.isArray(a.links))a.links=[];
     if(!a.links.includes(b.id))a.links.push(b.id);
     connections.push([a,b]);refreshLinked();return true;
-   });
+   },'add slide');
   },
   selectOnly(note){selected=new Set();if(note&&draft.notes.includes(note))selected.add(note);return selected.size;},
   selectAll(){selected=new Set(draft.notes);return selected.size;},
@@ -744,7 +793,7 @@ export function openChartEdit(source){
     refreshLinked();
     selected=new Set(created);
     return created;
-   });
+   },'paste notes');
   },
   meta(){
    const out={};
@@ -779,7 +828,7 @@ export function openChartEdit(source){
     if(next.difficulty!==undefined&&next.difficulty!==draft.difficulty)delete draft.sortDifficulty;
     Object.assign(draft,next);
     return true;
-   });
+   },'update metadata');
   },
   events(){
    return snapshotEvents();
@@ -792,14 +841,14 @@ export function openChartEdit(source){
     if(match>=0)rows.splice(match,1);
     else {rows.push(row);sortEvents(type);}
     return true;
-   });
+   },'toggle event');
   },
   toggleGuide(beat,lane,height=0){
    if(!Number.isFinite(lane)||lane<.5||lane>4.5||!Number.isFinite(height))return false;
    const row=cleanEventRow('guides',[beat,lane,height,'null']);
    const rows=draft.guides;
    const index=rows.findIndex(r=>Number(r[0])===beat&&Number(r[1])===lane&&Number(r[2])===height);
-   return mutate(()=>{draft.guides=editGuideRows(rows,index<0?rows.length:index,index<0?row:null);return true;});
+   return mutate(()=>{draft.guides=editGuideRows(rows,index<0?rows.length:index,index<0?row:null);return true;},'toggle guide');
   },
   moveClassicGuide(index,beat,lane,height){
    const rows=draft.guides,old=rows[index];
@@ -811,20 +860,20 @@ export function openChartEdit(source){
     if(value!==Number(old[i]))next[i]=String(value);
    }
    if(next.every((value,i)=>value===old[i]))return false;
-   return mutate(()=>{draft.guides=editGuideRows(rows,index,next,{move:true});return true;});
+   return mutate(()=>{draft.guides=editGuideRows(rows,index,next,{move:true});return true;},'move guide');
   },
   addEvent(type,row){
    const clean=cleanEventRow(type,row);
-   if(type==='guides')return mutate(()=>{draft.guides=editGuideRows(draft.guides,draft.guides.length,clean);return true;});
-   return mutate(()=>{eventRows(draft,type).push(clean);draft[type]=eventRows(draft,type);sortEvents(type);return true;});
+   if(type==='guides')return mutate(()=>{draft.guides=editGuideRows(draft.guides,draft.guides.length,clean);return true;},'add event');
+   return mutate(()=>{eventRows(draft,type).push(clean);draft[type]=eventRows(draft,type);sortEvents(type);return true;},'add event');
   },
   updateEvent(type,index,row){
    const rows=eventRows(draft,type);
    if(!Number.isInteger(index)||index<0||index>=rows.length)throw Error('イベントが見つかりません。');
    const clean=cleanEventRow(type,row);
    if(JSON.stringify(rows[index])===JSON.stringify(clean))return false;
-   if(type==='guides')return mutate(()=>{draft.guides=editGuideRows(rows,index,clean);return true;});
-   return mutate(()=>{rows[index]=clean;sortEvents(type);return true;});
+   if(type==='guides')return mutate(()=>{draft.guides=editGuideRows(rows,index,clean);return true;},'update event');
+   return mutate(()=>{rows[index]=clean;sortEvents(type);return true;},'update event');
   },
   setEvent(type,index,obj){return this.updateEvent(type,index,serializeEventRow(type,obj));},
   addEventObj(type,obj){validateEventRow(type,obj);return this.addEvent(type,serializeEventRow(type,obj));},
@@ -852,14 +901,14 @@ export function openChartEdit(source){
   removeEvent(type,index){
    const rows=eventRows(draft,type);
    if(!Number.isInteger(index)||index<0||index>=rows.length)return false;
-   if(type==='guides')return mutate(()=>{draft.guides=editGuideRows(rows,index,null);return true;});
-   return mutate(()=>{rows.splice(index,1);return true;});
+   if(type==='guides')return mutate(()=>{draft.guides=editGuideRows(rows,index,null);return true;},'remove event');
+   return mutate(()=>{rows.splice(index,1);return true;},'remove event');
   },
   value(){
    const positions=new Map(draft.notes.map((n,i)=>[n,i]));
    return structuredClone({...draft,edges:connections.map(([a,b])=>[positions.get(a),positions.get(b)]),
     ...(mods.length?{modSources:mods}:{})});
   },
-  saved(){past.length=0;future.length=0;},
+  saved(){past.length=0;future.length=0;pastLabels.length=0;futureLabels.length=0;lastActionLabel=null;},
  };
 }

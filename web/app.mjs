@@ -3233,7 +3233,7 @@ async function launchChartEditor(song,entry,origin,options={}){
       const osc=audio.createOscillator(),gain=audio.createGain();
       osc.frequency.value=accent?1800:1200;
       gain.gain.setValueAtTime(0,when+off);
-      gain.gain.linearRampToValueAtTime(0.5,when+off+0.005);
+      gain.gain.linearRampToValueAtTime(0.5*audioPreferences.gain('metronome'),when+off+0.005);
       gain.gain.exponentialRampToValueAtTime(0.001,when+off+0.05);
       osc.connect(gain);gain.connect(musicOutput());
       osc.start(when+off);osc.stop(when+off+0.06);

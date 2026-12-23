@@ -1,7 +1,7 @@
 import {setStageTextMode} from './glyph-stage.mjs';
 import {mountEditorPanels,detectBpmFromPeaks,sheetHeightForDetent} from './editor-panels.mjs';
 import {readModSource} from './mod-sources.mjs';
-import {openChartEdit,editorCell,EDIT_GRID,EDIT_DIVISIONS,snapBeat,parseNoteClipboard,serializeNoteClipboard,classicEventTracks,parseEventRow} from './editor-model.mjs';
+import {openChartEdit,editorCell,EDIT_GRID,EDIT_DIVISIONS,snapBeat,magnetSnapBeat,magnetResidualMs,dragReadoutBeatText,parseNoteClipboard,serializeNoteClipboard,classicEventTracks,parseEventRow} from './editor-model.mjs';
 import {createStylePreferences} from './style-preferences.mjs';
 import {drawOriginalArt,loadEditorArt,loadOptionArt} from './original-art.mjs';
 import {glyph,uiStageViewport} from './picker-stage.mjs';
@@ -9,9 +9,10 @@ import {drawNodeThumbnail} from './nodenote-style.mjs';
 import {craftPanelPresetForTool} from './nodenote-craft.mjs';
 import {guideLinkIndex,guideLinkTokens} from './guide-links.mjs';
 import {createBeatClock} from './playback-clock.mjs';
-import {beatToMs,waveformBucketAt} from './editor-waveform.mjs';
-import {saveIndicatorLabel,autosaveBackupKey,writeAutosaveBackup,readAutosaveBackup,parseAutosaveBackup} from './editor-autosave.mjs';
+import {beatToMs,waveformBucketAt,createAudioLoadState,nextAudioLoadState,clampWaveformOpacity,waveformAlpha} from './editor-waveform.mjs';
+import {saveIndicatorLabel,autosaveBackupKey,autosaveJournalKey,createGestureAutosave,writeAutosaveBackup,readAutosaveBackup,parseAutosaveBackup} from './editor-autosave.mjs';
 import {checkChart} from './editor-checks.mjs';
+import {audioPreferences} from './audio-preferences.mjs';
 
 const grid=EDIT_GRID;
 // Original left panel (main/apF): distance slider m@ is sqrt(10)..sqrt(1000),
@@ -1023,6 +1024,32 @@ export function mountChartEditor(root){
  // the metronome switch (per device, persisted), and the save/autosave
  // timestamps the indicator shows.
  let waveform=null,lastSavedAt=null,autosavedAt=null,autosaveTimer=0;
+ // Delta 10 (refined): the last real save failed — persistent until a
+ // save succeeds or the user dismisses it from the save sheet.
+ let saveFailed=false;
+ // Delta 6: the timing step was explicitly skipped — tools unlock,
+ // the badge stays "Timing Unverified".
+ let timingSkipped=false;
+ // Delta 12: audio load state (chart stays editable when it fails),
+ // Linear grid toggle (delta 5) and waveform opacity (§H4), persisted.
+ let audioLoad=createAudioLoadState();
+ let linearGrid=true,waveformOpacity=1;
+ try{linearGrid=globalThis.localStorage?.getItem('rustlaser-editor-linear-grid')!=='0';}catch{}
+ try{waveformOpacity=clampWaveformOpacity(Number(globalThis.localStorage?.getItem('rustlaser-editor-waveform-opacity')),1);}catch{}
+ // New P0 (InferHub §9): the backup lands at gesture end, with a
+ // crash journal written during the gesture.
+ const gestureAutosave=createGestureAutosave({
+  writeBackup:json=>{
+   if(!working)return false;
+   const ok=writeAutosaveBackup(globalThis.localStorage,autosaveBackupKey(working.value()),json);
+   if(ok){autosavedAt=Date.now();if(panels?.kind()==='save')panels.refresh();paint();}
+   return ok;
+  },
+  writeJournal:json=>{
+   if(!working)return false;
+   return writeAutosaveBackup(globalThis.localStorage,autosaveJournalKey(working.value()),json);
+  },
+ });
  let metronomeOn=false;
  try{metronomeOn=globalThis.localStorage?.getItem('rustlaser-editor-metronome')==='1';}catch{}
  let localClipboard=null,selectionDrag=null,selectionRect=null,touchMove=null,linkStart=null,classicLinkStart=null,pan=null,panFrame=0;
@@ -1228,6 +1255,28 @@ export function mountChartEditor(root){
   timingState(){return timingState();},
   confirmTiming(payload){return confirmTiming(payload);},
   getWaveform(){return getWaveform();},
+  skipTiming(){skipTiming();},
+  getAudioState(){return {...audioLoad};},
+  retryAudioLoad(){retryAudioLoad();},
+  getWaveformOpacity(){return waveformOpacity;},
+  setWaveformOpacity(value){
+   waveformOpacity=clampWaveformOpacity(value,1);
+   try{globalThis.localStorage?.setItem('rustlaser-editor-waveform-opacity',String(waveformOpacity));}catch{}
+   paint();
+  },
+  getLinearGrid(){return linearGrid;},
+  setLinearGrid(value){
+   linearGrid=Boolean(value);
+   try{globalThis.localStorage?.setItem('rustlaser-editor-linear-grid',linearGrid?'1':'0');}catch{}
+   paint();
+  },
+  getVolumes(){return {bgm:audioPreferences.get('music'),hitsound:audioPreferences.get('sfx'),metronome:audioPreferences.get('metronome')};},
+  setVolume(channel,value){
+   audioPreferences.set(channel==='bgm'?'music':channel==='hitsound'?'sfx':'metronome',Number(value));
+   paint();
+  },
+  getSaveState(){return {saveFailed,saving};},
+  dismissSaveFailure(){saveFailed=false;paint();},
   detectBpm(){return detectBpm();},
   copySelection(){return copySelectionSync();},
   pasteSelection(clip){return pasteSelectionSync(clip);},
@@ -1362,7 +1411,7 @@ export function mountChartEditor(root){
    audioCtx??=new AC();
    if(audioCtx.state==='suspended')void audioCtx.resume();
    const t=audioCtx.currentTime,osc=audioCtx.createOscillator(),gain=audioCtx.createGain();
-   osc.frequency.value=880;gain.gain.setValueAtTime(0.12,t);
+   osc.frequency.value=880;gain.gain.setValueAtTime(0.5*audioPreferences.gain('sfx'),t);
    gain.gain.exponentialRampToValueAtTime(0.001,t+0.07);
    osc.connect(gain);gain.connect(audioCtx.destination);
    osc.start(t);osc.stop(t+0.08);
@@ -1371,7 +1420,16 @@ export function mountChartEditor(root){
  // ---- Sheet api: timing, checker, selection (the sheet agent's contract)
  function timingState(){
   const meta=working?.meta()??{};
-  return {confirmed:timingConfirmed,bpm:Number(meta.bpm)||120,offset:Number(meta.offset)||0};
+  return {confirmed:timingConfirmed,skipped:timingSkipped,bpm:Number(meta.bpm)||120,offset:Number(meta.offset)||0};
+ }
+ // Delta 6: note tools lock only while timing is neither confirmed
+ // nor explicitly skipped — the skip is a real path, not a wall.
+ const timingLocked=()=>!timingConfirmed&&!timingSkipped;
+ function skipTiming(){
+  if(!working)return;
+  timingSkipped=true;
+  if(panels?.kind()==='timing')closeSheet();
+  paint();
  }
  function confirmTiming(payload){
   if(!working)throw Error('編集できるMapがありません。');
@@ -1419,9 +1477,23 @@ export function mountChartEditor(root){
   return findings;
  }
  async function refreshWaveform(){
-  if(typeof settings?.waveform!=='function'){waveform=null;paint();return;}
-  try{waveform=await settings.waveform(selectedRecording);}catch{waveform=null;}
+  if(typeof settings?.waveform!=='function'){waveform=null;audioLoad=nextAudioLoadState(audioLoad,{type:'clear'});paint();return;}
+  if(!selectedRecording){waveform=null;audioLoad=nextAudioLoadState(audioLoad,{type:'clear'});paint();return;}
+  // Audio loading state (new P0, InferHub missing #6): decoding
+  // progress while it runs, an unavailable state with Retry on
+  // failure — and the chart stays editable either way (a null
+  // waveform only falls back to no-waveform lanes).
+  audioLoad=nextAudioLoadState(audioLoad,{type:'start'});paint();
+  try{waveform=await settings.waveform(selectedRecording);}
+  catch(error){waveform=null;audioLoad=nextAudioLoadState(audioLoad,{type:'fail',error:error?.message});paint();return;}
+  audioLoad=nextAudioLoadState(audioLoad,waveform?{type:'ready'}:{type:'fail',error:'波形を作れませんでした。'});
   paint();
+ }
+ // Retry after an audio failure: re-decode the loaded recording, or
+ // reopen the file picker when no recording survived validation.
+ function retryAudioLoad(){
+  if(!selectedRecording){pickRecordingFile();return;}
+  void refreshWaveform();
  }
  // The recording's waveform as a faint vertical strip down the grid:
  // time runs along the beat axis, amplitude across the lanes.
@@ -1436,7 +1508,7 @@ export function mountChartEditor(root){
   const cx=left+pitch*2,maxHalf=pitch*2*0.9;
   ctx.save();
   ctx.beginPath();ctx.rect(left,top,pitch*4,height);ctx.clip();
-  ctx.strokeStyle=palette.soft;ctx.globalAlpha=0.15;ctx.lineWidth=1;
+  ctx.strokeStyle=palette.soft;ctx.globalAlpha=waveformAlpha(waveformOpacity);ctx.lineWidth=1;
   ctx.beginPath();
   for(let y=top;y<=top+height;y+=2){
    const beat=base+(fieldGrid.y-y)/spacing;
@@ -1447,20 +1519,20 @@ export function mountChartEditor(root){
   }
   ctx.stroke();ctx.restore();
  }
- // A debounced localStorage backup of the working chart, so an
- // interrupted edit can be restored from the save panel.
+ // Autosave backup of the working chart, so an interrupted edit can
+ // be restored from the save panel. Edits apply immediately in memory;
+ // the backup is debounced while a gesture runs and flushed when the
+ // gesture ends (new P0, InferHub §9) — never per pointer move.
  function scheduleAutosaveBackup(){
   if(!working)return;
-  globalThis.clearTimeout?.(autosaveTimer);
-  autosaveTimer=globalThis.setTimeout?.(()=>{
-   if(!working)return;
-   const chart=working.value();
-   if(writeAutosaveBackup(globalThis.localStorage,autosaveBackupKey(chart),JSON.stringify(chart))){
-    autosavedAt=Date.now();
-    if(panels?.kind()==='save')panels.refresh();
-    paint();
-   }
-  },2000);
+  gestureAutosave.noteEdit(JSON.stringify(working.value()));
+ }
+ function beginAutosaveGesture(){
+  if(!working)return;
+  gestureAutosave.beginGesture(JSON.stringify(working.value()));
+ }
+ function flushAutosaveAtGestureEnd(){
+  gestureAutosave.endGesture();
  }
  const limit=()=>Math.min(9998,working.notes.reduce((peak,n)=>Math.max(peak,n.beat),0)+16);
  function shift(beats){
@@ -1826,7 +1898,7 @@ export function mountChartEditor(root){
   const {x:left,top,pitch}=fieldGrid;
   const meta=working.meta(),bpm=Number(meta.bpm)||120,offset=Number(meta.offset)||0;
   const tempo=working.events().tempo??[];
-  const ink='#232064',locked=!timingConfirmed;
+  const ink='#232064',locked=timingLocked();
   const seg=(id,label,active=false,disabled=false)=>{
    const rect=dock[id];if(!rect||!rect[2])return;
    const [x,y,w,h]=rect;
@@ -1867,8 +1939,17 @@ export function mountChartEditor(root){
   seg('snapMode',snapHeldFree?'Free':snapFine?'Fine':'Snap',snapFine||snapHeldFree);
   {
    const [x,y,w,h]=dock.save;
-   uiText(ctx,editorSaveStatusText({saving}),x+w/2,y+h/2,10,w-4,dirty()?palette.accent:ink,'center',700);
-   if(dirty()){ctx.fillStyle=palette.accent;ctx.beginPath();ctx.arc(x+w-5,y+7,2.5,0,Math.PI*2);ctx.fill();}
+   if(saveFailed){
+    // Delta 10 (refined): high-contrast persistent failure state in
+    // the top bar — red slot, Retry label. It stays until a save
+    // succeeds or the user dismisses it from the save sheet; tapping
+    // the slot opens that sheet, whose Retry button re-saves.
+    ctx.fillStyle='#c92a2a';roundRectPath(ctx,x+2,y+8,w-4,h-16,8);ctx.fill();
+    uiText(ctx,'Retry',x+w/2,y+h/2,uiFitSize(ctx,'Retry',9,w-10,700),w-10,'#ffffff','center',700);
+   }else{
+    uiText(ctx,editorSaveStatusText({saving,saveFailed}),x+w/2,y+h/2,10,w-4,dirty()?palette.accent:ink,'center',700);
+    if(dirty()){ctx.fillStyle=palette.accent;ctx.beginPath();ctx.arc(x+w-5,y+7,2.5,0,Math.PI*2);ctx.fill();}
+   }
   }
   glyph('more',(cx,cy,tint)=>{
    ctx.fillStyle=tint;
@@ -2051,7 +2132,7 @@ export function mountChartEditor(root){
   // (one drag creates two notes + a link); linking existing notes is
   // the Slide action in the selection sheet, not this pill — the pill
   // says so with its 新規作成 sub-label.
-  if(mode==='note'&&timingConfirmed){
+  if(mode==='note'&&!timingLocked()){
    const pills=editorNotePillRects(geometry,transportExpanded);
    if(pills){
     for(const [id,label,sub,pill] of [['noteTap','Tap','置く','tap'],['noteHold','Hold','伸ばす','hold'],['noteSlide','Slide','新規作成','slide']]){
@@ -2107,7 +2188,7 @@ export function mountChartEditor(root){
    previewing,confirming,saving,exportHidden,transportExpanded,
    recordingBusy:Boolean(recordingJob),canUndo:working.canUndo,canRedo:working.canRedo,
    selectedCount:working.selected.size,recordingAvailable:!recordingHidden,
-   inventoryEmpty:!readEditorInventory(),timingLocked:!timingConfirmed,layerMode,
+   inventoryEmpty:!readEditorInventory(),timingLocked:timingLocked(),layerMode,
    eventCounts:Object.fromEntries(classicEventTracks.map(t=>[t.type,working.events()[t.type].length])),
   });
   // The events sheet owns the event tab while it is open; the column
@@ -2128,6 +2209,13 @@ export function mountChartEditor(root){
   canvas.dataset.waveform=waveform?'true':'false';
   canvas.dataset.metronome=metronomeOn?'true':'false';
   canvas.dataset.timingConfirmed=timingConfirmed?'true':'false';
+  canvas.dataset.saveFailed=saveFailed?'true':'false';
+  canvas.dataset.timingSkipped=timingSkipped?'true':'false';
+  canvas.dataset.audioState=audioLoad.status;
+  canvas.dataset.linearGrid=linearGrid?'true':'false';
+  canvas.dataset.waveformOpacity=String(waveformOpacity);
+  canvas.dataset.undoLabel=working.undoLabel()??'';
+  canvas.dataset.redoLabel=working.redoLabel()??'';
   canvas.dataset.transportExpanded=transportExpanded?'true':'false';
   canvas.dataset.playRate=String(playRate);
   canvas.dataset.loop=loopPreview?'true':'false';
@@ -2616,6 +2704,16 @@ export function mountChartEditor(root){
   if(snapFine&&dragging?.startPoint)return editorFinePoint(point,dragging.startPoint);
   return point;
  }
+ // Magnet cell for drags (refined delta 5): the drop beat snaps only
+ // inside the grid-relative magnet radius; outside it the note lands
+ // off-grid (visibly grey) instead of jumping to a neighbour line.
+ // Tap placement keeps the hard grid snap (the touched cell IS a grid
+ // line); only drags use the magnet.
+ function magnetCell(e){
+  const point=pointAt(e);if(!point)return null;
+  const bpm=Number(working?.meta()?.bpm)||120;
+  return {beat:magnetSnapBeat(point.beat,bpm,divide),lane:Math.min(4,Math.max(1,Math.floor(point.lane+0.5)))};
+ }
  function noteNearPoint(point){
   if(!working||!geometry||!point)return null;
   const pitch=geometry.grid.pitch,spacing=geometry.grid.distance,reach=Math.max(10,Math.min(18,pitch*.45));
@@ -2641,18 +2739,21 @@ export function mountChartEditor(root){
   if(!dirty()){settings.close();return;}
   openSheet('confirm');
  }
- async function save(asCopy=false){
+ async function save(asCopy=false,{force=false}={}){
   if(!working||saving||recordingJob)return;
-  if(!asCopy&&!dirty())return;
-  saving=true;setStatus('');paint();
+  if(!asCopy&&!dirty()&&!force)return;
+  saving=true;saveFailed=false;setStatus('');paint();
   try{
    await settings.save(working.value(),{recording:selectedRecording,asCopy:Boolean(asCopy)});
    if(selectedRecording){activeRecordingName=selectedRecording.name;selectedRecording=null;}
-   working.saved();lastSavedAt=Date.now();
+   working.saved();
+   // The saved timestamp is the latest COMMITTED edit, not the
+   // latest save attempt (InferHub §9).
+   lastSavedAt=gestureAutosave.lastCommittedAt()??Date.now();
    if(sheetOpen())closeSheet();
    confirming=false;
    setStatus('');
-  }catch(err){setStatus(err.message||'Mapを保存できませんでした。');}
+  }catch(err){saveFailed=true;setStatus(err.message||'Mapを保存できませんでした。');}
   finally{saving=false;paint();try{canvas.focus({preventScroll:true});}catch{}}
  }
  function historyAction(kind){
@@ -2661,7 +2762,20 @@ export function mountChartEditor(root){
   const ok=kind==='undo'?working.undo():working.redo();
   operationLock=null;edgePanPending=null;
   dragging=null;keyboardMove=null;touchMove=null;selectionDrag=null;selectionRect=null;linkStart=null;classicLinkStart=null;
-  if(ok){changed=true;setStatus('');scheduleAutosaveBackup();}
+  if(ok){
+   changed=true;
+   // Labelled undo (delta 10, §J3): name the undone step in the
+   // live region, then scroll to + highlight the restored note.
+   const label=working.lastActionLabel();
+   setStatus((kind==='undo'?'Undo ':'Redo ')+(label??'edit'));
+   const focus=working.focusNote?.();
+   if(focus){
+    const visible=stanceVisibleBeats();
+    base=Math.min(limit(),Math.max(0,focus.beat-visible/2));
+    current={beat:focus.beat,lane:focus.lane};
+   }
+   scheduleAutosaveBackup();
+  }
   paint();
  }
  function deleteSelection(){
@@ -2918,7 +3032,7 @@ export function mountChartEditor(root){
   if(hitDisabled(id)){
    // A locked note tool opens the timing sheet instead of doing
    // nothing: timing comes first, then the tools unlock.
-   if((id==='note'||id==='selectNotes'||id==='erase')&&!timingConfirmed)openSheet('timing');
+   if((id==='note'||id==='selectNotes'||id==='erase')&&timingLocked())openSheet('timing');
    return;
   }
   switch(id){
@@ -2998,14 +3112,14 @@ export function mountChartEditor(root){
  recordingInput.addEventListener('change',async()=>{
   const file=recordingInput.files?.[0];recordingInput.value='';
   if(!file||!settings?.validateRecording||confirming||saving)return;
-  const job={};recordingJob=job;setStatus('音源を読み込み中…');paint();
+  const job={};recordingJob=job;audioLoad=nextAudioLoadState(audioLoad,{type:'start'});setStatus('音源を読み込み中…');paint();
   try{
    await settings.validateRecording(file);
    if(recordingJob!==job)return;
    selectedRecording=file;changed=true;
    recordingName.textContent=file.name;setStatus('');
    void refreshWaveform();scheduleAutosaveBackup();
-  }catch(error){if(recordingJob===job)setStatus(error.message||'音源を読み込めませんでした。');}
+  }catch(error){if(recordingJob===job){audioLoad=nextAudioLoadState(audioLoad,{type:'fail',error:error?.message});setStatus(error.message||'音源を読み込めませんでした。');}}
   finally{if(recordingJob===job){recordingJob=null;paint();}}
  });
  // ---- NODENOTE structure controls -------------------------------------------
@@ -3020,7 +3134,7 @@ export function mountChartEditor(root){
 
  function editAtCursor(){
   const cell=current??{beat:base,lane:1};current=cell;
-  if((mode==='note'||mode==='select'||mode==='erase')&&!timingConfirmed)return;
+  if((mode==='note'||mode==='select'||mode==='erase')&&timingLocked())return;
   if(mode==='addevent')return;
   if(guideMove){dropGuide(cell);return;}
   if(pickGuide({...cell,inField:true})){paint();return;}
@@ -3111,7 +3225,12 @@ export function mountChartEditor(root){
     if(p)dragReadout={...p,text:`ホールド ${Math.round(height)}`};
    }else{
     noteDrag={kind:'move',note:dragging.hit};
-    if(p)dragReadout={...p,text:`${point.beat.toFixed(2)}拍 · ${point.lane}レーン`};
+    if(p){
+     const bpm=Number(working?.meta()?.bpm)||120;
+     const snapped=magnetSnapBeat(point.beat,bpm,divide);
+     const lane=Math.min(4,Math.max(1,Math.floor(point.lane+0.5)));
+     dragReadout={...p,text:dragReadoutBeatText(snapped,lane,magnetResidualMs(point.beat,bpm,divide))};
+    }
    }
    return;
   }
@@ -3119,7 +3238,11 @@ export function mountChartEditor(root){
   if(pill==='slide'){
    const end=placementCell(e)??dragging.start;
    noteDrag={kind:'slide',start:dragging.start,end};
-   if(p)dragReadout={...p,text:`スライド ${dragging.start.beat.toFixed(2)} → ${end.beat.toFixed(2)}拍`};
+   if(p){
+    const bpm=Number(working?.meta()?.bpm)||120;
+    const residual=Math.round((point.beat-end.beat)*(60000/bpm)*10)/10;
+    dragReadout={...p,text:`スライド ${dragging.start.beat.toFixed(2)} → ${dragReadoutBeatText(end.beat,end.lane,residual)}`};
+   }
    return;
   }
   if(pill==='hold'){
@@ -3221,6 +3344,7 @@ export function mountChartEditor(root){
   const point=pointAt(e),cell=placementCell(e);
   if(!point||!point.inField||!cell)return;
   current=cell;
+  beginAutosaveGesture();
   const near=palette.graph&&point?noteNearPoint(point):null;
   const hit=near??working.at(cell.beat,cell.lane);
   // Events mode (refined delta 4, §G2): notes lock against touch —
@@ -3544,7 +3668,7 @@ export function mountChartEditor(root){
    current=xy(e);paint();return;
   }
   if(dragging?.id!==e.pointerId)return;
-  const event=dragging,cell=placementCell(e);dragging=null;
+  const event=dragging,cell=placementCell(e),mcell=magnetCell(e)??cell;dragging=null;
   const held=noteDrag;noteDrag=null;
   const tapDistance=Math.hypot(e.clientX-event.startClient.x,e.clientY-event.startClient.y);
   if(event.guide){
@@ -3579,15 +3703,15 @@ export function mountChartEditor(root){
    if(ev){openSheet('events',{type:ev.type,index:ev.index});return;}
   }
   edit(()=>{
-   if((mode==='note'||mode==='select'||mode==='erase')&&!timingConfirmed)return false;
+   if((mode==='note'||mode==='select'||mode==='erase')&&timingLocked())return false;
    if(mode==='select'){
     // A drag that started on a selected body moves the whole
     // selection (group move, relative beats preserved); a tap
     // toggles that note off.
     if(event.group&&event.hit&&tapDistance>=8){
-     if(cell.beat===event.start.beat&&cell.lane===event.start.lane)return false;
+     if(mcell.beat===event.start.beat&&mcell.lane===event.start.lane)return false;
      if(blockedByNoteLock())return false;
-     return working.moveMany(event.group,cell.beat-event.start.beat,cell.lane-event.start.lane);
+     return working.moveMany(event.group,mcell.beat-event.start.beat,mcell.lane-event.start.lane);
     }
     if(tapDistance<8&&event.hit){working.select(event.hit,{toggle:true});return false;}
     return false;
@@ -3637,9 +3761,9 @@ export function mountChartEditor(root){
      return result;
     }
     if(held?.kind==='resize')return working.updateNote(held.note,{height:held.height});
-    if(held?.kind==='move'&&pointerMoved)return working.move(held.note,cell.beat,cell.lane);
+    if(held?.kind==='move'&&pointerMoved)return working.move(held.note,mcell.beat,mcell.lane);
     if(palette.graph&&event.hit){
-     if(prefs.edit==='nodenote'&&pointerMoved)return working.move(event.hit,cell.beat,cell.lane);
+     if(prefs.edit==='nodenote'&&pointerMoved)return working.move(event.hit,mcell.beat,mcell.lane);
      return working.toggleNote(event.hit);
     }
     // Tap (no drag): an empty cell places a note; an existing note is
@@ -3656,28 +3780,29 @@ export function mountChartEditor(root){
    }
    if(mode!=='move')return false;
    if(held?.kind==='resize'){if(blockedByNoteLock())return false;return working.updateNote(held.note,{height:held.height});}
-   const cellChanged=cell.beat!==event.start.beat||cell.lane!==event.start.lane;
+   const cellChanged=mcell.beat!==event.start.beat||mcell.lane!==event.start.lane;
    const moved=cellChanged||pointerMoved;
    if(e.pointerType==='touch'&&!moved){
     if(touchMove){
      const group=touchMove;touchMove=null;
      if(blockedByNoteLock())return false;
-     return working.moveMany(group.notes,cell.beat-group.anchor.beat,cell.lane-group.anchor.lane);
+     return working.moveMany(group.notes,mcell.beat-group.anchor.beat,mcell.lane-group.anchor.lane);
     }
     const note=event.hit??working.at(cell.beat,cell.lane);
     touchMove=note?{notes:event.group??[note],anchor:{beat:note.beat,lane:note.lane}}:null;
     return false;
    }
    if(!moved)return false;
-   if(event.group&&event.hit){if(blockedByNoteLock())return false;return working.moveMany(event.group,cell.beat-event.start.beat,cell.lane-event.start.lane);}
-   if(event.hit){if(blockedByNoteLock())return false;return working.move(event.hit,cell.beat,cell.lane);}
+   if(event.group&&event.hit){if(blockedByNoteLock())return false;return working.moveMany(event.group,mcell.beat-event.start.beat,mcell.lane-event.start.lane);}
+   if(event.hit){if(blockedByNoteLock())return false;return working.move(event.hit,mcell.beat,mcell.lane);}
    if(e.pointerType==='touch'&&touchMove){
     const group=touchMove;touchMove=null;
     if(blockedByNoteLock())return false;
-    return working.moveMany(group.notes,cell.beat-group.anchor.beat,cell.lane-group.anchor.lane);
+    return working.moveMany(group.notes,mcell.beat-group.anchor.beat,mcell.lane-group.anchor.lane);
    }
    return false;
   });
+  flushAutosaveAtGestureEnd();
  });
  for(const type of ['pointercancel','lostpointercapture'])field.addEventListener(type,e=>{
   if(e.pointerType==='touch')fieldPointerTrack.delete(e.pointerId);
@@ -3693,6 +3818,7 @@ export function mountChartEditor(root){
   if(pan?.id===e.pointerId){pan=null;stopPanMomentum();base=snapBeat(Math.min(limit(),Math.max(0,base)),divide);paint();}
   if(dragging?.id===e.pointerId){cancelGuideMove();dragging=null;current=null;paint();}
   if(selectionDrag?.id===e.pointerId){selectionDrag=null;selectionRect=null;paint();}
+  flushAutosaveAtGestureEnd();
  });
  const gridClipboardEvent=e=>e.isTrusted&&e.target===field&&document.activeElement===field&&e.clipboardData;
  field.addEventListener('copy',e=>{
@@ -3848,6 +3974,7 @@ export function mountChartEditor(root){
    selectedRecording=null;recordingJob=null;activeRecordingName=settings.recordingName??'';
    modGeneration++;modBusy=false;pendingModLanguage=null;modInput.value='';
    globalThis.clearTimeout?.(autosaveTimer);lastSavedAt=null;autosavedAt=null;
+   saveFailed=false;timingSkipped=false;audioLoad=createAudioLoadState();gestureAutosave.cancelGesture();
    if(resolved.restored){autosavedAt=Date.now();changed=true;}
    waveform=null;void refreshWaveform();
    recordingName.textContent=activeRecordingName;recordingHidden=!settings.validateRecording;

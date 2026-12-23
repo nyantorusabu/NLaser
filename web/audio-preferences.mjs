@@ -1,5 +1,5 @@
 const key='rustlaser-audio-volume';
-const initial=Object.freeze({music:20,sfx:20});
+const initial=Object.freeze({music:20,sfx:20,metronome:20});
 const valid=channel=>Object.hasOwn(initial,channel);
 const normalize=(value,fallback)=>typeof value==='number'&&Number.isFinite(value)
  ?Math.min(100,Math.max(0,Math.round(value))):fallback;

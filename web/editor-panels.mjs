@@ -4,7 +4,7 @@ import {
 } from './editor-model.mjs';
 import {CRAFT_PARAM_DEFS,craftParamDef,craftDefaultParams,clampCraftParams,craftMapper,subdividePlan} from './nodenote-craft.mjs';
 import {MOD_SOURCE_COUNT_LIMIT} from './mod-sources.mjs';
-import {waveformPeaks} from './editor-waveform.mjs';
+import {waveformPeaks,audioLoadLabel,waveformZoomWindow} from './editor-waveform.mjs';
 
 // Bottom-sheet inspector (Stance A "Cascade-faithful").
 //
@@ -79,8 +79,11 @@ export function scrubValue(value,dxPx,step,{shift=false,alt=false,coarse=false}=
  return Math.round((base+dxPx*per*factor)*1000)/1000;
 }
 
-// Tap tempo (research §H2): averages the last 8 taps. taps are
-// millisecond timestamps; returns a BPM or null when fewer than 2 taps.
+// Tap tempo (research §H2, refined delta 6): the median of the last 8
+// tap intervals, with outlier rejection — intervals further than 40%
+// from the median are dropped before averaging, so one stray tap (a
+// double-tap, a hesitation) cannot drag the BPM. taps are millisecond
+// timestamps; returns a BPM or null when fewer than 2 taps.
 export function tapTempoBpm(taps){
  if(!Array.isArray(taps)||taps.length<2)return null;
  const recent=taps.slice(-9);
@@ -90,7 +93,10 @@ export function tapTempoBpm(taps){
   if(d>0&&d<3000)intervals.push(d);
  }
  if(!intervals.length)return null;
- const mean=intervals.reduce((a,b)=>a+b,0)/intervals.length;
+ const sorted=[...intervals].sort((a,b)=>a-b);
+ const median=sorted.length%2?sorted[(sorted.length-1)/2]:(sorted[sorted.length/2-1]+sorted[sorted.length/2])/2;
+ const kept=intervals.filter(d=>d>=median*0.6&&d<=median*1.4);
+ const mean=(kept.length?kept:intervals).reduce((a,b)=>a+b,0)/(kept.length||intervals.length);
  if(!(mean>0))return null;
  const bpm=60000/mean;
  return bpm>=20&&bpm<=400?Math.round(bpm*10)/10:null;
@@ -394,7 +400,7 @@ export function mountEditorPanels(root,api){
     bpm:Number(reported?.bpm??meta.bpm??120),
     offset:Number(reported?.offset??meta.offset??0),
     confirmed:reported?Boolean(reported.confirmed):true,
-    taps:[],detected:null,detecting:false,
+    taps:[],detected:null,detecting:false,waveZoom:1,
    };
   }
   if(kind==='check'){
@@ -1956,6 +1962,26 @@ export function mountEditorPanels(root,api){
    b.button({key:'moreRecording',label:'音源を追加・変更',
     disabled:!api.isRecordingAvailable?.(),
     onClick:()=>api.pickRecording?.()});
+   b.heading('表示と音量');
+   // Delta 5 (kept): Linear grid — the lanes use linear time spacing
+   // for editing, so SPEED 0 never stacks notes unselectably. The
+   // Stance A grid is already constant px per beat; the toggle pins
+   // that behaviour as a persisted preference.
+   b.checkbox({key:'moreLinearGrid',label:'Linear grid（SPEEDを無視した等間隔表示）',
+    checked:api.getLinearGrid?.()??true,
+    onChange:checked=>api.setLinearGrid?.(checked)});
+   // Delta 12 (§H4): waveform opacity, 0 = hidden.
+   b.slider({key:'moreWaveOpacity',label:'波形',value:Math.round((api.getWaveformOpacity?.()??1)*100),min:0,max:100,
+    onCommit:v=>api.setWaveformOpacity?.(v/100)});
+   // Delta 12 (§H5): separate BGM / hitsound / metronome volumes,
+   // Canvas-drawn sliders on the shared audio preferences store.
+   const vols=api.getVolumes?.()??{bgm:20,hitsound:20,metronome:20};
+   b.slider({key:'moreVolBgm',label:'BGM',value:vols.bgm,min:0,max:100,
+    onCommit:v=>api.setVolume?.('bgm',v)});
+   b.slider({key:'moreVolHit',label:'ヒット音',value:vols.hitsound,min:0,max:100,
+    onCommit:v=>api.setVolume?.('hitsound',v)});
+   b.slider({key:'moreVolMetro',label:'メトロノーム',value:vols.metronome,min:0,max:100,
+    onCommit:v=>api.setVolume?.('metronome',v)});
    b.button({key:'close',label:'閉じる',onClick:closePanel});
    return;
   }
@@ -1968,6 +1994,16 @@ export function mountEditorPanels(root,api){
   }
   if(s.kind==='save'){
    b.note('現在の編集中の内容を保存します。');
+   const saveState=api.getSaveState?.()??{};
+   if(saveState.saveFailed){
+    // Delta 10 (refined): the failure state is persistent and
+    // tappable — Retry (48 dp) re-saves, or dismiss it explicitly.
+    b.note('保存できませんでした。もう一度保存するか、あとで保存します。');
+    b.button({key:'saveRetry',label:'もう一度保存する',kind:'primary',height:48,
+     onClick:()=>{closePanel();api.save(false);}});
+    b.button({key:'saveFailureDismiss',label:'あとで保存する',
+     onClick:()=>{api.dismissSaveFailure?.();closePanel();}});
+   }
    b.button({key:'saveOverwrite',label:'上書き保存',kind:'primary',onClick:()=>{closePanel();api.save(false);}});
    b.button({key:'saveCopy',label:'コピーを保存',onClick:()=>{closePanel();api.save(true);}});
    const auto=api.getAutosaveState?.()??{};
@@ -2038,6 +2074,17 @@ export function mountEditorPanels(root,api){
   }
   if(t.confirmed)b.line('タイミング確定済み',{size:12,color:theme.accent,weight:700});
   else b.line('タイミングを先に決めます',{size:12,color:theme.accent,weight:700});
+  // Audio loading state (new P0, InferHub missing #6): decoding
+  // progress, an unavailable state with Retry — the chart stays
+  // editable while the waveform is missing.
+  const audioState=api.getAudioState?.()??null;
+  if(audioState){
+   b.line(audioLoadLabel(audioState),{size:12,color:audioState.status==='unavailable'?theme.danger:theme.sub,weight:700});
+   if(audioState.status==='unavailable'){
+    b.button({key:'timingAudioRetry',label:'音源をもう一度読み込む',height:38,size:12,
+     onClick:()=>api.retryAudioLoad?.()});
+   }
+  }
   // Half: BPM scrub + tap tempo + confirm.
   b.scrub({key:'timing:bpm',label:'BPM',value:t.bpm,step:1,min:20,max:400,
    onCommit:v=>{t.bpm=v;api.repaint();}});
@@ -2060,6 +2107,15 @@ export function mountEditorPanels(root,api){
      }catch(error){s.message=error.message||'確定できませんでした。';}
      api.repaint();}},
   ],{height:44,size:12});
+  // Delta 6: explicit skip — the legitimate workflows (variable-BPM
+  // songs, silent intros, editing an existing chart, sketching
+  // before final audio) get a skip + "Timing Unverified" badge
+  // instead of a wall. No hard lock.
+  if(!t.confirmed){
+   b.button({key:'timingSkip',label:'タイミングはあとで決める',height:38,size:12,
+    onClick:()=>api.skipTiming?.()});
+   b.note('あとで決める場合、タイミング未確認のまま編集できます。');
+  }
   // BPM detect (from audio): the stage's detector first, else a simple
   // onset/autocorrelation estimate on the waveform peaks.
   b.button({key:'timingDetect',label:t.detecting?'検出中…':'BPMを検出',height:38,size:12,
@@ -2081,11 +2137,21 @@ export function mountEditorPanels(root,api){
     t.detecting=false;api.repaint();
    }});
   if(t.detected)b.note(`検出結果 ${t.detected.bpm} BPM（確信度 ${t.detected.confidence??'—'}）`);
-  b.note('タップテンポ: 拍に合わせて8回までタップすると、その平均がBPMになります。');
+  b.note('タップテンポ: 拍に合わせて8回までタップすると、その中央値がBPMになります。はずれたタップは除きます。');
   // Offset: drag the first-beat marker onto a waveform peak (H6).
   b.heading('オフセット');
   const wave=readWaveform(api);
   if(wave&&wave.duration>0){
+   // Refined delta 6: zoomable waveform for offset drag. Pinch-zoom
+   // is not feasible inside the sheet, so this is +/− zoom instead:
+   // the window narrows around the first-beat marker (×1/×2/×4).
+   const zoom=Math.max(1,Math.min(4,Number(t.waveZoom)||1));
+   const win=waveformZoomWindow({durationSec:wave.duration,centerSec:t.offset/1000,zoom});
+   const winSec=Math.max(0.001,win.endSec-win.startSec);
+   b.buttonRow([
+    {key:'timingWaveZoomOut',label:'波形 −',width:1,onClick:()=>{t.waveZoom=Math.max(1,zoom/2);api.repaint();}},
+    {key:'timingWaveZoomIn',label:'波形 ＋',width:1,onClick:()=>{t.waveZoom=Math.min(4,zoom*2);api.repaint();}},
+   ],{height:34,size:11});
    const stripH=72;
    const yy=b.y;
    b.draws.push(g=>{
@@ -2094,19 +2160,22 @@ export function mountEditorPanels(root,api){
     const peaks=wave.peaks,midY=yy+stripH/2;
     g.strokeStyle=theme.accent;g.lineWidth=1;
     for(let i=0;i<peaks.length;i++){
-     const x=i/peaks.length*contentW;
+     const tSec=i/peaks.length*wave.duration;
+     if(tSec<win.startSec||tSec>win.endSec)continue;
+     const x=(tSec-win.startSec)/winSec*contentW;
      const h=Math.max(1,peaks[i]*(stripH-16));
      g.beginPath();g.moveTo(x,midY-h/2);g.lineTo(x,midY+h/2);g.stroke();
     }
-    // Beat grid from the current BPM/offset.
+    // Beat grid from the current BPM/offset, inside the window.
     const beatMs=60000/t.bpm;
     g.strokeStyle='#00000022';g.lineWidth=1;
-    for(let ms=t.offset;ms<wave.duration*1000;ms+=beatMs){
-     const x=ms/1000/wave.duration*contentW;
+    for(let ms=t.offset;ms<win.endSec*1000;ms+=beatMs){
+     if(ms<win.startSec*1000)continue;
+     const x=(ms/1000-win.startSec)/winSec*contentW;
      g.beginPath();g.moveTo(x,yy+4);g.lineTo(x,yy+stripH-4);g.stroke();
     }
     // First-beat marker (draggable).
-    const mx=Math.max(0,Math.min(1,t.offset/1000/wave.duration))*contentW;
+    const mx=Math.max(0,Math.min(1,(t.offset/1000-win.startSec)/winSec))*contentW;
     g.strokeStyle=theme.danger;g.lineWidth=3;
     g.beginPath();g.moveTo(mx,yy+2);g.lineTo(mx,yy+stripH-2);g.stroke();
     fitText(g,'1拍目',Math.max(20,Math.min(contentW-20,mx)),yy+10,10,40,'center',theme.danger,700);
@@ -2116,7 +2185,7 @@ export function mountEditorPanels(root,api){
     x:b.body.x,y:b.body.y+yy-s.scrollTop,w:contentW,h:stripH,
     onDragAt:px=>{
      const frac=Math.max(0,Math.min(1,(px-b.body.x)/contentW));
-     t.offset=Math.round(frac*wave.duration*1000);paint();},
+     t.offset=Math.round((win.startSec+frac*winSec)*1000);paint();},
     onCommit:()=>{api.repaint();}});
    b.y=yy+stripH+8;
    b.note('波形の最初のピークに赤い線をドラッグすると、その位置が1拍目になります。');

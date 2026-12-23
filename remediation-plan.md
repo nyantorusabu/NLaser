@@ -1599,8 +1599,8 @@ scroll goes the wrong way (mouse-wheel logic reused for touch). A UX
 research coordinator then gathered design knowledge massively from the
 browser first; the redesign hold is lifted 15:35 JST and the winner to
 build is Stance A "Cascade-faithful" with B's scrub-first value editing
-and keyframe-by-playhead folded in and C's record mode + pattern matrix
-as P1. Judging rule throughout: usability first, not impressiveness.
+and keyframe-by-playhead folded in and C's record mode as P1
+(the pattern matrix is dropped — refined delta 11, see below). Judging rule throughout: usability first, not impressiveness.
 
 ### Defect list (headless-Chromium audit, 2026-12-23, 412×915 portrait,
 ### local web-dist + fixture rustlaser-example.rlmap, before any fix)
@@ -1692,9 +1692,10 @@ browser; the parent arranges it.
 11. Bottom-sheet inspector for events (peek/half/full detents, follows
     selection, scrub-to-change values with steppers, keyframe-by-playhead).
 12. Touch scroll = content follows finger.
-P1: record mode + pattern matrix (C); also minimap + section jumps,
+P1: record mode (C); also minimap + section jumps,
 pattern presets / clipboard history, loop + autoplay playtest, auto-chart
 draft, ghost difficulty, long-press precision + snap bypass, live stats.
+(The pattern matrix is dropped — refined delta 11, see below.)
 
 Layout (top → bottom, revised 2026-12-23 by editor deltas 1/7/8 as
 refined by the InferHub round, branch `editor-deltas-1223`): one
@@ -2009,6 +2010,174 @@ creates an event on a value change.
 - NOT done (next worker's): file bridge, waveform opacity,
   volume sliders (delta 12 remainder); model/timing/status
   (deltas 5, 6, 10, 11).
+
+### Refined deltas 5/6/10/11/12 + new P0 autosave/audio + new P1 items (2026-12-23, branch `editor-deltas-1223`, fourth and last sequential worker)
+
+Source: `local-evidence/editor-multi-model-review.md` (InferHub
+verification + refinements) and `local-evidence/editor-ux-research.md`
+(§C2, §C6, §G7, §H1–H5, §J1–J4, §O3, §O9, §G3). Deltas 6 and 11
+are UNCHANGED by InferHub; delta 5 is kept + drag readout; delta 10
+is refined (persistent tappable failure state); delta 12 is refined
+(lock part done by the previous worker — not redone here).
+
+- Delta 5 (grid-relative snap KEPT + drag readout): the formula
+  `min(45 ms, 0.35 × snap_interval_ms)` is the magnet radius
+  (`snapMagnetRadiusMs` in `web/editor-model.mjs`): at 180 BPM a 1/4
+  grid line is 83.3 ms apart, radius 29.2 ms, under the 41.7 ms
+  half-gap; at 1/16 the spacing is 20.8 ms, radius 7.3 ms.
+  `magnetSnapBeat` snaps only inside the radius — outside it the
+  beat stays off-grid, and off-grid notes are visibly grey
+  (`snapNoteColour` already greys them, §C2) so a snapped note can
+  never "look aligned but differ in stored beat" (beats are stored
+  as truth, §G7). Drags use the magnet (`magnetCell` at pointerup:
+  group/single/nodenote moves); tap placement keeps the hard grid
+  snap (the touched cell IS a grid line). The drag readout shows
+  the snapped beat + residual offset in ms
+  (`dragReadoutBeatText`, `magnetResidualMs`; move and slide
+  drags; hold keeps its height readout). Linear grid toggle (kept
+  from the original delta 5): a persisted More-sheet checkbox
+  (`rustlaser-editor-linear-grid`, default on; `canvas.dataset.
+  linearGrid`). Recorded honestly: the Stance A grid is already
+  constant px per beat — SPEED events never affect editor spacing,
+  only playback scroll — so the toggle pins linear spacing as a
+  preference rather than switching a spacing engine; with SPEED 0
+  events present, notes stay at their beat positions and selectable.
+- Delta 6 (timing, UNCHANGED): entry opens on the pre-timed sample
+  chart — VERIFIED wired: `resolveOpenedChart`/`buildSampleNotes`
+  in `web/editor-stage.mjs`, entry is never blocked (the timing
+  sheet opens over a working chart). New-song flow stays
+  timing-first (§H1), with an explicit skip: the timing sheet's
+  "タイミングはあとで決める" button (`api.skipTiming`, stage
+  `skipTiming()`) unlocks the note tools and the top-bar badge
+  (already wired to `timingBadgeText`) stays "Timing Unverified";
+  `canvas.dataset.timingSkipped` exposes it. No hard lock: the
+  legitimate workflows (variable-BPM songs, silent intros, editing
+  an existing chart, sketching before final audio) take the skip +
+  badge. Tap tempo now uses the median of the last 8 intervals
+  with outlier rejection (intervals beyond ±40% of the median are
+  dropped before averaging; `tapTempoBpm` in
+  `web/editor-panels.mjs`). Waveform zoom for offset drag: pinch-
+  zoom is NOT feasible inside the sheet, so this is +/− zoom
+  controls (×1/×2/×4, `waveformZoomWindow` in
+  `web/editor-waveform.mjs`) narrowing the strip around the
+  first-beat marker — recorded difference, not a silent swap.
+- Delta 10 (REFINED — persistent tappable save failure + labelled
+  undo): `saveFailed` is now wired into the top-bar save slot
+  (`editorSaveStatusText({saving, saveFailed})`, slot [304,0,44]):
+  on a real-save failure the slot turns high-contrast red with a
+  "Retry" label and stays that way until a save succeeds or the
+  user dismisses it from the save sheet ("あとで保存する",
+  `dismissSaveFailure`); the save sheet's Retry button is 48 dp
+  and re-runs the actual save (`save(false, {force:true})` path
+  via `api.save`). `canvas.dataset.saveFailed` exposes the state.
+  Labelled undo: the model now carries a label per history entry
+  (`undoLabel()` / `redoLabel()` / `lastActionLabel()`, threaded
+  through `mutate` — "place note", "delete note", "move notes",
+  "quantize notes", "add slide", "update event", …); after an
+  undo/redo the stage names the step in the live region ("Undo
+  delete note") and scrolls to + highlights the restored note
+  (`focusNote()` from the restored selection, `base` centred on
+  it, `current` set). One drag is one undo step already (the drag
+  commits once, at pointerup). 2-finger tap undo: VERIFIED ABSENT
+  — no such gesture exists anywhere in `web/` (the two-finger
+  gesture is pinch-pan); NOT built here, because adding it would
+  collide with pinch. Undo stays available via the toolbar
+  undo/redo buttons (now labelled via `dataset.undoLabel` /
+  `redoLabel`) and Ctrl/Cmd+Z.
+- Delta 11 (UNCHANGED — drop the pattern matrix): VERIFIED no
+  pattern-matrix code exists in the editor (grep for
+  `patternMatrix` / "pattern matrix" finds only the sample chart's
+  "playable pattern" and this plan's own P1 list — no code, so
+  nothing to remove). The drop is recorded here and in the P1 list
+  above (record mode stays P1; inline stamps/presets on the
+  playfield stay). Nothing new built here.
+- Delta 12 remainder (lock part done — not redone): file bridge —
+  VERIFIED the hidden `<input type="file">` bridge for audio
+  import already exists and is wired: `#chart-editor-recording-
+  file` (`web/index.html`, hidden, `accept="audio/*"`), clicked
+  from the recording tool / More sheet "音源を追加・変更", handled
+  in `web/editor-stage.mjs` (`validateRecording` → waveform
+  refresh); the Mod and export-template inputs exist alongside
+  it. No new input was added — there is no chart-file import
+  callback in the editor's settings, so a new input would be a
+  dead button. Waveform opacity (§H4): a More-sheet Canvas
+  slider 0–100% (`waveformAlpha`, 1 = today's faint strip,
+  0 = hidden), persisted as
+  `rustlaser-editor-waveform-opacity`; `dataset.waveformOpacity`
+  exposes it. Separate BGM / hitsound / metronome volume sliders
+  (§H5): More-sheet Canvas sliders on the shared
+  `audioPreferences` store (`music` = BGM, `sfx` = hitsound, new
+  `metronome` channel, all default 20); the editor placement
+  click now honours the hitsound gain and the app preview's
+  metronome clicks honour the metronome gain (one line in
+  `web/app.mjs`); BGM/hitsound gains were already consumed
+  app-wide. All controls are Canvas-drawn, in the More sheet —
+  no HTML sliders, no separate screen.
+- New P0 — autosave lands at gesture end (InferHub §9):
+  VERIFIED the Stance A rebuild scheduled a debounced (2 s)
+  localStorage backup from `edit()` on every committed edit —
+  per-edit scheduling, coalesced only by the debounce, with no
+  crash journal during a gesture. Now `createGestureAutosave`
+  (`web/editor-autosave.mjs`): edits apply immediately in memory;
+  the journal (`autosaveJournalKey`, per-chart slot) is written
+  at gesture start and on committed edits inside the gesture;
+  the backup is debounced while the gesture runs and flushed at
+  gesture end (`flushAutosaveAtGestureEnd` on pointerup /
+  pointercancel, after the drag commit). The saved timestamp is
+  the latest COMMITTED edit (`gestureAutosave.
+  lastCommittedAt()`), not the latest save attempt — `save()`
+  sets `lastSavedAt` from it on success. Three states stay
+  Saving / Saved / Could not save — retry, wired to the delta-10
+  top-bar status.
+- New P0 — audio loading / failure states (InferHub missing #6):
+  `createAudioLoadState` / `nextAudioLoadState` /
+  `audioLoadLabel` (`web/editor-waveform.mjs`): idle → loading
+  (with progress) → ready | unavailable (with Retry). The stage
+  drives it from `refreshWaveform` and the recording-change
+  handler; the timing sheet shows the state line and a Retry
+  button when unavailable (re-decodes, or reopens the picker
+  when no recording survived validation). Waveform failure falls
+  back to no-waveform — the chart stays editable (`waveform`
+  null only skips `drawWaveform`). `dataset.audioState` exposes
+  it.
+- New P1 (recorded only, NOT built): difficulty duplication
+  (duplicate current difficulty; duplicate + global time/lane
+  transform; clear notes while retaining timing; copy notes
+  between difficulties — doc §G3) and device playback-latency
+  calibration (short test: play a click, user taps the audible
+  click; store device/playback latency SEPARATELY from the song
+  offset). Text export stays P2 #25, not built.
+- Export carry-over (verified, not rebuilt): the export entry
+  point stays reachable on the one-screen editor — More sheet →
+  "書き出し" opens the export dock panel (no separate screen),
+  with overwrite-safe naming (save sheet: "コピーを保存" makes
+  "Map - cpy", numbered on collision) and format/version
+  validation before export (Hub submit requires title, version
+  and licence; the buttons stay disabled without them). The
+  refined layout did not break its reachability; no fix needed.
+- Tests: new `tools/editor-deltas-final.test.mjs` (14 tests:
+  magnet radius at 120/180 BPM 1/4 + 1/16, magnet snap inside/
+  outside the radius, residual + readout text, tap-tempo outlier
+  rejection, gesture-autosave journal/backup/debounce, journal
+  key, audio-load state machine, zoom window, opacity, metronome
+  channel, undo labels, focusNote). Targeted: 14 pass, 0 fail;
+  plus the touched suites (model, history, stance-a-model,
+  stance-a-layout, hit-layer, sheet-mount, sheet-helpers,
+  gestures) all pass. Full node suite `node --test
+  tools/*.test.mjs`: 727 tests, 473 pass, 32 fail, 222 skipped —
+  vs the b976f38 baseline (713 / 459 / 32 / 222): +14 tests, +14
+  passes, the same 32 pre-existing WASM/dist failures, no new
+  failures. `git diff --check` clean. No headless-Chromium
+  check was possible in this environment: no cargo/rustc, no
+  `web-dist/`, no node_modules — the browser tests need `dist/` +
+  the WASM build, and the editor stage cannot mount standalone
+  without the full app graph — so the snap readout during drag,
+  timing skip → badge, save-failure Retry, and audio-unavailable
+  state with the chart still editable still need a live-browser
+  check (parent arranges it).
+- NOT built (recorded only): P1 difficulty duplication, P1
+  device playback-latency calibration, P2 text export (#25),
+  2-finger tap undo (absent, collides with pinch — see delta 10).
 
 P1 (not built): paint behind an explicit toggle (refined delta 2 —
 paint only via an explicit toggle, never by default drag; the toggle
