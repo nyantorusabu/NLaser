@@ -1048,7 +1048,10 @@ export function mountPickerStage(root,canvas,getWasm,options={}){
  };
  enter.resetTitleLanding=()=>{hasLandedFromTitle=false;};
  enter.between=(to,chosen,switchView)=>{
-  if(adjacent||exiting||titleLanding||entered?.from==='result')return true;
+  if(adjacent||exiting||titleLanding)return true;
+  // A back press during the result-return animation must not be
+  // swallowed: finish the return first, then run the transition.
+  if(entered?.from==='result')finishResultEntry();
   const wasm=getWasm?.();
   if(reduced.matches||!wasm?.menu_route_frame)return false;
   if(entered&&pickerEntrance(entered.phase,entered.from,performance.now()-entered.at))return true;

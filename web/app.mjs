@@ -188,9 +188,22 @@ function rememberAll(){
  if(key)allKey=key;
 }
 function restorePickerLaunch(launch){
-  if(allOpen)showAll(null);
-  else if(launch.origin==='songs')showSongs(launch.song,launch.entry,null);
-  else showDifficulties(launch.song,launch.entry,false);
+  // The launch origin wins over the ALL list (2026-12-23 voice item 8):
+  // a play launched from a difficulty screen returns to that screen even
+  // when the ALL list is the default view — the old allOpen-first branch
+  // skipped the difficulty screen entirely on exit.
+  if(launch.origin==='songs')showSongs(launch.song,launch.entry,null);
+  else if(launch.song)showDifficulties(launch.song,launch.entry,false);
+  else if(allOpen)showAll(null);
+  else showSongs();
+}
+// Exiting a play returns to the view it launched from (2026-12-23 voice
+// item 8). pendingPickerLaunch is already cleared once play starts, so the
+// return reads currentPlay before stops() clears it; the launch origin
+// decides between the difficulty screen and the song list.
+function restorePlayReturn(play,from=phase,replay=false){
+ if(play.origin==='songs')showSongs(play.song,play.entry,from);
+ else showDifficulties(play.song,play.entry,replay,from);
 }
 const fieldDefaults={accent:'#f4e28b',field:'#16132a'};
 let audio, musicGain, activeSource, activeBuffer, audioOrigin=0, audioStartMs=0, activeSkipMs=0, wasm, chart, camera, colors, guides, records, drawOrder, zValues, drawableLinks, endTime, animation=0, phase='idle', mask=0, inputOffset=0, lastHUD='', drawnTime=0, songs=[], selectedSong=null, browsing=null, importRequest=0, startGeneration=0;
@@ -380,21 +393,39 @@ canvas.addEventListener('pointercancel',()=>{progressPointer=null;});
 // The play HUD, pause menu and result buttons all live on the game Canvas:
 // hit-test the same layouts that draw them, before the field's touch-lane
 // handler runs.
+let suppressTouchClickUntil=0;
 canvas.addEventListener('pointerdown',e=>{
   if(e.pointerType==='mouse'&&e.button!==0)return;
   const {x,y,ratio}=canvasPoint(e);
   if(phase==='starting'||phase==='playing'||phase==='replay'){
-    if(backButtonAt(x,y,ratio)){e.preventDefault();e.stopPropagation();leavePlay();return;}
-    if(document.body.dataset.uiStyle==='nodenote'&&resetButtonAt(x,y,ratio)){e.preventDefault();e.stopPropagation();retryPlay();return;}
-    if(phase==='playing'&&pauseButtonAt(x,y,ratio)){e.preventDefault();e.stopPropagation();pausePlay();}
+    if(backButtonAt(x,y,ratio)){e.preventDefault();e.stopPropagation();suppressTouchClickUntil=performance.now()+1000;leavePlay();return;}
+    if(document.body.dataset.uiStyle==='nodenote'&&resetButtonAt(x,y,ratio)){e.preventDefault();e.stopPropagation();suppressTouchClickUntil=performance.now()+1000;retryPlay();return;}
+    if(phase==='playing'&&pauseButtonAt(x,y,ratio)){e.preventDefault();e.stopPropagation();suppressTouchClickUntil=performance.now()+1000;pausePlay();}
   } else if(phase==='paused'&&pausedInfo&&!pausedInfo.resuming){
     const id=pauseOptionFromPoint(x,y);
+    // The Canvas conversion (a4e36bc) dropped the pause menu's click
+    // activation: the branch computed the option and did nothing with it,
+    // so a mouse or touch tap on Resume/Retry/Exit did nothing and only
+    // the keyboard worked. Activate on pointerdown, like the result
+    // buttons below.
+    if(id){e.preventDefault();e.stopPropagation();suppressTouchClickUntil=performance.now()+1000;activatePauseOption(id);}
   } else if(phase==='ended'){
     const id=resultButtonAt(x,y,ratio);
-    if(id){e.preventDefault();e.stopPropagation();activateResultButton(id);}
+    if(id){e.preventDefault();e.stopPropagation();suppressTouchClickUntil=performance.now()+1000;activateResultButton(id);}
     if(id){e.preventDefault();e.stopPropagation();activatePauseOption(id);}
   }
 });
+// A touch tap on a Canvas button changes phase on pointerdown, but the
+// browser still synthesises a click from the touch sequence — and that
+// click lands on whatever control is now under the finger. Tapping the
+// play back button used to open Settings right after the return, because
+// the picker gear sits at the same top-left point. The pointerdown above
+// arms this guard; the touchstart below (which fires after the phase has
+// already changed, so it cannot re-test the phase) cancels the touch so
+// no ghost click is synthesised.
+canvas.addEventListener('touchstart',e=>{
+  if(performance.now()<suppressTouchClickUntil){e.preventDefault();suppressTouchClickUntil=0;}
+},{passive:false});
 let pressed=0, effects=[];
 let hud={combo:0,points:0,miss:0,far:0};
 // The bottom toast (#status + change()) was deleted 2026-12-23: its content was
@@ -499,9 +530,11 @@ function leavePlay(){
   if(phase==='replay'){cancelReplay();return;}
   if(phase!=='playing'&&phase!=='starting'&&phase!=='paused')return;
   const launch=pendingPickerLaunch;
+  const play=currentPlay;
   if(launch)clearPickerLoading();
   stops();
   if(launch)restorePickerLaunch(launch);
+  else if(play?.song)restorePlayReturn(play);
   else if(allOpen)showAll(null);
   else if(selectedSong)showDifficulties(selectedSong,chart);
   else {setPhase('title');el('title-canvas').focus({preventScroll:true});}
@@ -1430,8 +1463,10 @@ function showResult(){
 function leaveResult(){
   if(phase!=='ended')return;
   cancelReplay();
+  const play=currentPlay;
   stops();
-  if(allOpen)showAll('result');
+  if(play?.song)restorePlayReturn(play,'result',true);
+  else if(allOpen)showAll('result');
   else if(selectedSong)showDifficulties(selectedSong,chart,true,'result');
   else {setPhase('title');el('title-canvas').focus({preventScroll:true});}
 }
@@ -2212,7 +2247,7 @@ async function startPlay(launch){
    const localPackTitle=chart!==practice&&(playPack?.id==='original'||playPack?.sourceFormat==='rmpack-v1')&&typeof playPack.title==='string'?
     playPack.title.replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,160):'';
    const auto=autoPlay;
-   currentPlay={noteTouch,song:launch.song??null,entry:launch.entry??null,recordKey:launch.recordKey??null,recordFallback:launch.recordFallback??null,
+   currentPlay={noteTouch,song:launch.song??null,entry:launch.entry??null,origin:launch.origin,recordKey:launch.recordKey??null,recordFallback:launch.recordFallback??null,
     replayUnavailable:Boolean(locator&&!chartDigest),localPackTitle,auto};
    menuPreview.stop({keepBuffer:true});
    const epoch=audio.currentTime;
@@ -2524,9 +2559,9 @@ function showPicker(heading,buttons,step,from=phase,focusTarget=pickTitle,scroll
   pickTitle.textContent=heading;
   pickList.setAttribute('aria-label',({packs:'Package一覧',songs:allOpen?'すべてのMap':'曲一覧',difficulty:'Map一覧'})[step]);
   pickList.replaceChildren(...buttons);
-  // Restore this view's saved scroll before its first frame is painted.
+  // The view's scroll key is set here; the offset itself is restored
+  // after the picker is unhidden below (see there).
   pickerScrollKey=scrollKey;
-  pickList.scrollTop=scrollKey===null?0:(pickerScroll.get(scrollKey)??0);
   const isAll=step==='songs'&&allOpen;
   el('song-picker').dataset.all=String(isAll);
   const filterTotal=activeFilterCount();
@@ -2548,6 +2583,11 @@ function showPicker(heading,buttons,step,from=phase,focusTarget=pickTitle,scroll
   if(pickerBackButton)pickerBackButton.hidden=step!=='difficulty';
   setPhase(step);
   const picker=el('song-picker');picker.hidden=false;
+  // Restore this view's saved scroll before its first frame is painted.
+  // The list has no layout while the picker is hidden ([hidden] is
+  // display:none), so a scrollTop set before the unhide clamps to 0 —
+  // that is what threw every return from play to the top of the list.
+  pickList.scrollTop=scrollKey===null?0:(pickerScroll.get(scrollKey)??0);
   beginPickerEntry?.(step,from);
   focusPicker(focusTarget);
 }

@@ -123,13 +123,21 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' animates nanido_out 
   await step(850);
   assert.equal(await picker.isVisible(),false);
   assert.equal(await fieldHidden(),false);
-  await tapCanvasBack(page);await wait('songs');releaseCancelledAudio();
+  await tapCanvasBack(page);await wait('difficulty');releaseCancelledAudio();
+  // 2026-12-23 voice item 8: a mid-load exit returns to the song's
+  // difficulty screen (the launch came from there), not the Map list.
+  const difficultyRows=await picker.locator('#pick-list').evaluate(list=>
+    [...list.children].map(row=>row.textContent));
+  assert.equal(difficultyRows.length,2);
+  assert.match(difficultyRows[0],/EASY/);
+  assert.match(difficultyRows[1],/HARD/);
   // The first launch started its audio once (the cached load is not held
   // any more); the second click added no further start.
   assert.equal((await page.evaluate(()=>chartStarts)).length,1);
   await page.evaluate(()=>{window.chartStarts.length=0;});
 
-  await step(600);await song.tap();await wait('difficulty');await step(650);
+  // Already on the difficulty screen: launch HARD straight from it.
+  await step(600);
   await picker.locator('#pick-list').evaluate(list=>{list.lastElementChild.click();});
   assert.equal(audioCalls,0);assert.equal(chartCalls,0);
   assert.equal(await picker.isVisible(),true);
