@@ -92,6 +92,16 @@ if(el('picker-canvas')?.getContext&&globalThis.MutationObserver){
   getQuery:()=>pickerSearchQuery,
   onQuery:value=>{if(value===pickerSearchQuery)return;pickerSearchQuery=value;refreshPickerSearch();},
  },
+ // The i-mark info panel (2026-12-23 voice item 6): Canvas-drawn, same
+ // fields and actions as openPickerInfo; the stage owns its hit handling.
+ info:{
+  // The message lives in the sr-only live region; the model mirrors it so
+  // the Canvas draws validation errors as they are set.
+  getModel:()=>pickerInfoModel?{...pickerInfoModel,message:pickerInfoMessage.textContent}:null,
+  onSave:()=>void savePickerInfo(),
+  onCancel:()=>closePickerInfo(true),
+  onDuplicate:()=>void duplicatePickerInfo(),
+ },
  onSpanner:button=>{
   const index=[...pickList.children].indexOf(button);
   const chart=currentDifficultyRows?.[index];
@@ -147,6 +157,7 @@ const pickerSearchActive=()=>pickerSearchQuery&&document.body.dataset.uiStyle===
 const pickerSortType=el('picker-sort-type'),pickerSortOrder=el('picker-sort-order');
 const pickerFilter=el('picker-filter');
 const pickerPacks=el('picker-packs');
+const pickerBackButton=el('picker-back');
 // Unified FILTER state: Pack / difficulty / level / kind. Empty set = no filter.
 const allFilter=new Set(),allDifficultyFilter=new Set(),allLevelFilter=new Set(),allTypeFilter=new Set();
 let filterDraft=null,filterModel=null;
@@ -174,9 +185,22 @@ function rememberAll(){
  if(key)allKey=key;
 }
 function restorePickerLaunch(launch){
-  if(allOpen)showAll(null);
-  else if(launch.origin==='songs')showSongs(launch.song,launch.entry,null);
-  else showDifficulties(launch.song,launch.entry,false);
+  // The launch origin wins over the ALL list (2026-12-23 voice item 8):
+  // a play launched from a difficulty screen returns to that screen even
+  // when the ALL list is the default view — the old allOpen-first branch
+  // skipped the difficulty screen entirely on exit.
+  if(launch.origin==='songs')showSongs(launch.song,launch.entry,null);
+  else if(launch.song)showDifficulties(launch.song,launch.entry,false);
+  else if(allOpen)showAll(null);
+  else showSongs();
+}
+// Exiting a play returns to the view it launched from (2026-12-23 voice
+// item 8). pendingPickerLaunch is already cleared once play starts, so the
+// return reads currentPlay before stops() clears it; the launch origin
+// decides between the difficulty screen and the song list.
+function restorePlayReturn(play,from=phase,replay=false){
+ if(play.origin==='songs')showSongs(play.song,play.entry,from);
+ else showDifficulties(play.song,play.entry,replay,from);
 }
 const fieldDefaults={accent:'#f4e28b',field:'#16132a'};
 let audio, musicGain, activeSource, activeBuffer, audioOrigin=0, audioStartMs=0, activeSkipMs=0, wasm, chart, camera, colors, guides, records, drawOrder, zValues, drawableLinks, endTime, animation=0, phase='idle', mask=0, inputOffset=0, lastHUD='', drawnTime=0, songs=[], selectedSong=null, browsing=null, importRequest=0, startGeneration=0;
@@ -366,21 +390,39 @@ canvas.addEventListener('pointercancel',()=>{progressPointer=null;});
 // The play HUD, pause menu and result buttons all live on the game Canvas:
 // hit-test the same layouts that draw them, before the field's touch-lane
 // handler runs.
+let suppressTouchClickUntil=0;
 canvas.addEventListener('pointerdown',e=>{
   if(e.pointerType==='mouse'&&e.button!==0)return;
   const {x,y,ratio}=canvasPoint(e);
   if(phase==='starting'||phase==='playing'||phase==='replay'){
-    if(backButtonAt(x,y,ratio)){e.preventDefault();e.stopPropagation();leavePlay();return;}
-    if(document.body.dataset.uiStyle==='nodenote'&&resetButtonAt(x,y,ratio)){e.preventDefault();e.stopPropagation();retryPlay();return;}
-    if(phase==='playing'&&pauseButtonAt(x,y,ratio)){e.preventDefault();e.stopPropagation();pausePlay();}
+    if(backButtonAt(x,y,ratio)){e.preventDefault();e.stopPropagation();suppressTouchClickUntil=performance.now()+1000;leavePlay();return;}
+    if(document.body.dataset.uiStyle==='nodenote'&&resetButtonAt(x,y,ratio)){e.preventDefault();e.stopPropagation();suppressTouchClickUntil=performance.now()+1000;retryPlay();return;}
+    if(phase==='playing'&&pauseButtonAt(x,y,ratio)){e.preventDefault();e.stopPropagation();suppressTouchClickUntil=performance.now()+1000;pausePlay();}
   } else if(phase==='paused'&&pausedInfo&&!pausedInfo.resuming){
     const id=pauseOptionFromPoint(x,y);
+    // The Canvas conversion (a4e36bc) dropped the pause menu's click
+    // activation: the branch computed the option and did nothing with it,
+    // so a mouse or touch tap on Resume/Retry/Exit did nothing and only
+    // the keyboard worked. Activate on pointerdown, like the result
+    // buttons below.
+    if(id){e.preventDefault();e.stopPropagation();suppressTouchClickUntil=performance.now()+1000;activatePauseOption(id);}
   } else if(phase==='ended'){
     const id=resultButtonAt(x,y,ratio);
-    if(id){e.preventDefault();e.stopPropagation();activateResultButton(id);}
+    if(id){e.preventDefault();e.stopPropagation();suppressTouchClickUntil=performance.now()+1000;activateResultButton(id);}
     if(id){e.preventDefault();e.stopPropagation();activatePauseOption(id);}
   }
 });
+// A touch tap on a Canvas button changes phase on pointerdown, but the
+// browser still synthesises a click from the touch sequence — and that
+// click lands on whatever control is now under the finger. Tapping the
+// play back button used to open Settings right after the return, because
+// the picker gear sits at the same top-left point. The pointerdown above
+// arms this guard; the touchstart below (which fires after the phase has
+// already changed, so it cannot re-test the phase) cancels the touch so
+// no ghost click is synthesised.
+canvas.addEventListener('touchstart',e=>{
+  if(performance.now()<suppressTouchClickUntil){e.preventDefault();suppressTouchClickUntil=0;}
+},{passive:false});
 let pressed=0, effects=[];
 let hud={combo:0,points:0,miss:0,far:0};
 // The bottom toast (#status + change()) was deleted 2026-12-23: its content was
@@ -445,6 +487,7 @@ document.addEventListener('keydown',e=>{
 document.addEventListener('keydown',e=>{
   if(e.defaultPrevented||e.code!=='Escape'||phase==='editor'||resultScores?.open)return;
   if(filterDraft){closeAllFilter(false);return;}
+  if(pickerInfo){closePickerInfo(true);return;}
   if(phase==='settings'){if(pendingRebind>=0)cancelRebind();else closeSettings();return;}
   if(phase==='nyaddon'){beatmapImport?.back();return;}
   if(pendingPickerLaunch&&phase===pendingPickerLaunch.origin){
@@ -485,9 +528,11 @@ function leavePlay(){
   if(phase==='replay'){cancelReplay();return;}
   if(phase!=='playing'&&phase!=='starting'&&phase!=='paused')return;
   const launch=pendingPickerLaunch;
+  const play=currentPlay;
   if(launch)clearPickerLoading();
   stops();
   if(launch)restorePickerLaunch(launch);
+  else if(play?.song)restorePlayReturn(play);
   else if(allOpen)showAll(null);
   else if(selectedSong)showDifficulties(selectedSong,chart);
   else {setPhase('title');start.focus({preventScroll:true});}
@@ -1376,8 +1421,10 @@ function showResult(){
 function leaveResult(){
   if(phase!=='ended')return;
   cancelReplay();
+  const play=currentPlay;
   stops();
-  if(allOpen)showAll('result');
+  if(play?.song)restorePlayReturn(play,'result',true);
+  else if(allOpen)showAll('result');
   else if(selectedSong)showDifficulties(selectedSong,chart,true,'result');
   else {setPhase('title');start.focus({preventScroll:true});}
 }
@@ -2157,7 +2204,7 @@ async function startPlay(launch){
    const localPackTitle=chart!==practice&&(playPack?.id==='original'||playPack?.sourceFormat==='rmpack-v1')&&typeof playPack.title==='string'?
     playPack.title.replace(/[\u0000-\u001f\u007f]/g,' ').trim().slice(0,160):'';
    const auto=autoPlay;
-   currentPlay={noteTouch,song:launch.song??null,entry:launch.entry??null,recordKey:launch.recordKey??null,recordFallback:launch.recordFallback??null,
+   currentPlay={noteTouch,song:launch.song??null,entry:launch.entry??null,origin:launch.origin,recordKey:launch.recordKey??null,recordFallback:launch.recordFallback??null,
     replayUnavailable:Boolean(locator&&!chartDigest),localPackTitle,auto};
    menuPreview.stop({keepBuffer:true});
    const epoch=audio.currentTime;
@@ -2293,54 +2340,59 @@ function addPickerInfo(button,onInfo,label='情報を編集'){
  info.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){activate(e);}});
  button.append(info);return button;
 }
-// ---- Picker EDIT-mode info dialogs (song / difficulty metadata) ------------
-const pickerInfoDialog=el('picker-info-dialog'),pickerInfoForm=el('picker-info-form'),pickerInfoTitle=el('picker-info-title');
-const pickerInfoFields=el('picker-info-fields'),pickerInfoMessage=el('picker-info-message'),pickerInfoDuplicate=el('picker-info-duplicate');
+// ---- Picker EDIT-mode info panel (song / difficulty metadata) ------------
+// Canvas-drawn (2026-12-23 voice item 6): the stage draws the panel from
+// pickerInfoModel and owns the footer/close hit handling; the DOM holds
+// only the transparent field inputs (the Canvas draws the field chrome,
+// the input owns and shows the text, like the NODENOTE search field) and
+// the sr-only message live region. The model is null while closed.
+const pickerInfoLayer=el('picker-info-layer');
+const pickerInfoFields=el('picker-info-fields'),pickerInfoMessage=el('picker-info-message');
+let pickerInfoModel=null;
 function infoField(label,id,value,attrs={}){
  const wrap=document.createElement('label');
- wrap.textContent=label;
+ const text=document.createElement('span');text.className='sr-only';text.textContent=label;wrap.append(text);
  const input=document.createElement('input');input.id=id;input.value=value==null?'':String(value);
  for(const [k,v] of Object.entries(attrs))input.setAttribute(k,v);
  wrap.append(input);return wrap;
 }
 function openPickerInfo(song,chart,kind='song',packId=activePack){
  if(!song)return;
- pickerInfo={kind,song,chart:chart??song.charts[0],packId:packId??activePack};
+ const entry=chart??song.charts[0];
+ pickerInfo={kind,song,chart:entry,packId:packId??activePack,invoker:document.activeElement};
  pickerInfoMessage.textContent='';
- pickerInfoFields.replaceChildren();
- if(kind==='song'||kind==='map'){
-  if(kind==='map'){
-   pickerInfoTitle.textContent='曲と難易度の情報';
-   pickerInfoFields.append(
-    infoField('曲名','picker-info-title-input',song.title,{type:'text',maxlength:'240',autocomplete:'off'}),
-    infoField('BPM','picker-info-bpm-input',song.charts[0]?.bpm??song.bpm??120,{type:'number',step:'any',min:'0.001',max:'1000',inputmode:'decimal'}),
-    infoField('初期 offset (ms)','picker-info-offset-input',song.charts[0]?.offset??song.offset??0,{type:'number',step:'1',inputmode:'numeric'}),
-    infoField('難易度名','picker-info-difficulty-input',chart.difficulty,{type:'text',maxlength:'240',autocomplete:'off'}),
-    infoField('レベル','picker-info-level-input',chart.level??'',{type:'text',maxlength:'64',autocomplete:'off'}));
-   pickerInfoDuplicate.textContent='難易度を複製';
-  }else{
-   pickerInfoTitle.textContent='曲の情報';
-   pickerInfoFields.append(
-    infoField('曲名','picker-info-title-input',song.title,{type:'text',maxlength:'240',autocomplete:'off'}),
-    infoField('BPM','picker-info-bpm-input',song.charts[0]?.bpm??song.bpm??120,{type:'number',step:'any',min:'0.001',max:'1000',inputmode:'decimal'}),
-    infoField('初期 offset (ms)','picker-info-offset-input',song.charts[0]?.offset??song.offset??0,{type:'number',step:'1',inputmode:'numeric'}));
-   pickerInfoDuplicate.textContent='曲を複製';
-  }
+ let title,fields,duplicateLabel;
+ const titleField={label:'曲名',id:'picker-info-title-input',value:song.title,attrs:{type:'text',maxlength:'240',autocomplete:'off'}};
+ const bpmField={label:'BPM',id:'picker-info-bpm-input',value:song.charts[0]?.bpm??song.bpm??120,attrs:{type:'number',step:'any',min:'0.001',max:'1000',inputmode:'decimal'}};
+ const offsetField={label:'初期 offset (ms)',id:'picker-info-offset-input',value:song.charts[0]?.offset??song.offset??0,attrs:{type:'number',step:'1',inputmode:'numeric'}};
+ const difficultyField={label:'難易度名',id:'picker-info-difficulty-input',value:entry.difficulty,attrs:{type:'text',maxlength:'240',autocomplete:'off'}};
+ const levelField={label:'レベル',id:'picker-info-level-input',value:entry.level??'',attrs:{type:'text',maxlength:'64',autocomplete:'off'}};
+ if(kind==='map'){
+  title='曲と難易度の情報';duplicateLabel='難易度を複製';
+  fields=[titleField,bpmField,offsetField,difficultyField,levelField];
+ }else if(kind==='song'){
+  title='曲の情報';duplicateLabel='曲を複製';
+  fields=[titleField,bpmField,offsetField];
  }else{
-  pickerInfoTitle.textContent='難易度の情報';
-  pickerInfoFields.append(
-   infoField('難易度名','picker-info-difficulty-input',chart.difficulty,{type:'text',maxlength:'240',autocomplete:'off'}),
-   infoField('レベル','picker-info-level-input',chart.level??'',{type:'text',maxlength:'64',autocomplete:'off'}));
-  pickerInfoDuplicate.textContent='難易度を複製';
+  title='難易度の情報';duplicateLabel='難易度を複製';
+  fields=[difficultyField,levelField];
  }
- pickerInfoDialog.hidden=false;
+ pickerInfoModel={title,fields:fields.map(({id,label})=>({id,label})),duplicateLabel};
+ pickerInfoFields.replaceChildren(...fields.map(field=>infoField(field.label,field.id,field.value,field.attrs)));
+ // Unhide synchronously so the first input can take focus in the
+ // microtask below; the stage syncs the layer again on its next redraw.
+ pickerInfoLayer.hidden=false;
+ beginPickerEntry?.refreshInfo?.();
  queueMicrotask(()=>pickerInfoFields.querySelector('input')?.focus({preventScroll:true}));
 }
-// Non-modal panel: hide the panel and clear the edit state (replaces the
-// old <dialog> close() and its 'close' event).
-function closePickerInfo(){
- pickerInfo=null;pickerInfoMessage.textContent='';
- if(pickerInfoDialog)pickerInfoDialog.hidden=true;
+// Non-modal panel: clear the model and the edit state; the stage hides the
+// layer and repaints on its next redraw.
+function closePickerInfo(restoreFocus=false){
+ const invoker=pickerInfo?.invoker;
+ pickerInfo=null;pickerInfoModel=null;pickerInfoMessage.textContent='';
+ if(pickerInfoLayer)pickerInfoLayer.hidden=true;
+ beginPickerEntry?.refreshInfo?.();
+ if(restoreFocus&&invoker?.isConnected)invoker.focus({preventScroll:true});
 }
 function readPickerInfoValues(){
  const get=id=>pickerInfoFields.querySelector('#'+id)?.value??'';
@@ -2454,11 +2506,9 @@ async function duplicatePickerInfo(){
   }
  }catch(error){pickerInfoMessage.textContent=error.message||'複製できませんでした。';}
 }
-pickerInfoForm?.addEventListener('submit',e=>e.preventDefault());
-el('picker-info-save')?.addEventListener('click',()=>void savePickerInfo());
-el('picker-info-cancel')?.addEventListener('click',()=>closePickerInfo());
-pickerInfoDuplicate?.addEventListener('click',()=>void duplicatePickerInfo());
-pickerInfoDialog?.addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();closePickerInfo();}});
+// The panel's save/cancel/duplicate are Canvas hit regions wired through
+// the stage's info callbacks above; Escape closes it via the global
+// keydown handler. There are no dialog buttons left to wire here.
 function showPicker(heading,buttons,step,from=phase,focusTarget=pickTitle,scrollKey=null){
   ++selectionGeneration;
   clearPickerLoading();
@@ -2469,6 +2519,12 @@ function showPicker(heading,buttons,step,from=phase,focusTarget=pickTitle,scroll
   pickTitle.textContent=heading;
   pickList.setAttribute('aria-label',({packs:'Package一覧',songs:allOpen?'すべてのMap':'曲一覧',difficulty:'Map一覧'})[step]);
   pickList.replaceChildren(...buttons);
+  // The picker must be visible before the scroll is restored: setting
+  // scrollTop while the picker is hidden clamps it to 0 (no layout), so
+  // every return from play landed at the top of the list (2026-12-23
+  // voice item 9). Unhiding here is paint-neutral — the view, the phase
+  // and the focus all land later in this same synchronous call.
+  el('song-picker').hidden=false;
   // Restore this view's saved scroll before its first frame is painted.
   pickerScrollKey=scrollKey;
   pickList.scrollTop=scrollKey===null?0:(pickerScroll.get(scrollKey)??0);
@@ -2489,8 +2545,9 @@ function showPicker(heading,buttons,step,from=phase,focusTarget=pickTitle,scroll
   }
   // Pack rail chip (2026-12-23 voice decision): songs and difficulty only.
   if(pickerPacks)pickerPacks.hidden=!(step==='songs'||step==='difficulty');
+  // Difficulty header back control (2026-12-23 voice item 4): difficulty only.
+  if(pickerBackButton)pickerBackButton.hidden=step!=='difficulty';
   setPhase(step);
-  const picker=el('song-picker');picker.hidden=false;
   beginPickerEntry?.(step,from);
   focusPicker(focusTarget);
 }
@@ -2749,6 +2806,11 @@ function sortPicker(kind,button){
 }
 pickerSortType?.addEventListener('click',()=>sortPicker('type',pickerSortType));
 pickerSortOrder?.addEventListener('click',()=>sortPicker('order',pickerSortOrder));
+// Difficulty header back control (2026-12-23 voice item 4): the whole
+// bar goes back to the song list, the same route as pickerBack/Escape.
+pickerBackButton?.addEventListener('click',()=>{
+ if(phase==='difficulty'&&pendingPickerLaunch===null&&!beginPickerEntry?.betweenBusy?.())pickerBack();
+});
 // Pack manager from the left rail (2026-12-23 voice decision): the same
 // showPacks opening the Settings Pack entry uses, from songs or difficulty.
 pickerPacks?.addEventListener('click',()=>{

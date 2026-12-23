@@ -117,53 +117,79 @@ export function pickerLayout(w,h,mode,phase,isAll=false,uiStyle='nelaser'){
  // the flat skin puts a search row at the top of the select screens
  // (songs/packs) and the list starts below it. The difficulty screen is
  // the ready panel, which has no search, so its list stays at the top.
+ // 2026-12-23 voice decision (items 3+4): the difficulty screen DOES get
+ // a header back — the original's topBar, the expanded chosen-song bar
+ // (full width, stage y 45..145; BACK icon stage x 100, title stage x 160,
+ // size 15). The whole bar is the back control (UI.easyButton "back"
+ // 480×100). The difficulty pills start below it (top=151, first centre
+ // 177); the Maps list header stays removed.
  const hasSearch=flat&&!isDifficulty;
- const top=hasSearch?47:11;
+ const top=isDifficulty?151:hasSearch?47:11;
  const right=width-20;
- const header=null;
+ const header=isDifficulty?[0,45,width,100]:null;
  const railTop=0;
  const railStart=RAIL_START;
- return {sx,sy,px,py,width,height,mode,wipeWidth:width,wipeHeight:height,edge,top,right,first:top+26,isDifficulty,isSongs,header,railTop,
-  rail:[railStart,Math.max(0,height-railStart-RAIL_END_PAD)],
-  rows:[edge+LEFT,top,right-edge-LEFT,height-top],
+ // Left-rail rebuild (2026-12-23 voice, user screenshots 17:17 JST):
+ // the commit-1 rail was plain white boxes dropped into the free gaps —
+ // the sort chip reading "pack" duplicated the Pack manager, the
+ // short-branch chips overlapped AUTO and the SKIP INTRO label, and the
+ // difficulty header covered the PACK chip and the BACK icon. The rail
+ // is now one column with its own row per control, and the settings rows
+ // (OFFSET / SKIP INTRO / PRACTICE) move to their own section — a
+ // horizontal strip under the list — when the stage is too short to hold
+ // them in the rail. Roomy stages keep the settings rows in the rail and
+ // stack the chips below PRACTICE. Short means the roomy chip stack
+ // (ending stage y 440) would run into the EDIT disk (starting at
+ // height-90), so the cut is height<540, not 500.
+ const short=height<540;
+ const strip=short?{x:edge+LEFT,y:height-52,w:right-(edge+LEFT),h:52,cx:[]}:null;
+ if(strip){
+  const third=strip.w/3;
+  strip.cx=[strip.x+third/2,strip.x+third*1.5,strip.x+third*2.5];
+ }
+ const listBottom=strip?strip.y:height;
+ const chipY=short?{filter:151,sort:199,packs:243}:{filter:280,sort:340,packs:396};
+ const chipH=short?28:44;
+ return {sx,sy,px,py,width,height,mode,wipeWidth:width,wipeHeight:height,edge,top,right,first:top+26,isDifficulty,isSongs,header,railTop,strip,listBottom,
+  rail:[railStart,Math.max(0,listBottom-railStart-RAIL_END_PAD)],
+  rows:[edge+LEFT,top,right-edge-LEFT,listBottom-top],
   controls:{
    // NODENOTE search row: the real select panel's Search section, as one
    // field across the list (title / author / level terms). The sort tab
    // left the top-right corner for the rail (2026-12-23 voice decision),
    // so the field runs the full list width now.
    ...(hasSearch?{'picker-search':[edge+LEFT,11,right-edge-LEFT,28]}:{}),
-   // Left rail, 2026-12-23 voice decision (supersedes B3): the FILTER chip
-   // and the sort chips move off the list into the rail — the top-right
-   // sort buttons are too hard to tap on a phone — and the Pack manager
-   // gets a rail icon beside history for the same reason. Roomy stages
-   // (portrait Full) stack them below PRACTICE in the empty band before
-   // the EDIT disk, centres 44 apart so each 44px coarse target just
-   // touches the next; short stages (360 tall) use the free gaps beside
-   // history and above SKIP INTRO, at visual size (no centred 44px
-   // expansion there — the gaps are too tight for it). Both skins share
-   // these rects.
-   ...(height>=500
-    ?{...(isAll?{'picker-filter':[4,280,100,32]}:{}),
-      ...((isDifficulty||isSongs)?{'picker-sort-type':[4,324,48,32],'picker-sort-order':[56,324,48,32],'picker-packs':[4,368,100,32]}:{})}
-    :{...(isAll?{'picker-filter':[36,60,70,24]}:{}),
-      ...((isDifficulty||isSongs)?{'picker-sort-type':[4,172,48,22],'picker-sort-order':[56,172,48,22],'picker-packs':[36,88,70,24]}:{})}),
-   'picker-edit':[0,Math.max(0,height-90),110,90],
+   // Difficulty header (2026-12-23 voice decision, items 3+4): the whole
+   // bar is the back control. It sits before the rail buttons in the DOM
+   // so the rail controls keep their taps where they overlap it.
+   ...(isDifficulty?{'picker-back':[0,45,width,100]}:{}),
+   // Rail controls: FILTER, sort pair, Pack — one row each, 44px coarse
+   // targets (44-tall visuals when roomy; 28-tall visuals with the
+   // centred 44px expansion when short). The sort pair carries a SORT
+   // caption and a chevron icon so the "pack" criterion never reads as
+   // the Pack manager; the Pack chip carries a stack icon. All four are
+   // bordered white buttons now, not bare white boxes.
+   ...(isAll?{'picker-filter':[4,chipY.filter,100,chipH]}:{}),
+   ...((isDifficulty||isSongs)?{'picker-sort-type':[4,chipY.sort,64,chipH],'picker-sort-order':[72,chipY.sort,32,chipH],'picker-packs':[4,chipY.packs,100,chipH]}:{}),
+   'picker-edit':short?[0,283,110,77]:[0,Math.max(0,height-90),110,90],
    // 2.17 MENU.draw.leftBar/o|: centre (30,25), size 60×50. The flat skin owns its full rectangular plate.
    'picker-settings':uiStyle==='nodenote'?[0,0,62,58]:[0,0,60,50],
-   // Original MENU.draw.leftBar pi: AUTO easyButton centre (x+60,y+60) with
-   // the 25×25 AUTOicon circle at the rail's diagonal corner. The replay
-   // history shortcut takes the original scoreboard circle slot above it so
-   // it stays inside the rail column without moving any authored anchor.
-   'picker-auto':[57.5,107.5,25,25],
-   'picker-replay-history':[3,60,30,30],
-   // MENU.draw.leftBar pg/ph, pm/Ji and po/Jm: the classic skin places
-   // captions above, not inside, its white input rectangles. Other skins
-   // keep their own control sizes. These same boxes paint and receive input.
-   ...(uiStyle==='nodenote'?{'offset-minus':[0,153,27,42],'offset-plus':[63,153,26,42]}:
-    {'offset-minus':[0,152,20,20],'offset-plus':[70,152,20,20]}),
-   ...(uiStyle==='nodenote'?
-    {'picker-skip-intro':[4,197,80,32],'picker-practice':[4,233,80,34]}:
-    {'picker-skip-intro':[5,201.5,50,15],'picker-practice':[5,246.5,75,15]}),
+   // History and AUTO leave the rail on difficulty: the header bar
+   // (stage y 45..145) covers their band, so they would be invisible
+   // controls there. They stay on songs and packs.
+   ...(!isDifficulty?{'picker-auto':[57.5,107.5,25,25],'picker-replay-history':[3,60,30,30]}:{}),
+   // Settings rows: in the rail when roomy (authored positions), in the
+   // strip when short — label above, control below, one group per third
+   // of the strip. The OFFSET value sits between its minus and plus.
+   ...(strip?{
+    'offset-minus':[strip.cx[0]-42,strip.y+16,24,32],
+    'offset-plus':[strip.cx[0]+18,strip.y+16,24,32],
+    'picker-skip-intro':[strip.cx[1]-25,strip.y+16,50,32],
+    'picker-practice':[strip.cx[2]-37,strip.y+16,75,32],
+   }:uiStyle==='nodenote'?{'offset-minus':[0,153,27,42],'offset-plus':[63,153,26,42],
+    'picker-skip-intro':[4,197,80,32],'picker-practice':[4,233,80,34]}:
+   {'offset-minus':[0,152,20,20],'offset-plus':[70,152,20,20],
+    'picker-skip-intro':[5,201.5,50,15],'picker-practice':[5,246.5,75,15]}),
   }};
 }
 // Polygon relative to a row's semantic button, in stage units. Painting
@@ -271,9 +297,47 @@ export function drawPicker(ctx,L,state){
  const field=L.controls['picker-skip-intro'],practiceBox=L.controls['picker-practice'];
  const [sx,sy,sw,sh]=field,[px,py,pw,ph]=practiceBox;
  const practice=state.practice??'off',pLabel=state.practiceLabel||({off:'-',fc:'FC',aj:'AJ'}[practice]??'-');
+ const [minus,plus]=['offset-minus','offset-plus'].map(k=>L.controls[k]);
+ if(L.strip){
+  // Short stages: the settings rows live in their own strip under the
+  // list (label above, control below, one group per third) so the rail
+  // keeps one row per control and nothing overlaps.
+  const st=L.strip,[ocx,scx,pcx]=st.cx;
+  ctx.fillStyle=flat?side:blue;ctx.fillRect(st.x,st.y,st.w,st.h);
+  const offsetY=sy+sh/2;
+  if(flat)text(ctx,'OFFSET',ocx,st.y+8,7,78,'center',nodeInk);
+  else drawScratchText(ctx,'offset',ocx,st.y+8,50,78,'center',white);
+  if(flat)text(ctx,state.offset,ocx,offsetY,10,36,'center',nodeInk);
+  else drawScratchText(ctx,state.offset,ocx,offsetY,75,58,'center',white);
+  for(const [key,box,angular] of [['offset-minus',minus,-90],['offset-plus',plus,90]]){
+   const col=state.hover===key?active:white;
+   if(flat)text(ctx,angular<0?'‹':'›',box[0]+box[2]/2,offsetY,10,22,'center',nodeInk);
+   else drawOriginalArt(ctx,'sort-up',box[0]+box[2]/2,offsetY,250,{color:col,angle:angular});
+   if(state.focus===key)focus(ctx,...box);
+  }
+  ctx.fillStyle=white;ctx.fillRect(...field);
+  if(flat){
+   text(ctx,'SKIP INTRO',scx,st.y+8,5.2,78,'center',nodeInk);
+   text(ctx,state.skipIntro||'0',sx+sw-18,offsetY,11,sw-26,'right',ink);
+   text(ctx,'s',sx+sw-4,offsetY+1,6,10,'right',ink);
+  }else{
+   drawScratchText(ctx,'skip intro',scx,st.y+8,50,81,'center',white);
+   drawScratchText(ctx,state.skipIntro||'0',sx+sw/2,offsetY,75,sw-2,'center',side);
+   drawScratchText(ctx,'sec',sx+sw+4,offsetY,50,26,'left',white);
+  }
+  if(state.focus==='picker-skip-intro')focus(ctx,...field);
+  ctx.fillStyle=flat&&practice!=='off'?active:white;ctx.fillRect(...practiceBox);
+  if(flat){
+   text(ctx,'PRACTICE',pcx,st.y+8,5.2,78,'center',nodeInk);
+   text(ctx,pLabel,px+pw/2,offsetY,12,pw-12,'center',nodeInk);
+  }else{
+   drawScratchText(ctx,'practice',pcx,st.y+8,50,81,'center',white);
+   drawScratchText(ctx,pLabel,px+pw/2,offsetY,75,pw-4,'center',state.hover==='picker-practice'?active:side);
+  }
+  if(state.focus==='picker-practice')focus(ctx,...practiceBox);
+ }else{
  if(flat)text(ctx,'OFFSET',edge+5,151,7.5,78);
  else drawScratchText(ctx,'offset',edge+7,150,50,78);
- const [minus,plus]=['offset-minus','offset-plus'].map(k=>L.controls[k]);
  const offsetY=flat?178:minus[1]+minus[3]/2;
  if(flat)text(ctx,state.offset,edge+44,offsetY,10,36,'center');
  else drawScratchText(ctx,state.offset,edge+45,offsetY,75,58,'center');
@@ -303,6 +367,7 @@ export function drawPicker(ctx,L,state){
   drawScratchText(ctx,pLabel,px+pw/2,py+ph/2,75,pw-4,'center',state.hover==='picker-practice'?active:side);
  }
  if(state.focus==='picker-practice')focus(ctx,...practiceBox);
+ }
  const gear=state.hover==='picker-settings'?active:side;
  if(flat){ctx.fillStyle=gear;ctx.fillRect(...L.controls['picker-settings']);}
  else{
@@ -349,12 +414,31 @@ export function drawPicker(ctx,L,state){
   text(ctx,state.editMode?'ON':'OFF',44,height-10,14,60,'center',nodeInk);
   if(state.focus==='picker-edit')focus(ctx,...L.controls['picker-edit']);
  }
- ctx.save();ctx.beginPath();ctx.rect(0,top,right,height-top);ctx.clip();
+ // Difficulty header (2026-12-23 voice decision, items 3+4): the original's
+ // topBar — the chosen song expanded into a full-width bar, the whole bar
+ // a back control. It rides motion.top, so it slides down from above the
+ // stage on entry (pickerEntrance top:-600·ramp, WASM route frame on the
+ // adjacent route) and up on exit. Blue normally, active on hover/focus,
+ // like a selected row; the BACK icon is the original BACKicon art at
+ // stage x 100, the title at stage x 160, size 15, white, left-aligned.
+ if(L.header){
+  const [hx,hy,hw,hh]=L.header,barY=hy+(motion.top??0);
+  const hot=state.hover==='picker-back'||state.focus==='picker-back';
+  ctx.fillStyle=hot?active:blue;ctx.fillRect(hx,barY,hw,hh);
+  drawOriginalArt(ctx,'back',100,barY+50,650,{color:'#ffffff'});
+  if(state.headerTitle)text(ctx,state.headerTitle,160,barY+50,15,Math.max(0,right-168),'left',white);
+  if(state.focus==='picker-back')focus(ctx,hx,barY,hw,hh);
+ }
+ const listBottom=L.listBottom??height;
+ ctx.save();ctx.beginPath();ctx.rect(0,top,right,listBottom-top);ctx.clip();
  // A wider capsule travels farther to leave the same clip. Keep the
  // authored clock and easing, but normalize travel to the actual list width.
  const rowTravel=(right-edge-LEFT)/(480-20-LEFT);
  const visibleStart=Math.max(0,Math.floor(state.scroll/ROW));
- const visibleEnd=Math.min(state.rows.length,Math.ceil((state.scroll+height-top)/ROW)+1);
+ const visibleEnd=Math.min(state.rows.length,Math.ceil((state.scroll+listBottom-top)/ROW)+1);
+ // The i-mark paints last, on top of the name text and the selection
+ // outline, so a long name can never cover it (2026-12-23 voice item 5).
+ const infoMarks=[];
  for(let i=visibleStart;i<visibleEnd;i++){
   const row=state.rows[i], y=first+i*ROW-state.scroll;
   const exiting=Number.isInteger(state.exiting);
@@ -372,7 +456,11 @@ export function drawPicker(ctx,L,state){
   let labelEnd=right-(row.info?44:8);
   if(nodeRow){
    const points=nodeCardShape(L.rows[2],selected);
-   labelEnd=L.rows[0]+points[1][0]-8-(spannerShown?NODE_SPANNER_WIDTH+4:0);
+   // The flat card's text must stop at the i-mark's left edge too: the old
+   // formula ran the name to the card edge, under the mark (2026-12-23
+   // voice item 5). The spanner and the i-mark never show together
+   // (spanner hides in EDIT mode, the mark only exists there).
+   labelEnd=row.info?right-44:L.rows[0]+points[1][0]-8-(spannerShown?NODE_SPANNER_WIDTH+4:0);
    poly(ctx,selected?nodeInk:blue,points.map(([x,dy])=>[L.rows[0]+x,y-26+dy]));
   }else if(flat){
    const a=edge+LEFT+4,b=right-8,c=y-RADIUS,d=y+RADIUS;
@@ -410,11 +498,7 @@ export function drawPicker(ctx,L,state){
    const [sx,sy,sw,sh]=nodeSpannerZone(L.rows[0],cardRight,y);
    drawNodeSpanner(ctx,sx,sy,sw,sh);
   }
-  if(row.info){
-   const cx=right-32,cy=y,chip=row.nodeRow?null:null;
-   roundRectChip(ctx,cx-12,cy-15,24,30,flat?4:7,selected?white:white,flat?nodeInk:blue);
-   plainText(ctx,'i',cx,cy+0.5,13,18,'center',selected?blue:blue,800);
-  }
+  if(row.info)infoMarks.push({y,selected,tx:(exiting&&selected?motion.selectedRows:motion.rows)*rowTravel});
   if(!exiting&&i===state.selected){
    if(nodeRow){
     const points=nodeCardShape(L.rows[2],true);
@@ -423,6 +507,16 @@ export function drawPicker(ctx,L,state){
     ctx.closePath();ctx.clip();ctx.strokeStyle=active;ctx.lineWidth=4;ctx.stroke();ctx.restore();
    }else focus(ctx,edge+LEFT,y-RADIUS,right-edge-LEFT,50);
   }
+  ctx.restore();
+ }
+ // The i-mark paints last, on top of the name text and the selection
+ // outline, at its fixed row-right position (2026-12-23 voice item 5).
+ // Each mark rides its own row's entrance/exit travel.
+ for(const mark of infoMarks){
+  const cx=right-32,cy=mark.y;
+  ctx.save();ctx.translate(mark.tx,0);
+  roundRectChip(ctx,cx-12,cy-15,24,30,flat?4:7,white,flat?nodeInk:blue);
+  plainText(ctx,'i',cx,cy+0.5,13,18,'center',blue,800);
   ctx.restore();
  }
  ctx.restore();
@@ -440,40 +534,47 @@ export function drawPicker(ctx,L,state){
   ctx.lineWidth=state.focus==='picker-search'?1.6:1;ctx.strokeRect(sx+0.5,sy+0.5,sw-1,sh-1);
  }
  if(isSongs||isDifficulty){
-  // Sort lives in the left rail now (2026-12-23 voice decision): two
-  // separate white chips at their rail rects. The top-right corner keeps
-  // no backing — the original's rightBar strokes and dot left with the
-  // old chips, which also unblocks the first row's i-mark (their grey
-  // strokes used to cross it).
+  // Rail chips are bordered white buttons with an icon and a label, so
+  // they read as buttons on the white list background and on the blue
+  // rail panel alike (bare white boxes were the complaint). The sort pair
+  // carries a SORT caption and a chevron icon so the "pack" criterion
+  // never reads as the Pack manager; the Pack chip carries a stack icon.
   const type='picker-sort-type',order='picker-sort-order';
   const [tx,ty,tw,th]=L.controls[type],[ox,oy,ow,oh]=L.controls[order];
+  const sortLabel=state.sortType||'ID';
+  text(ctx,'SORT',4,ty-7,6.5,40,'left',flat?nodeInk:ink);
   for(const [id,x,y,w,h] of [[type,tx,ty,tw,th],[order,ox,oy,ow,oh]]){
    const hot=state.hover===id;
-   if(flat){ctx.fillStyle=hot?NODE_CHROME.blue:NODE_CHROME.white;ctx.fillRect(x,y,w,h);}
-   else{ctx.fillStyle=hot?'#dfeaff':white;ctx.beginPath();ctx.roundRect(x,y,w,h,2);ctx.fill();}
+   roundRectChip(ctx,x,y,w,h,3,hot?(flat?NODE_CHROME.blue:'#dfeaff'):white,flat?nodeInk:active);
    if(state.focus===id)focus(ctx,x,y,w,h);
   }
-  text(ctx,state.sortType||'ID',tx+tw/2,ty+th/2,(['name','Pack'].includes(state.sortType)?7:11),tw-4,'center',
-   flat?nodeInk:state.hover===type?active:side);
+  // Chevron icon + criterion, left-aligned after the icon.
+  const sortColor=flat?nodeInk:state.hover===type?active:ink;
+  const cy=ty+th/2;
+  ctx.save();ctx.fillStyle=sortColor;
+  ctx.beginPath();ctx.moveTo(tx+5,cy-2);ctx.lineTo(tx+9,cy-7);ctx.lineTo(tx+13,cy-2);ctx.closePath();ctx.fill();
+  ctx.beginPath();ctx.moveTo(tx+5,cy+2);ctx.lineTo(tx+9,cy+7);ctx.lineTo(tx+13,cy+2);ctx.closePath();ctx.fill();
+  ctx.restore();
+  text(ctx,sortLabel,tx+17,cy,9,tw-20,'left',sortColor);
   drawOriginalArt(ctx,state.sortOrder==='↓'?'sort-down':'sort-up',ox+ow/2,oy+oh/2,
-   state.hover===order?250:300,{color:flat?nodeInk:state.hover===order?active:side});
+   state.hover===order?250:300,{color:flat?nodeInk:state.hover===order?active:ink});
  }
  // FILTER chip in the left rail (2026-12-23 voice decision; was the list
  // footer under B3), painted above the scrolling rows in the fixed section.
- // Same white rectangle and ink pixel label as before, only the position
- // changed.
  const filterChip=L.controls['picker-filter'];
  if(filterChip){
   const [x,y,w,h]=filterChip,hot=state.hover==='picker-filter'||state.focus==='picker-filter';
   const activeFilter=Boolean(state.filterCount);
-  if(flat){ctx.fillStyle=activeFilter?active:hot?NODE_CHROME.blue:white;ctx.fillRect(x,y,w,h);}
-  else{
-   ctx.beginPath();ctx.roundRect(x,y,w,h,2);
-   ctx.fillStyle=activeFilter?active:hot?'#dfeaff':white;ctx.fill();
-  }
+  roundRectChip(ctx,x,y,w,h,3,activeFilter?active:hot?(flat?NODE_CHROME.blue:'#dfeaff'):white,flat?nodeInk:active);
   const label='FILTER'+(activeFilter?' '+state.filterCount:'');
-  if(flat)nodeLabel(ctx,label,x+w/2,y+h/2,9.5,w-10,'center',activeFilter?white:nodeInk);
-  else text(ctx,label,x+w/2,y+h/2,9.5,w-10,'center',activeFilter?white:hot?active:ink);
+  const color=activeFilter?white:flat?nodeInk:hot?active:ink;
+  // Funnel icon + label.
+  ctx.save();ctx.fillStyle=color;
+  const fy=y+h/2;
+  ctx.fillRect(x+8,fy-6,16,3);ctx.fillRect(x+11,fy-1,10,3);ctx.fillRect(x+14,fy+4,4,3);
+  ctx.restore();
+  if(flat)nodeLabel(ctx,label,x+28,y+h/2,9.5,w-32,'left',color);
+  else text(ctx,label,x+28,y+h/2,9.5,w-32,'left',color);
   if(state.focus==='picker-filter')focus(ctx,x,y,w,h);
  }
  // Pack manager chip in the left rail (2026-12-23 voice decision): the
@@ -482,10 +583,15 @@ export function drawPicker(ctx,L,state){
  const packChip=L.controls['picker-packs'];
  if(packChip){
   const [x,y,w,h]=packChip,hot=state.hover==='picker-packs'||state.focus==='picker-packs';
-  if(flat){ctx.fillStyle=hot?NODE_CHROME.blue:white;ctx.fillRect(x,y,w,h);}
-  else{ctx.beginPath();ctx.roundRect(x,y,w,h,2);ctx.fillStyle=hot?'#dfeaff':white;ctx.fill();}
-  if(flat)nodeLabel(ctx,'PACK',x+w/2,y+h/2,9.5,w-10,'center',nodeInk);
-  else text(ctx,'PACK',x+w/2,y+h/2,9.5,w-10,'center',hot?active:ink);
+  roundRectChip(ctx,x,y,w,h,3,hot?(flat?NODE_CHROME.blue:'#dfeaff'):white,flat?nodeInk:active);
+  const color=flat?nodeInk:hot?active:ink;
+  // Stack icon + label.
+  ctx.save();ctx.strokeStyle=color;ctx.lineWidth=1.5;
+  const py=y+h/2;
+  ctx.strokeRect(x+8,py-7,14,10);ctx.strokeRect(x+11,py-3,14,10);
+  ctx.restore();
+  if(flat)nodeLabel(ctx,'PACK',x+28,y+h/2,9.5,w-32,'left',color);
+  else text(ctx,'PACK',x+28,y+h/2,9.5,w-32,'left',color);
   if(state.focus==='picker-packs')focus(ctx,x,y,w,h);
  }
 
@@ -495,12 +601,12 @@ export function drawPicker(ctx,L,state){
   ctx.fillStyle=white;ctx.fillRect(x-4,railStart,8,railHeight);
   ctx.fillStyle=side;ctx.fillRect(x-2,railStart+2,4,railHeight-4);
   const total=state.rows.length*ROW;
-  const viewport=height-top;
+  const viewport=listBottom-top;
   if(total>viewport){
    const length=Math.max(12,railHeight*viewport/total);
    ctx.fillStyle=active;ctx.fillRect(x-2,railStart+(railHeight-length)*state.scroll/Math.max(1,total-viewport),4,length);
   }
-  text(ctx,'▲',x,railStart-10,9,18,'center');text(ctx,'▼',x,height-10,9,18,'center');
+  text(ctx,'▲',x,railStart-10,9,18,'center');text(ctx,'▼',x,listBottom-10,9,18,'center');
  }
  ctx.restore();
  // The source draws the ring on layer 999, above the rails and capsules.
@@ -658,6 +764,127 @@ function ensureFilterLayer(root){
  root.append(layer);
  return layer;
 }
+// ---------------------------------------------------------------------------
+// Canvas info panel (2026-12-23 voice item 6). The i-mark dialog is drawn
+// on the picker Canvas with the same fields and actions as openPickerInfo
+// (title/BPM/offset, difficulty/level, duplicate, close, save, message).
+// The Canvas panel owns its hit handling: the footer buttons and the close
+// mark are hit-tested from pointer coordinates (pickerInfoHit), no
+// transparent HTML buttons. Text entry follows the NODENOTE search
+// precedent: the Canvas draws the field chrome, a transparent input owns
+// the text (and shows it — background transparent, ink text).
+// ---------------------------------------------------------------------------
+export const PICKER_INFO_HEAD=40,PICKER_INFO_FOOT=50,PICKER_INFO_PAD=14,
+ PICKER_INFO_LABEL=16,PICKER_INFO_FIELD=36,PICKER_INFO_GAP=8,PICKER_INFO_MSG=20;
+export function pickerInfoScene(L,model={},scroll=0){
+ const width=Math.max(0,L.width),height=Math.max(0,L.height);
+ const panelW=Math.min(Math.max(240,width-24),410);
+ const innerW=panelW-PICKER_INFO_PAD*2;
+ const fields=(model.fields??[]).map((field,index)=>{
+  const y=4+index*(PICKER_INFO_LABEL+PICKER_INFO_FIELD+PICKER_INFO_GAP);
+  return {id:String(field.id),label:field.label??'',
+   labelRect:[0,y,innerW,PICKER_INFO_LABEL],
+   inputRect:[0,y+PICKER_INFO_LABEL,innerW,PICKER_INFO_FIELD],
+   rect:[0,y,innerW,PICKER_INFO_LABEL+PICKER_INFO_FIELD]};
+ });
+ const messageY=4+fields.length*(PICKER_INFO_LABEL+PICKER_INFO_FIELD+PICKER_INFO_GAP);
+ const contentHeight=Math.max(1,messageY+PICKER_INFO_MSG+4);
+ const headH=PICKER_INFO_HEAD,footH=PICKER_INFO_FOOT;
+ const maxBody=Math.max(80,Math.min(height-24-headH-footH,560-headH-footH));
+ const bodyH=Math.min(contentHeight,maxBody);
+ const panelH=headH+bodyH+footH;
+ const panelX=Math.round((width-panelW)/2);
+ const panelY=Math.max(8,Math.min(height-panelH-8,Math.round((height-panelH)*0.42)));
+ const header=[panelX,panelY,panelW,headH];
+ const close=[panelX+panelW-40,panelY+5,32,30];
+ const viewport=[panelX+PICKER_INFO_PAD,panelY+headH,innerW,bodyH];
+ const messageRect=[0,messageY,innerW,PICKER_INFO_MSG];
+ const footerY=panelY+headH+bodyH;
+ const footer=[];
+ const buttons=[
+  {id:'duplicate',label:model.duplicateLabel??'複製',align:'left'},
+  {id:'cancel',label:'閉じる',align:'right'},
+  {id:'save',label:'保存',align:'right',primary:true},
+ ];
+ let rx=panelX+panelW-PICKER_INFO_PAD;
+ for(const button of [...buttons].reverse()){
+  if(button.align!=='right')continue;
+  const w=Math.min(120,Math.max(58,Math.round(filterTextWidth(button.label,10)+28)));
+  rx-=w;footer.unshift({...button,rect:[rx,footerY+9,w,32]});rx-=8;
+ }
+ let lx=panelX+PICKER_INFO_PAD;
+ for(const button of buttons){
+  if(button.align!=='left')continue;
+  const w=Math.min(140,Math.max(58,Math.round(filterTextWidth(button.label,10)+28)));
+  footer.unshift({...button,rect:[lx,footerY+9,w,32]});lx+=w+8;
+ }
+ const drawRect=([x,y,w,h])=>[viewport[0]+x,viewport[1]+y-scroll,w,h];
+ for(const field of fields){
+  field.drawLabel=drawRect(field.labelRect);
+  field.drawInput=drawRect(field.inputRect);
+ }
+ const message={text:model.message??'',drawRect:drawRect(messageRect)};
+ return {panel:[panelX,panelY,panelW,panelH],header,close,viewport,fields,message,footer,
+  contentHeight,bodyH,scroll};
+}
+export function pickerInfoHit(scene,x,y){
+ if(!scene)return null;
+ const inside=([rx,ry,rw,rh])=>x>=rx&&x<rx+rw&&y>=ry&&y<ry+rh;
+ const [cx,cy,cw,ch]=scene.close;
+ if(inside(scene.close))return {type:'action',id:'close'};
+ for(const button of scene.footer)if(inside(button.rect))return {type:'action',id:button.id};
+ for(const field of scene.fields)if(inside(field.drawInput))return {type:'field',id:field.id};
+ const [px,py,pw,ph]=scene.panel;
+ if(inside(scene.panel))return {type:'panel'};
+ return null;
+}
+export function drawPickerInfoOverlay(ctx,L,model={},scene,{hover=null,focus=null}={}){
+ const S=scene??pickerInfoScene(L,model,0);
+ const flat=model.uiStyle==='nodenote';
+ const text=flat?nodeLabel:drawStageText;
+ const {scrim,white,blue,active,ink,side,pale,hover:hov}=FILTER_PALETTE;
+ ctx.save();
+ ctx.fillStyle=scrim;ctx.fillRect(0,0,L.width,L.height);
+ const [px,py,pw,ph]=S.panel;
+ ctx.fillStyle=white;ctx.fillRect(px,py,pw,ph);
+ ctx.strokeStyle=ink;ctx.lineWidth=2;ctx.strokeRect(px+1,py+1,pw-2,ph-2);
+ const [hx,hy,hw,hh]=S.header;
+ ctx.fillStyle=flat?NODE_CHROME.ink:active;ctx.fillRect(hx+1,hy+1,hw-2,hh-1);
+ text(ctx,model.title??'',hx+15,hy+hh/2+1,12,hw-62,'left',white);
+ const [cx,cy,cw,ch]=S.close;
+ const closeHot=hover==='close'||focus==='close';
+ if(closeHot){ctx.fillStyle='#ffffff33';ctx.fillRect(cx,cy,cw,ch);}
+ ctx.strokeStyle=white;ctx.lineWidth=2.6;ctx.lineCap='round';
+ ctx.beginPath();ctx.moveTo(cx+cw/2-6,cy+ch/2-6);ctx.lineTo(cx+cw/2+6,cy+ch/2+6);
+ ctx.moveTo(cx+cw/2+6,cy+ch/2-6);ctx.lineTo(cx+cw/2-6,cy+ch/2+6);ctx.stroke();
+ const [vx,vy,vw,vh]=S.viewport;
+ ctx.save();ctx.beginPath();ctx.rect(vx-2,vy,vw+4,vh);ctx.clip();
+ for(const field of S.fields){
+  const [lx,ly,lw,lh]=field.drawLabel;
+  if(ly+lh>=vy-2&&ly<=vy+vh+2)text(ctx,field.label,lx,ly+lh/2+0.5,10,lw,'left',ink);
+  const [ix,iy,iw,ih]=field.drawInput;
+  if(iy+ih<vy-2||iy>vy+vh+2)continue;
+  const focused=focus==='field|'+field.id,hot=hover==='field|'+field.id;
+  ctx.fillStyle=hot?hov:white;ctx.fillRect(ix,iy,iw,ih);
+  ctx.strokeStyle=focused?active:ink;ctx.lineWidth=focused?2:1.2;
+  ctx.strokeRect(ix+0.5,iy+0.5,iw-1,ih-1);
+ }
+ const [mx,my,mw,mh]=S.message.drawRect;
+ if(S.message.text&&my+mh>=vy-2&&my<=vy+vh+2)
+  text(ctx,S.message.text,mx,my+mh/2+0.5,9.5,mw,'left','#c0392b');
+ ctx.restore();
+ for(const button of S.footer){
+  const [x,y,w,h]=button.rect,key='action|'+button.id,
+   hot=hover===key||focus===key;
+  ctx.beginPath();ctx.roundRect(x,y,w,h,flat?0:h/2);
+  ctx.fillStyle=flat?(button.primary?(hot?'#a8e4ff':NODE_CHROME.active):(hot?NODE_CHROME.blue:NODE_CHROME.side))
+   :button.primary?(hot?'#7a7aff':active):(hot?active:blue);ctx.fill();
+  text(ctx,button.label,x+w/2,y+h/2+0.5,10,w-12,'center',
+   flat&&button.primary?NODE_CHROME.ink:white);
+  if(focus===key){ctx.strokeStyle=active;ctx.lineWidth=2;ctx.beginPath();ctx.roundRect(x+1,y+1,w-2,h-2,4);ctx.stroke();}
+ }
+ ctx.restore();
+}
 export function mountPickerStage(root,canvas,getWasm,options={}){
  const ctx=canvas.getContext('2d',{alpha:false}), list=root.querySelector('#pick-list');
  if(!ctx||!list)return;
@@ -673,6 +900,80 @@ export function mountPickerStage(root,canvas,getWasm,options={}){
   const close=filterLayer.querySelector('#picker-filter-close');
   close.addEventListener('click',()=>filterOptions.onCancel?.());
   filterScroller.addEventListener('scroll',queue,{passive:true});
+  return true;
+ })():false;
+ // Canvas info panel (2026-12-23 voice item 6): the layer is static markup
+ // in index.html; the stage draws the panel, positions the field inputs
+ // over the drawn fields, and owns the footer/close hit handling. The
+ // inputs stay real (transparent background, visible ink text) so keyboard
+ // entry and assistive tech keep working.
+ const infoOptions=options.info??null;
+ const infoLayer=infoOptions?root.querySelector('#picker-info-layer'):null;
+ const infoScroller=infoLayer?.querySelector('#picker-info-scroll');
+ const infoFields=infoLayer?.querySelector('#picker-info-fields');
+ let infoShown=false,infoSceneNow=null,infoHover=null,infoFocus=null;
+ let lastInfoSx=null,lastInfoSy=null,lastInfoFirst=null;
+ const infoPoint=e=>{
+  if(!layout)return null;
+  const rect=root.getBoundingClientRect();
+  return {x:(e.clientX-rect.left-layout.px)/layout.sx,y:(e.clientY-rect.top-layout.py)/layout.sy};
+ };
+ const infoActivate=hit=>{
+  if(!hit||hit.type!=='action')return;
+  if(hit.id==='save')infoOptions.onSave?.();
+  else if(hit.id==='duplicate')infoOptions.onDuplicate?.();
+  else infoOptions.onCancel?.();
+ };
+ const infoListeners=infoLayer?(()=>{
+  infoScroller.addEventListener('scroll',queue,{passive:true});
+  infoLayer.addEventListener('pointermove',e=>{
+   if(e.pointerType!=='mouse')return;
+   const point=infoPoint(e);
+   let next=null;
+   if(point){
+    if(e.target.closest('input'))next='field|'+e.target.id;
+    else{const hit=infoSceneNow?pickerInfoHit(infoSceneNow,point.x,point.y):null;
+     if(hit?.type==='action')next='action|'+hit.id;
+     else if(hit?.type==='field')next='field|'+hit.id;}
+   }
+   if(next!==infoHover){infoHover=next;queue();}
+  });
+  infoLayer.addEventListener('pointerleave',()=>{if(infoHover){infoHover=null;queue();}});
+  infoLayer.addEventListener('click',e=>{
+   if(e.target.closest('input'))return;
+   const point=infoPoint(e);
+   if(!point||!infoSceneNow)return;
+   const hit=pickerInfoHit(infoSceneNow,point.x,point.y);
+   if(hit?.type==='action'){infoFocus='action|'+hit.id;infoActivate(hit);}
+   else if(hit?.type==='field'){const input=infoFields?.querySelector('#'+hit.id);input?.focus({preventScroll:true});}
+  });
+  infoLayer.addEventListener('focusin',e=>{
+   if(e.target.closest('input')&&infoFocus!=='field|'+e.target.id){infoFocus='field|'+e.target.id;queue();}
+  });
+  infoLayer.addEventListener('keydown',e=>{
+   const model=infoOptions?.getModel?.();
+   if(!model||e.defaultPrevented)return;
+   const order=['action|close',...model.fields.map(f=>'field|'+f.id),'action|duplicate','action|cancel','action|save'];
+   if(e.key==='Tab'){
+    e.preventDefault();e.stopPropagation();
+    const at=order.indexOf(infoFocus);
+    const next=order[(at<0?0:at+(e.shiftKey?-1:1)+order.length)%order.length];
+    infoFocus=next;queue();
+    if(next.startsWith('field|'))infoFields?.querySelector('#'+next.slice(6))?.focus({preventScroll:true});
+    else infoLayer.focus({preventScroll:true});
+    return;
+   }
+   if(e.key==='Enter'&&!e.repeat){
+    e.preventDefault();e.stopPropagation();
+    if(infoFocus?.startsWith('action|'))infoActivate({type:'action',id:infoFocus.slice(7)});
+    else infoOptions.onSave?.();
+    return;
+   }
+   if(e.key===' '&&infoFocus?.startsWith('action|')){
+    e.preventDefault();e.stopPropagation();
+    infoActivate({type:'action',id:infoFocus.slice(7)});
+   }
+  });
   return true;
  })():false;
  function redraw(fromFrame=false){
@@ -753,6 +1054,28 @@ export function mountPickerStage(root,canvas,getWasm,options={}){
   }
   place(rail,[L.right,L.railTop,20,L.height-L.railTop]);
   for(const [id,r] of Object.entries(L.controls))place(elements[id],r);
+  // History and AUTO leave the rail on difficulty (the header bar covers
+  // their band); hide their hit regions there so no invisible control
+  // keeps receiving taps under the header.
+  for(const id of ['picker-auto','picker-replay-history']){
+   const el=elements[id];if(el)el.hidden=!L.controls[id];
+  }
+  // The i-mark hit region follows the Canvas mark in stage units
+  // (2026-12-23 voice item 5): the old fixed 56×44 CSS px box drifted
+  // from the drawn 24×30-unit chip as the stage scale grew — in landscape
+  // it sat ~50px left of the visible mark, so tapping the mark did
+  // nothing. The hit box stays centred on the mark centre (stage
+  // right−32) and keeps the 44px touch minimum. It only depends on the
+  // stage scale and the row set, so it is repositioned when either changes.
+  if(lastInfoSx!==L.sx||lastInfoSy!==L.sy||lastInfoFirst!==list.firstElementChild){
+   lastInfoSx=L.sx;lastInfoSy=L.sy;lastInfoFirst=list.firstElementChild;
+   const wpx=Math.max(24*L.sx,44),hpx=Math.max(30*L.sy,44);
+   const cx=(L.rows[2]-32)*L.sx,cy=30*L.sy;
+   for(const mark of list.querySelectorAll?.('.pick-info')??[]){
+    Object.assign(mark.style,{left:(cx-wpx/2)+'px',top:(cy-hpx/2)+'px',
+     width:wpx+'px',height:hpx+'px',right:'auto'});
+   }
+  }
   // WS4: the NODENOTE search input lives only on the select screens.
   // Its value stays in sync with the app's query; the Canvas draws the
   // field chrome, the input owns the text.
@@ -833,12 +1156,57 @@ export function mountPickerStage(root,canvas,getWasm,options={}){
     elements['picker-filter']?.focus?.({preventScroll:true});
    }
   }
+  // Canvas info panel (2026-12-23 voice item 6): sync the layer and the
+  // field inputs with the model, and draw the panel on the same Canvas
+  // after the picker scene. The scroller mirrors the FILTER pattern: the
+  // lane holds the inputs at content coordinates, the Canvas draws the
+  // fields at viewport coordinates minus the scroll.
+  const infoModel=infoOptions?.getModel?.();
+  const infoNow=Boolean(infoModel);
+  let infoHoverId=null,infoFocusId=null;
+  if(infoLayer){
+   if(infoLayer.hidden===infoNow){
+    infoLayer.hidden=!infoNow;
+    for(const child of root.children)if(child!==infoLayer&&child!==canvas)child.inert=infoNow;
+   }
+   if(infoNow){
+    infoLayer.setAttribute('aria-label',infoModel.title??'');
+    if(!infoShown){infoShown=true;infoScroller.scrollTop=0;
+     // openPickerInfo focuses the first input in a microtask, and the
+     // focusin already recorded it — but this redraw runs after that
+     // microtask, so resetting to null here would lose it and the first
+     // Tab would jump to Close instead of the next field. Seed the
+     // focus to the field that actually has it.
+     infoFocus=infoModel.fields[0]?'field|'+infoModel.fields[0].id:null;}
+    const scroll=infoScroller.scrollTop/L.sy;
+    infoSceneNow=pickerInfoScene(L,infoModel,scroll);
+    place(infoScroller,infoSceneNow.viewport);
+    infoFields.style.height=infoSceneNow.contentHeight*L.sy+'px';
+    infoFields.style.width=infoSceneNow.viewport[2]*L.sx+'px';
+    for(const field of infoSceneNow.fields){
+     const input=infoFields.querySelector('#'+field.id);
+     if(!input)continue;
+     const [x,y,w,h]=field.inputRect;
+     Object.assign(input.style,{left:x*L.sx+'px',top:y*L.sy+'px',
+      width:w*L.sx+'px',height:h*L.sy+'px',
+      fontSize:Math.max(13,Math.round(13*L.sy))+'px',
+      padding:'0 '+Math.round(8*L.sx)+'px'});
+    }
+    for(const button of infoSceneNow.footer)
+     infoLayer.dataset['action'+button.id[0].toUpperCase()+button.id.slice(1)]=button.rect.join(',');
+    infoLayer.dataset.actionClose=infoSceneNow.close.join(',');
+    infoLayer.dataset.focus=infoFocus??'';
+    infoHoverId=infoHover;infoFocusId=infoFocus;
+   }else if(infoShown){
+    infoShown=false;infoSceneNow=null;infoHover=null;infoFocus=null;
+   }
+  }
   setStageTextMode(ctx,document.body.dataset.screenMode);
   ctx.setTransform(dw/w,0,0,dh/h,0,0);
   ctx.fillStyle=PICK_COLORS.white;ctx.fillRect(0,0,w,h);
   ctx.translate(L.px,L.py);ctx.scale(L.sx,L.sy);
   const locked=Boolean(adjacent||exiting||returnMotion||titleLanding);
-  if(!filterNow)drawPicker(ctx,L,{rows:buttons.map(b=>({name:b.querySelector('.pick-name')?.textContent,level:b.querySelector('.pick-level strong')?.textContent,detail:b.querySelector('.pick-detail')?.textContent,record:b.dataset?.record,editId:b.dataset?.editId,info:Boolean(b.querySelector('.pick-info')),packageTitle:b.dataset?.packageTitle,groupSummary:b.dataset?.groupSummary,groupSource:b.dataset?.groupSource,groupByline:b.dataset?.groupByline,subline:b.dataset?.subline})),
+  if(!filterNow&&!infoNow)drawPicker(ctx,L,{rows:buttons.map(b=>({name:b.querySelector('.pick-name')?.textContent,level:b.querySelector('.pick-level strong')?.textContent,detail:b.querySelector('.pick-detail')?.textContent,record:b.dataset?.record,editId:b.dataset?.editId,info:Boolean(b.querySelector('.pick-info')),packageTitle:b.dataset?.packageTitle,groupSummary:b.dataset?.groupSummary,groupSource:b.dataset?.groupSource,groupByline:b.dataset?.groupByline,subline:b.dataset?.subline})),
    uiStyle:document.body.dataset.uiStyle,
    filterCount:+(elements['picker-filter']?.dataset.count??0),
    editMode:elements['picker-edit']&&!elements['picker-edit'].hidden?elements['picker-edit'].getAttribute('aria-pressed')==='true':null,
@@ -847,8 +1215,10 @@ export function mountPickerStage(root,canvas,getWasm,options={}){
    practiceLabel:elements['picker-practice']?.textContent?.replace(/^PRACTICE\s*/,''),
    autoPlay:elements['picker-auto']?.getAttribute('aria-pressed')==='true',
    sortType:elements['picker-sort-type']?.textContent,sortOrder:elements['picker-sort-order']?.textContent,
-   scroll:list.scrollTop/L.sy,selected:locked?-1:buttons.indexOf(selection),hovered:locked?-1:buttons.indexOf(hover),focus:locked||filterNow?null:selection?.id,hover:locked||filterNow?null:hover?.id,motion,exiting:adjacentFrame?.phase===0?adjacent?.chosen:exiting?.chosen});
+   headerTitle:root.querySelector('#pick-title')?.textContent??'',
+   scroll:list.scrollTop/L.sy,selected:locked?-1:buttons.indexOf(selection),hovered:locked?-1:buttons.indexOf(hover),focus:locked||filterNow||infoNow?null:selection?.id,hover:locked||filterNow||infoNow?null:hover?.id,motion,exiting:adjacentFrame?.phase===0?adjacent?.chosen:exiting?.chosen});
   if(filterNow&&filterSceneNow){drawFilterOverlay(ctx,L,{...filterModel,uiStyle:document.body.dataset.uiStyle},filterSceneNow,{hoverId:filterHoverId,focusId:filterFocusId,scroll:filterScroll});}
+  if(infoNow&&infoSceneNow){drawPickerInfoOverlay(ctx,L,{...infoModel,uiStyle:document.body.dataset.uiStyle},infoSceneNow,{hover:infoHoverId,focus:infoFocusId});}
   if(exiting&&(exitElapsed>=1000||reduced.matches))exiting.resolve(true);
  }
  function queue(){if(!pending){pending=true;requestAnimationFrame(()=>{pending=false;redraw(true);});}}
@@ -976,6 +1346,10 @@ export function mountPickerStage(root,canvas,getWasm,options={}){
   redraw();
  };
  enter.resetTitleLanding=()=>{hasLandedFromTitle=false;};
+ // The Canvas info panel model lives in app.mjs; opening/closing it only
+ // mutates JS state, so app.mjs calls this to repaint the panel (and sync
+ // the layer) instead of relying on a DOM mutation.
+ enter.refreshInfo=()=>{queue();};
  enter.between=(to,chosen,switchView)=>{
   if(adjacent||exiting||titleLanding||entered?.from==='result')return true;
   const wasm=getWasm?.();

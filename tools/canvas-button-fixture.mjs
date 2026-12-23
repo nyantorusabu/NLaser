@@ -47,8 +47,31 @@ export async function clickCanvasResultAction(page, id, actions) {
   const p = await canvasButtonPoint(page, 'result-action', id, actions);
   await page.mouse.click(p.x, p.y);
 }
-// The laid-out result actions in the page (presence check replacing the old
-// isVisible() assertions on the removed HTML buttons).
+// The picker info panel is Canvas-drawn (2026-12-23 voice item 6): its
+// footer/close hit rects are exposed on the layer as data-action-* in
+// stage coordinates, so the click point comes from the same layout the
+// app draws, mapped through the live stage viewport.
+export async function pickerInfoActionPoint(page, actionId) {
+  return page.evaluate(async (actionId) => {
+    const layer = document.querySelector('#picker-info-layer');
+    const rect = layer?.dataset['action' + actionId[0].toUpperCase() + actionId.slice(1)];
+    if (!rect) throw new Error('no picker info action ' + actionId);
+    const [x, y, w, h] = rect.split(',').map(Number);
+    const c = document.querySelector('#picker-canvas'), r = c.getBoundingClientRect();
+    const {uiStageViewport} = await import('/picker-stage.mjs');
+    const stage = uiStageViewport(r.width, r.height, document.body.dataset.screenMode || 'native');
+    return {x: r.left + stage.px + (x + w / 2) * stage.sx, y: r.top + stage.py + (y + h / 2) * stage.sy};
+  }, actionId);
+}
+export async function clickPickerInfoAction(page, actionId) {
+  const p = await pickerInfoActionPoint(page, actionId);
+  await page.mouse.click(p.x, p.y);
+}
+export async function tapPickerInfoAction(page, actionId) {
+  const p = await pickerInfoActionPoint(page, actionId);
+  await page.touchscreen.tap(p.x, p.y);
+}
+
 export async function resultActionLayoutInPage(page, actions = ['history', 'replay', 'download']) {
   return page.evaluate(async (actions) => {
     const c = document.querySelector('#canvas'), r = c.getBoundingClientRect(), ratio = c.width / r.width;

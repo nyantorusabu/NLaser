@@ -163,24 +163,20 @@ body[data-screen-mode=scratch] #chart-editor{inset:auto;top:50%;left:50%;transla
 
 #pick-list>button{position:relative}
 .pick-info{position:absolute;right:4px;top:8px;width:56px;height:44px;border-radius:10px;cursor:pointer;touch-action:manipulation}
-#picker-info-dialog{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:80;border:0;border-radius:16px;padding:0;width:min(440px,calc(100vw - 28px));max-height:min(92dvh,650px);color:var(--relaser-ink);background:#fff;box-shadow:0 20px 50px #15113266;overflow:hidden}
-#picker-info-dialog form{display:flex;flex-direction:column;max-height:min(92dvh,650px);margin:0}
-#picker-info-title{display:block;padding:14px 18px;background:var(--relaser-light);color:#fff;font:16px MenuPixel,MenuJapanese,system-ui,sans-serif;letter-spacing:.04em}
-#picker-info-fields{overflow:auto;overscroll-behavior:contain;padding:10px 14px;display:grid;gap:10px}
-#picker-info-fields label{display:grid;gap:4px;font-size:.84rem;font-weight:700;color:var(--relaser-ink)}
-#picker-info-fields input{min-height:44px;padding:8px 10px;border:1.5px solid var(--relaser-line);border-radius:10px;background:#fff;color:var(--relaser-ink);font:15px system-ui,sans-serif;box-sizing:border-box;min-width:0}
-#picker-info-fields input:focus-visible{outline:none;border-color:var(--relaser-blue);box-shadow:0 0 0 3px var(--relaser-pale)}
-#picker-info-message{margin:0;padding:0 16px;min-height:1.2em;font-size:.85rem;font-weight:600;color:#c0392b}
-#picker-info-dialog footer{display:flex;justify-content:flex-end;gap:8px;padding:10px 14px;border-top:1px solid var(--relaser-line);flex-wrap:wrap}
-#picker-info-dialog footer button{position:static;opacity:1;min-width:64px;min-height:44px;border-radius:999px;color:var(--relaser-ink);background:var(--relaser-line);border:0;padding:0 16px;font:600 .92rem system-ui,sans-serif}
-#picker-info-dialog footer button:hover{background:var(--relaser-light);color:#fff}
-#picker-info-dialog footer button#picker-info-save{background:var(--relaser-blue);color:#fff}
-#picker-info-dialog footer button#picker-info-duplicate{margin-right:auto;background:transparent;border:1.5px solid var(--relaser-line)}
-body[data-ui-style=nodenote] #picker-info-dialog{border-radius:0;box-shadow:0 0 0 1.6px #262626,0 20px 50px #0008}
-body[data-ui-style=nodenote] #picker-info-title{background:#262626;color:#fff;font:700 15px system-ui,sans-serif}
-body[data-ui-style=nodenote] #picker-info-dialog footer button{border-radius:0;background:#e6ebee;color:#262626}
-body[data-ui-style=nodenote] #picker-info-dialog footer button#picker-info-save{background:#262626;color:#fff}
-body[data-ui-style=nodenote] #picker-info-fields input{border-radius:0;border-color:#a3a3a1}
+/* Canvas info panel (2026-12-23 voice item 6): the panel itself is drawn
+   on the picker Canvas; this layer only holds the transparent field inputs
+   (the Canvas draws the field chrome, the input owns and shows the text,
+   like the NODENOTE search field) and the scroll surface. The footer
+   buttons and the close mark are Canvas hit regions, not DOM buttons. */
+#picker-info-layer{position:absolute;inset:0;z-index:6}
+#picker-info-layer:focus{outline:none}
+#picker-info-scroll{position:absolute;overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:none}
+#picker-info-scroll::-webkit-scrollbar{display:none}
+#picker-info-fields{position:relative;width:100%}
+#picker-info-fields label{display:contents}
+#picker-info-fields input{position:absolute;min-width:0;min-height:0;margin:0;padding:0 10px;border:0;background:transparent;color:var(--relaser-ink);font:700 13px system-ui,sans-serif;box-sizing:border-box}
+#picker-info-fields input:focus{outline:none}
+#picker-info-fields input::-webkit-outer-spin-button,#picker-info-fields input::-webkit-inner-spin-button{appearance:none;margin:0}
 #chart-editor .editor-panel-fixed :is(button,input){position:absolute;margin:0;padding:0;border:0;opacity:0;min-width:0;min-height:0;background:transparent;color:transparent;pointer-events:auto;touch-action:manipulation}
 #picker-filter-title{display:block;padding:14px 18px;background:var(--relaser-light);color:#fff;font:16px MenuPixel,MenuJapanese,system-ui,sans-serif;letter-spacing:.04em}
 #picker-filter-options{overflow:auto;overscroll-behavior:contain;padding:8px 12px;display:grid;gap:2px}

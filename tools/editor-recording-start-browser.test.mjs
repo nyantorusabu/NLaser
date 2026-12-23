@@ -10,6 +10,7 @@ import {parseProject} from '../web/charts.mjs';
 import {releaseSource} from './original-pack.mjs';
 import {phaseWaiter,routeScratchFixtureAudio} from './scratch-audio-fixture.mjs';
 import {tapEditorTool,setEditStyle,editorCanvas} from './editor-test-route.mjs';
+import {tapPickerInfoAction} from './canvas-button-fixture.mjs';
 
 const deps=process.env.RELASER_BROWSER_DEPS,wpe=process.env.RELASER_WEBKIT_PATH,ref=process.env.RELASER_REFERENCE;
 const packedPath=process.env.RELASER_EDITOR_AUDITION_PACKED;
@@ -143,10 +144,12 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' starts the editor re
  // list with Escape (the difficulty header back lands on the same view).
  await page.keyboard.press('Escape');await phase('songs');
  await page.locator('#pick-list>button',{hasText:title}).locator('.pick-info').tap();
- const infoDlg=page.locator('#picker-info-dialog');await infoDlg.waitFor({state:'visible'});
+ // The info panel is Canvas-drawn (2026-12-23 voice item 6): save is a
+ // Canvas hit region reached through data-action-save.
+ const infoLayer=page.locator('#picker-info-layer');await infoLayer.waitFor({state:'visible'});
  await page.locator('#picker-info-offset-input').fill('-260');
- await page.locator('#picker-info-save').click();
- await infoDlg.waitFor({state:'hidden'});
+ await tapPickerInfoAction(page,'save');
+ await infoLayer.waitFor({state:'hidden'});
  await tap(title);await phase('difficulty');
  await page.getByRole('button',{name:/^EASY\b/i}).first().tap();await phase('editor');
  await setEditStyle(page,'re013');

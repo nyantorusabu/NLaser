@@ -17,8 +17,15 @@ test('no <dialog> element remains in the served markup',()=>{
  assert.doesNotMatch(html,/replay-history-dialog" class="replay-history-dialog"/);
  assert.doesNotMatch(html,/replay-export-dialog" class="replay-export-dialog"/);
  assert.doesNotMatch(html,/replay-export-progress" class="replay-export-progress"/);
- // Picker info is a plain panel now, hidden until opened.
- assert.match(html,/<div id="picker-info-dialog" role="dialog"[^>]*hidden>/);
+ // Picker info is a Canvas panel now: the markup holds only a static
+ // layer for the transparent field inputs, hidden until opened.
+ assert.match(html,/<div id="picker-info-layer" role="dialog" aria-modal="false"[^>]*hidden>/);
+ // The layer must be focusable (tabindex -1) so DOM focus can follow the
+ // Canvas focus ring when an action (not an input) is focused.
+ assert.match(html,/id="picker-info-layer"[^>]*tabindex="-1"/);
+ assert.doesNotMatch(html,/picker-info-dialog/);
+ assert.doesNotMatch(html,/picker-info-form/);
+ assert.doesNotMatch(html,/picker-info-save/);
 });
 
 test('app wires the replay Canvas overlay instead of dialogs',()=>{
@@ -35,10 +42,16 @@ test('app wires the replay Canvas overlay instead of dialogs',()=>{
  assert.match(app,/replayOverlay\.show\(\{kind:'history'/);
  assert.match(app,/replayOverlay\.show\(\{kind:'progress'/);
  assert.match(app,/exportOverlayModel\(\)/);
- // Picker info panel uses the hidden toggle, never showModal/close().
- assert.match(app,/pickerInfoDialog\.hidden=false/);
- assert.match(app,/function closePickerInfo\(\)/);
- assert.doesNotMatch(app,/pickerInfoDialog\.(showModal|close)\(/);
+ // Picker info panel uses the hidden toggle, never showModal/close(),
+ // and the panel itself is drawn on the picker Canvas (2026-12-23 voice
+ // item 6): the stage owns the footer/close hit handling.
+ assert.match(app,/pickerInfoLayer\.hidden=false/);
+ assert.match(app,/function closePickerInfo\(restoreFocus=false\)/);
+ assert.match(app,/pickerInfoModel=\{title,fields/);
+ assert.match(app,/refreshInfo\?\.?\(\)/);
+ assert.doesNotMatch(app,/pickerInfoDialog/);
+ assert.doesNotMatch(app,/pickerInfoForm/);
+ assert.doesNotMatch(app,/picker-info-save/);
 });
 
 test('result scoreboard is a non-modal panel',()=>{

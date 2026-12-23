@@ -27,9 +27,9 @@ test('original song and difficulty sort types, stable rows, and right-rail ancho
  for(const order of ['min','max'])assert.deepEqual(pickerSongRows(ties,{type:'level',order}).map(x=>x.song.title),['Z','A']);
  assert.deepEqual(pickerDifficultyRows(songs[0],{type:'name',order:'min'}).map(x=>x.difficulty),['Beta','Zenith']);
  const l=pickerLayout(480,360,'scratch','songs');
- assert.deepEqual(l.controls['picker-sort-type'],[4,172,48,22]);
- assert.deepEqual(l.controls['picker-sort-order'],[56,172,48,22]);
- assert.deepEqual(l.controls['picker-packs'],[36,88,70,24]);
+ assert.deepEqual(l.controls['picker-sort-type'],[4,199,64,28]);
+ assert.deepEqual(l.controls['picker-sort-order'],[72,199,32,28]);
+ assert.deepEqual(l.controls['picker-packs'],[4,243,100,28]);
  assert.equal(pickerLayout(480,360,'scratch','packs').controls['picker-sort-type'],undefined);
  assert.deepEqual(songPlayExit(150),{rows:45,selectedRows:0,top:0,left:-9,right:9});
 });

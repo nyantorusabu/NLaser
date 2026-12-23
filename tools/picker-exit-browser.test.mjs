@@ -89,9 +89,9 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' animates nanido_out 
   // charts (first EASY, last HARD).
   const song=page.getByRole('button',{name:'ライアーダンサー EASY 3 HARD 11 Re:LASER',exact:true});
   const pixel=()=>page.locator('#picker-canvas').evaluate(c=>
-    // WS1: rows start at the top (first centre 37, second 97); the samples
-    // sit 6 units below each row centre, as before.
-    [43,103].map(y=>[...c.getContext('2d').getImageData(142,y,1,1).data].slice(0,3)));
+    // Difficulty rows start below the back header (first centre 177,
+    // second 237); the samples sit 6 units below each row centre.
+    [183,243].map(y=>[...c.getContext('2d').getImageData(142,y,1,1).data].slice(0,3)));
   await step(2600);await step(400);
   await page.waitForFunction(()=>!document.querySelector('#start').disabled,null,{polling:25,timeout:10000});
   await page.locator('#start').tap();
@@ -122,7 +122,23 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' animates nanido_out 
   await step(850);
   assert.equal(await picker.isVisible(),false);
   assert.equal(await fieldHidden(),false);
-  await tapCanvasBack(page);await wait('songs');releaseCancelledAudio();
+  await tapCanvasBack(page);await wait('difficulty');releaseCancelledAudio();
+  // 2026-12-23 voice item 8: a mid-load exit returns to the song's
+  // difficulty screen (the launch came from there), not the Map list.
+  const difficultyRows=await picker.locator('#pick-list').evaluate(list=>
+    [...list.children].map(row=>row.textContent));
+  assert.equal(difficultyRows.length,2);
+  assert.match(difficultyRows[0],/EASY/);
+  assert.match(difficultyRows[1],/HARD/);
+  // The new header bar is the way back to the Map list. The entrance
+  // disables button pointer events until it finishes, so advance past it.
+  await step(650);
+  await page.locator('#picker-back').tap();
+  // The back starts an adjacent transition whose frames only fire when
+  // the mocked clock advances, and it needs several frames spread over
+  // the 600ms outgoing + 600ms incoming motion, so pump it in steps.
+  for(let i=0;i<10;i++)await step(150);
+  await wait('songs');
   // The first launch started its audio once (the cached load is not held
   // any more); the second click added no further start.
   assert.equal((await page.evaluate(()=>chartStarts)).length,1);

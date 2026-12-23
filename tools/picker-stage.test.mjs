@@ -22,8 +22,10 @@ test('draws difficulty pills at the Scratch renderer positions and clips the lis
   offset:'+350',scroll:0,focus:'',selected:-1,hovered:-1,
   rows:[{name:'START!',level:'–'},{name:'MODをつくろう',level:'–'}],
  });
- assert.ok(ops.some(x=>x[0]==='rect'&&x[2]===11&&x[3]===460));
- for(const y of [37,97])assert.ok(ops.some(x=>x[0]==='arc'&&x[1]===136&&x[2]===y&&x[3]===25));
+ // The difficulty list starts below the back header (top=151, first
+ // centre 177); the clip follows it.
+ assert.ok(ops.some(x=>x[0]==='rect'&&x[2]===151&&x[3]===460));
+ for(const y of [177,237])assert.ok(ops.some(x=>x[0]==='arc'&&x[1]===136&&x[2]===y&&x[3]===25));
  assert.ok(ops.some(x=>x[0]==='fillText'&&x[1]==='START!'&&x[2]===230));
  assert.equal(PICK_COLORS.blue,'#aaccff');
 });
@@ -49,47 +51,70 @@ test('difficulty exit delays only the highlighted row by 0.15s',()=>{
  assert.deepEqual(difficultyExit(1500),end);
 });
 
-test('no header on any picker screen; the list starts at the top',()=>{
+test('the Maps list has no header; the difficulty screen has the back header',()=>{
  for(const [w,h,mode] of [[480,360,'scratch'],[390,780,'full'],[844,390,'full']]){
   for(const phase of ['packs','songs','difficulty']){
    for(const isAll of [false,true]){
     const layout=pickerLayout(w,h,mode,phase,isAll),ops=[],fills=[];
     // WS1 (B1/B3, user decision 2026-12-22 22:44 JST): no header band, no
-    // back plate, no header chips on any picker screen. The 曲情報 button
-    // is gone too (2026-12-23 voice decision).
-    assert.equal(layout.header,null);
-    assert.equal(Object.hasOwn(layout.controls,'pick-back'),false);
+    // back plate, no header chips on the Maps/Pack screens. The 曲情報
+    // button is gone too (2026-12-23 voice decision).
+    // 2026-12-23 voice decision (items 3+4): the difficulty screen DOES
+    // get the original's topBar back — the expanded chosen-song bar, the
+    // whole bar a back control — and its pills start below it.
+    if(phase==='difficulty'){
+     assert.deepEqual(layout.header,[0,45,layout.width,100]);
+     assert.deepEqual(layout.controls['picker-back'],[0,45,layout.width,100]);
+     assert.equal(layout.top,151);
+     assert.equal(layout.first,177);
+     assert.equal(layout.railTop,0);
+     assert.equal(layout.rail[0],59);
+     assert.deepEqual(layout.rows,[111,151,layout.right-111,layout.listBottom-151]);
+    }else{
+     assert.equal(layout.header,null);
+     assert.equal(Object.hasOwn(layout.controls,'picker-back'),false);
+     // First row centre 37: the original MENU.scroll.senkyoku rest position.
+     assert.equal(layout.top,11);
+     assert.equal(layout.first,37);
+     assert.equal(layout.railTop,0);
+     assert.equal(layout.rail[0],59);
+     assert.deepEqual(layout.rows,[111,11,layout.right-111,layout.listBottom-11]);
+    }
     assert.equal(Object.hasOwn(layout.controls,'picker-song-info'),false);
     assert.equal(Object.hasOwn(layout.controls,'picker-audio'),false);
-    // First row centre 37: the original MENU.scroll.senkyoku rest position.
-    assert.equal(layout.top,11);
-    assert.equal(layout.first,37);
-    assert.equal(layout.railTop,0);
-    assert.equal(layout.rail[0],59);
-    assert.deepEqual(layout.rows,[111,11,layout.right-111,layout.height-11]);
-    // 2026-12-23 voice decision (supersedes B3): sort, FILTER and the
-    // Pack chip live in the left rail, not the list. Roomy stages stack
-    // them below PRACTICE; short stages use the free rail gaps.
-    const roomy=layout.height>=500;
+    // 2026-12-23 voice decision (supersedes B3) + 2026-12-23 left-rail
+    // rebuild: sort, FILTER and the Pack chip live in the left rail, not
+    // the list. Roomy stages stack them below PRACTICE at 44px targets;
+    // short stages put the settings rows in a strip under the list and
+    // stack the chips in the freed rail at 28px visuals with centred
+    // 44px expansion. Short is height<540: the roomy stack (ending
+    // stage y 440) would run into the EDIT disk (starting height-90).
+    const roomy=layout.height>=540;
     if(phase==='packs'){
      assert.equal(Object.hasOwn(layout.controls,'picker-sort-type'),false);
      assert.equal(Object.hasOwn(layout.controls,'picker-sort-order'),false);
      assert.equal(Object.hasOwn(layout.controls,'picker-packs'),false);
     }else{
-     assert.deepEqual(layout.controls['picker-sort-type'],roomy?[4,324,48,32]:[4,172,48,22]);
-     assert.deepEqual(layout.controls['picker-sort-order'],roomy?[56,324,48,32]:[56,172,48,22]);
-     assert.deepEqual(layout.controls['picker-packs'],roomy?[4,368,100,32]:[36,88,70,24]);
+     assert.deepEqual(layout.controls['picker-sort-type'],roomy?[4,340,64,44]:[4,199,64,28]);
+     assert.deepEqual(layout.controls['picker-sort-order'],roomy?[72,340,32,44]:[72,199,32,28]);
+     assert.deepEqual(layout.controls['picker-packs'],roomy?[4,396,100,44]:[4,243,100,28]);
     }
     assert.equal(Object.hasOwn(layout.controls,'picker-filter'),isAll);
-    if(isAll)assert.deepEqual(layout.controls['picker-filter'],roomy?[4,280,100,32]:[36,60,70,24]);
+    if(isAll)assert.deepEqual(layout.controls['picker-filter'],roomy?[4,280,100,44]:[4,151,100,28]);
     const target={};
     const ctx=new Proxy(target,{get(t,key){return key==='drawImage'?undefined:t[key]??((...a)=>{
      ops.push([key,...a]);
      if(key==='fillRect')fills.push([t.fillStyle,...a]);
     });},set(t,key,value){ops.push(['set',key,value]);t[key]=value;return true;}});
     drawPicker(ctx,layout,{offset:'0',scroll:0,focus:'picker-settings',selected:-1,hovered:-1,rows:[]});
-    // No blue header band, and the settings focus ring still draws.
+    // No blue header band at the top edge on any screen, and the settings
+    // focus ring still draws. On difficulty the back header paints its own
+    // blue bar at stage y 45..145.
     assert.equal(fills.some(([color,...box])=>color===PICK_COLORS.blue&&box[0]===0&&box[1]===0&&box[3]===95&&box[2]===layout.width),false);
+    if(phase==='difficulty')
+     assert.ok(fills.some(([color,...box])=>color===PICK_COLORS.blue&&box[0]===0&&box[1]===45&&box[2]===layout.width&&box[3]===100));
+    else
+     assert.equal(fills.some(([color,...box])=>color===PICK_COLORS.blue&&box[0]===0&&box[1]===45&&box[2]===layout.width&&box[3]===100),false);
     assert.ok(ops.some(op=>op[0]==='strokeRect'));
    }
   }
@@ -124,11 +149,16 @@ test('the left rail is the original three pen strokes, not one polygon',()=>{
 });
 
 test('AUTO and replay history keep their authored rail anchors',()=>{
- for(const phase of ['packs','songs','difficulty']){
+ for(const phase of ['packs','songs']){
   const controls=pickerLayout(480,360,'scratch',phase).controls;
   assert.deepEqual(controls['picker-auto'],[57.5,107.5,25,25]);
   assert.deepEqual(controls['picker-replay-history'],[3,60,30,30]);
  }
+ // The difficulty header bar (stage y 45..145) covers their band, so they
+ // leave the rail there rather than sitting invisible under the header.
+ const controls=pickerLayout(480,360,'scratch','difficulty').controls;
+ assert.equal(Object.hasOwn(controls,'picker-auto'),false);
+ assert.equal(Object.hasOwn(controls,'picker-replay-history'),false);
 });
 
 test('scroll input maps the painted track in both viewport orientations',()=>{
@@ -165,6 +195,26 @@ test('original offset/skip/practice share their authored hit/drawing frame; NODE
   for(const phase of ['songs','difficulty']){
    const L=ui=>pickerLayout(w,h,mode,phase,false,ui);
    const source=L('nelaser'),flat=L('nodenote');
+   // Short stages (height<540) move the settings rows to a strip under
+   // the list — label above, control below, one group per third — so the
+   // rail keeps one row per control. Roomy stages keep the rail rows.
+   if(source.strip){
+    const st=source.strip,[ocx,scx,pcx]=st.cx,oy=st.y+32;
+    assert.equal(st.x,111);assert.equal(st.h,52);assert.deepEqual(st.cx,[ocx,scx,pcx]);
+    assert.deepEqual(source.controls['offset-minus'],[ocx-42,st.y+16,24,32]);
+    assert.deepEqual(source.controls['offset-plus'],[ocx+18,st.y+16,24,32]);
+    assert.deepEqual(source.controls['picker-practice'],[pcx-37,st.y+16,75,32]);
+    assert.deepEqual(source.controls['picker-skip-intro'],[scx-25,st.y+16,50,32]);
+    assert.deepEqual(flat.controls['offset-minus'],[ocx-42,st.y+16,24,32]);
+    assert.deepEqual(flat.controls['offset-plus'],[ocx+18,st.y+16,24,32]);
+    assert.deepEqual(flat.controls['picker-practice'],[pcx-37,st.y+16,75,32]);
+    assert.deepEqual(flat.controls['picker-skip-intro'],[scx-25,st.y+16,50,32]);
+    const ops=[],ctx=new Proxy({},{get(t,k){return k==='drawImage'?undefined:t[k]??((...a)=>ops.push([k,...a]));}});
+    drawPicker(ctx,source,{rows:[],title:'X',offset:'+490',skipIntro:'9999',practice:'fc',scroll:0});
+    for(const f of ['picker-practice','picker-skip-intro'])assert.ok(ops.some(x=>JSON.stringify(x)===JSON.stringify(['fillRect',...source.controls[f]])));
+    for(const [t,x,y] of [['+490',ocx,oy],['9999',scx,oy],['sec',scx+25.25,oy],['FC',pcx+0.5,oy]])assert.ok(ops.some(o=>o[0]==='fillText'&&o[1]===t&&o[2]===x&&o[3]===y),t);
+    continue;
+   }
    assert.deepEqual(source.controls['offset-minus'],[0,152,20,20]);assert.deepEqual(source.controls['offset-plus'],[70,152,20,20]);
    assert.deepEqual(source.controls['picker-practice'],[5,246.5,75,15]);assert.deepEqual(source.controls['picker-skip-intro'],[5,201.5,50,15]);
    assert.deepEqual(flat.controls['offset-plus'],[63,153,26,42]);assert.deepEqual(flat.controls['picker-practice'],[4,233,80,34]);assert.deepEqual(flat.controls['picker-skip-intro'],[4,197,80,32]);
