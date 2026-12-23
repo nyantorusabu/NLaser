@@ -3005,3 +3005,21 @@ Verification (2026-12-23, worktree storededup-1223, base bbb832a):
   headless-Chromium runs above). Live-browser confirmation on the
   current live build (parent to arrange; subagents cannot use the live
   browser) and an end-to-end playthrough on a real device by the user.
+### Publish (this commit)
+- Branch `muse/remediation-1222`: commits `d9bfce5` (implementation) +
+  `1058e9b` (docs). Pushed via `HEAD:muse/remediation-1222` (the local
+  branch of that name is stale at `63a6359` — detached-HEAD worktrees;
+  the first push attempt failed non-fast-forward for that reason, fixed
+  by pushing HEAD explicitly, no force-push). Main stays `3ffadb9`,
+  legacy `013.nyaitter.jp` untouched (HTTP 200).
+- NHub pin updated to `1058e9b` (commit `5e446df`, pushed to NHub main);
+  deploy run `51309596148` (workflow_dispatch, deploy=true)
+  completed/success, including its "Verify the published commit" step.
+  Live: `ne-build.json` commit
+  `5e446dfcf21127ca3da8f6f07a84aab2af8e3602`, gameCommit
+  `1058e9b5d93b445b7ba83371122e35d41c834b1f`; `/play/013/` HTTP 200;
+  `ndnt-playable.mjs` HTTP 200 with the new code (6 matches for
+  `NODENOTE_HIT_WIDTH`/`lenientSpans`). (Note: `ne-build.json` lives at
+  the site root `game.nyaitter.jp/ne-build.json`, not under `/play/013/`.)
+- Oracle ssh-2 retry at publish time: still unreachable (banner-exchange
+  timeout via the egress proxy).
