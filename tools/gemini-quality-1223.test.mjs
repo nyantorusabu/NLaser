@@ -100,40 +100,41 @@ test('capsulePath is round at both ends',()=>{
  assert.deepEqual(arcs.map(([,x,y,r])=>[x,y,r]),[[427,37,25],[136,37,25]]);
 });
 
-test('title volume shows its value while closed and closes from its mark',()=>{
+test('title volume has no close mark; the pill tap toggles it',()=>{
  const panel=mountTitleAudio(()=>{},{});
  panel.layout(true);
  audioPreferences.set('music',20);audioPreferences.set('sfx',20);
- // The close mark is hit before the pill/sliders, only while open.
+ // Past the open pill's right edge there is no close mark to hit.
  assert.equal(panel.hit(84,126),null);
  assert.deepEqual(panel.hit(0,126),{channel:'music',part:'pill'});
  panel.pointerMove(0,126,'mouse');
  assert.equal(panel.expanded,'music');
- assert.deepEqual(panel.hit(84,126),{channel:'music',part:'close'});
+ assert.deepEqual(panel.hit(78,126),{channel:'music',part:'pill'});
  assert.deepEqual(panel.hit(-15,126),{channel:'music',part:'slider'});
- // A tap on the mark collapses the panel; the other pill still opens.
+ // A touch tap on the pill label area opens it, a second tap collapses it.
  const calls=[];const panel2=mountTitleAudio(()=>{},{push:()=>calls.push('push')});
  panel2.layout(true);
- panel2.pointerMove(0,126,'mouse');
- panel2.pointerDown(84,126,'mouse');
- panel2.pointerUp(84,126,'mouse');
+ panel2.pointerDown(-200,126,'touch');
+ panel2.pointerUp(-200,126,'touch');
+ assert.equal(panel2.expanded,'music');
+ panel2.pointerDown(-200,126,'touch');
+ panel2.pointerUp(-200,126,'touch');
  assert.equal(panel2.expanded,null);
- assert.deepEqual(calls,['push']);
- // The layout fixture exposes the close rect for the browser tests.
+ assert.deepEqual(calls,['push','push']);
+ // The layout fixture exposes no close rect any more.
  const layout=titleVolumeLayout(540,1170);
- assert.ok(layout.music.close.w>0&&layout.music.close.h>0);
- assert.ok(layout.music.close.x>layout.music.pill.x+layout.music.pill.w-40);
+ assert.equal(layout.music.close,undefined);
  audioPreferences.set('music',20);audioPreferences.set('sfx',20);
 });
 
-test('title volume draws the closed value next to the pill',()=>{
+test('title volume draws no value while closed',()=>{
  const panel=mountTitleAudio(()=>{},{});
  panel.layout(true);
  audioPreferences.set('music',20);
  const {ctx,ops}=recordingCtx();
  panel.draw(ctx,null);
  const values=ops.filter(o=>o[0]==='fillText'&&o[1]==='20');
- assert.ok(values.length>=1,'closed MUSIC pill shows 20');
+ assert.equal(values.length,0,'closed MUSIC pill shows no 20');
  audioPreferences.set('music',20);audioPreferences.set('sfx',20);
 });
 
