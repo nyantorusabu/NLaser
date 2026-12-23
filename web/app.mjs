@@ -190,6 +190,10 @@ let judgeNJust=0;
 const justTracker=createJustPercentTracker(JUST_PERCENT_MISS_MS);
 let justDisplayEnabled=false, timingBarEnabled=false,initialCountEnabled=false,initialDisplay=null;
 const countSetting='nelaser-initial-four-count',countOutput=el('play-start-count');
+// The live-region node carries the "開始前4カウント" label, so it stays out
+// of the accessibility tree while no digit is showing; otherwise the label
+// reads as present for the whole song even though the count cleared.
+if(countOutput)countOutput.hidden=true;
 try{initialCountEnabled=globalThis.localStorage?.getItem(countSetting)==='1';}catch{}
 try{justDisplayEnabled=readJustDisplayPreference(globalThis.localStorage);}catch{}
 try{timingBarEnabled=readTimingBarPreference(globalThis.localStorage);}catch{}
@@ -375,10 +379,10 @@ canvas.addEventListener('pointerdown',e=>{
     if(phase==='playing'&&pauseButtonAt(x,y,ratio)){e.preventDefault();e.stopPropagation();pausePlay();}
   } else if(phase==='paused'&&pausedInfo&&!pausedInfo.resuming){
     const id=pauseOptionFromPoint(x,y);
+    if(id){e.preventDefault();e.stopPropagation();activatePauseOption(id);}
   } else if(phase==='ended'){
     const id=resultButtonAt(x,y,ratio);
     if(id){e.preventDefault();e.stopPropagation();activateResultButton(id);}
-    if(id){e.preventDefault();e.stopPropagation();activatePauseOption(id);}
   }
 });
 let pressed=0, effects=[];
@@ -437,6 +441,10 @@ document.addEventListener('keydown',e=>{
     if(e.code==='Tab'||e.code==='ArrowLeft'||e.code==='ArrowRight'){
       e.preventDefault();
       resultFocusId=cycle(resultFocusItems(),resultFocusId,e.shiftKey||e.code==='ArrowLeft'?-1:1);
+      // The result frame only loops in full motion; in reduced motion the
+      // screen is painted once, so a focus change needs an explicit repaint
+      // or the ring never appears.
+      draw(drawnTime);
     } else if((e.code==='Enter'||e.code==='NumpadEnter'||e.code==='Space')&&resultFocusId&&!e.repeat){
       e.preventDefault();activateResultButton(resultFocusId);
     }
@@ -479,7 +487,7 @@ function clearPickerLoading(){
  pickList.removeAttribute?.('aria-busy');
 }
 function clearHud(){judgeNJust=0;effects=[];playbackJudgments.length=0;progressPointer=null;backColor=null;hud={combo:0,points:0,miss:0,far:0};justTracker.reset();lastTimingError=null;timingTicks=[];el('combo').textContent='';el('play-score').textContent='';el('play-just-percent').textContent='';el('play-timing-error').textContent='';}
-function stopPlayCues(){noteCues?.stop();resumeCues.stop();initialDisplay=null;if(countOutput)countOutput.textContent='';}
+function stopPlayCues(){noteCues?.stop();resumeCues.stop();initialDisplay=null;if(countOutput){countOutput.textContent='';countOutput.hidden=true;}}
 function stops(msg){autoMask=0;++startGeneration;cancelAnimationFrame(animation);++pauseGeneration;pausedInfo=null;pauseFocus=0;pauseButtonHover=false;backHover=resetHover=false;hudFocusId=resultFocusId=resultHoverId=null;currentPlay?.rankedController?.abort();currentPlay=null;resultScores?.set(null);stopPlayCues();stopTutorialMod();stopHow2Mod();resultSummary=null;recordingPlay=null;recordingFallback=null;recordAttempt=null;completedReplay=null;replayNotice='';playEntryEpoch=null;practiceFade=null;audioStartMs=0;activeSkipMs=0;canvas.style.cursor='';pauseStatus.textContent='';setPhase('idle');el('results').hidden=true;try{activeSource?.stop()}catch{}activeSource=null;activeBuffer=null;clearInput();camera?.reset();colors?.reset();clearHud();draw(0);}
 function leavePlay(){
   if(phase==='replay'){cancelReplay();return;}
@@ -880,7 +888,7 @@ function draw(t,palette,presentedAt,target=null){
     }
     if(scene==='playing'&&!target&&!practiceFade){
       const ratio=canvas.clientWidth>0?canvas.width/canvas.clientWidth:1;
-      drawPauseButton(ctx,w,h,{mode,color:uiColor,hovered:pauseButtonHover,pixelRatio:ratio,safe});
+      drawPauseButton(ctx,w,h,{mode,color:uiColor,hovered:pauseButtonHover,focused:hudFocusId==='pause',pixelRatio:ratio,safe});
     if((scene==='playing'||scene==='replay')&&!target){
       // The back button (and the NODENOTE ↻ beside it) are Canvas-drawn in
       // the playfield colour, like the old HTML #stop which took uiColor.
@@ -915,7 +923,7 @@ function draw(t,palette,presentedAt,target=null){
       const n=firstCountDigit(initialDisplay,at);
       if(at>=initialDisplay.end)initialDisplay=null;
       const label=n?String(n):'';
-      if(countOutput&&countOutput.textContent!==label)countOutput.textContent=label;
+      if(countOutput&&countOutput.textContent!==label){countOutput.textContent=label;countOutput.hidden=!label;}
       if(n){
         const unit=Math.min(w/480,h/360);
         // Full places the count on the real viewport height below the top HUD;

@@ -132,7 +132,7 @@ export function hitPauseButton(x, y, layout) {
   return Math.abs(x - layout.cx) <= layout.halfX && Math.abs(y - layout.cy) <= layout.halfY;
 }
 
-export function drawPauseButton(ctx, w, h, {mode = 'native', color = '#ffffff', hovered = false, pixelRatio = 1, safe = {}} = {}) {
+export function drawPauseButton(ctx, w, h, {mode = 'native', color = '#ffffff', hovered = false, focused = false, pixelRatio = 1, safe = {}} = {}) {
   const L = pauseButtonLayout(w, h, mode, {pixelRatio, safe});
   if (!(L.unitX > 0) || !(L.unitY > 0)) return;
   ctx.save();
@@ -144,6 +144,7 @@ export function drawPauseButton(ctx, w, h, {mode = 'native', color = '#ffffff', 
       (x1 - x0) * L.unitX, 24 * L.unitY);
   }
   ctx.restore();
+  if (focused) drawHudFocusRing(ctx, L);
 }
 
 export function pauseStageLayout(w, h, mode = 'scratch') {
@@ -212,6 +213,10 @@ export function drawPauseStage(ctx, w, h, {mode = 'scratch', chart = null, focus
       drawOptionButton(ctx,x,row.y-row.radius,width,row.radius*2,active?blue:light);
       drawStageText(ctx,row.label,x+width/2,row.y,15,width-24,'center',white);
     }
+    // The focused row is the keyboard target (ArrowUp/Down + Enter): the
+    // active fill alone is not a focus indicator, so the same #a8c9fa ring
+    // the HUD buttons use outlines it.
+    if (active) drawHudFocusRing(ctx, {cx: x + width / 2, cy: row.y, halfX: width / 2, halfY: row.radius});
   });
   ctx.restore();
 }

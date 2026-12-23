@@ -140,7 +140,12 @@ test('Pause button and menu draw the original blue/white/ink palette without HTM
   assert.ok(buttonStrokes.every(b=>b.cap==='round'),'Both button ends are round');
   assert.ok(styles.includes(PAUSE_COLORS.blue),'PAUSED header and focused capsule use active blue');
   assert.ok(styles.includes(PAUSE_COLORS.light),'idle capsules use light blue');
-  assert.equal(rects.some(r=>r.stroke),false,'no rectangular HTML-like focus box around the pill');
+  // The only stroke is the #a8c9fa focus ring around the focused RETRY row
+  // (row rect x=110,y=190,w=260,h=44, ring 3 units outside it).
+  const rings=rects.filter(r=>r.stroke);
+  assert.equal(rings.length,1,'only the focused-row ring is a stroke');
+  assert.equal(rings[0].stroke,'#a8c9fa');
+  assert.deepEqual(rings[0].a,[107,187,266,50]);
   assert.ok(texts.join('').includes('PAUSED'));
   assert.ok(texts.join('').includes('RETRY'));
   rects.length=0;texts.length=0;
@@ -148,4 +153,30 @@ test('Pause button and menu draw the original blue/white/ink palette without HTM
   assert.ok(texts.join('').includes('READY'));
   assert.ok(texts.join('').includes('RESUME IN 2'));
   assert.ok(rects.some(r=>r.style===PAUSE_COLORS.light)&&rects.some(r=>r.style===PAUSE_COLORS.passed));
+});
+
+test('Pause button and menu rows paint the #a8c9fa focus ring on the keyboard target',()=>{
+  const strokes=[];
+  const ctx={
+    fillStyle:'',strokeStyle:'',lineWidth:0,globalAlpha:1,textAlign:'',textBaseline:'',font:'',
+    save(){},restore(){},beginPath(){},closePath(){},
+    moveTo(){},lineTo(){},fill(){},stroke(){},
+    fillRect(){},fillText(){},measureText(){return {width:10};},
+    strokeRect(x,y,w,h){strokes.push({style:this.strokeStyle,width:this.lineWidth,x,y,w,h});},
+    scale(){},translate(){},arc(){},arcTo(){},roundRect(){},
+  };
+  // Pause button: no ring unfocused, 2px #a8c9fa ring 3px outside the
+  // 44-unit hit box when it is the Tab/arrow target (centre 30,80).
+  drawPauseButton(ctx,480,360,{mode:'scratch',color:'#ffffff',focused:false,pixelRatio:1});
+  assert.equal(strokes.length,0);
+  drawPauseButton(ctx,480,360,{mode:'scratch',color:'#ffffff',focused:true,pixelRatio:1});
+  assert.deepEqual(strokes.at(-1),{style:'#a8c9fa',width:2,x:5,y:55,w:50,h:50});
+  // Pause menu: the ring follows the focused row (RESUME y=164, RETRY
+  // y=212, EXIT y=260; each row rect x=110,w=260,h=44).
+  for(const [focus,y] of [[0,164],[1,212],[2,260]]){
+    strokes.length=0;
+    drawPauseStage(ctx,480,360,{mode:'scratch',chart:{title:'Pause Test',difficulty:'NORMAL'},focus});
+    assert.equal(strokes.length,1,`one ring for focus ${focus}`);
+    assert.deepEqual(strokes[0],{style:'#a8c9fa',width:2,x:107,y:y-25,w:266,h:50});
+  }
 });

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {resultBackLayout,resultActionLayout,hitResultButton,normalizeResultAction} from '../web/result-stage.mjs';
+import {resultBackLayout,resultActionLayout,hitResultButton,normalizeResultAction,resultLowerFit} from '../web/result-stage.mjs';
+import {uiStageViewport} from '../web/picker-stage.mjs';
 
 const close=(a,b)=>assert.ok(Math.abs(a-b)<1e-7,`${a} != ${b}`);
 
@@ -52,4 +53,22 @@ test('result action pills lay out right-aligned in order with a 6-unit gap',()=>
   assert.equal(normalizeResultAction('リプレイ').id,'replay');
   assert.equal(normalizeResultAction('history').id,'label');
   assert.deepEqual(normalizeResultAction({id:'history'}),{id:'history'});
+});
+
+test('result lower composition fits the native landscape stage and leaves scratch untouched',()=>{
+  // Scratch keeps the original exactly: the rank disc bleeds past 360.
+  assert.equal(resultLowerFit(360,206,'scratch'),1);
+  // Native landscape 1920x959: the stage is 720.7x360, so the composition
+  // authored down to y=475 must shrink to fit.
+  const land=uiStageViewport(1920,959,'native');
+  assert.equal(land.height,360);
+  const s=resultLowerFit(land.height,206,'native');
+  assert.ok(s<1&&s>0.7,`landscape fit ${s} should shrink but stay near full size`);
+  assert.ok(57+(475-57)*s<=360+1e-9,'scaled disc bottom lands on the stage bottom');
+  // Native portrait 540x1170: the stage is 480x1040, tall enough already.
+  const port=uiStageViewport(540,1170,'native');
+  assert.equal(port.height,1040);
+  assert.equal(resultLowerFit(port.height,206,'native'),1);
+  // A larger rank disc pulls the scale down further.
+  assert.ok(resultLowerFit(360,300,'native')<resultLowerFit(360,206,'native'));
 });

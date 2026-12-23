@@ -315,8 +315,11 @@ export function mountReplayOverlay(){
  }
  function show(nextModel){
   model=nextModel;
-  if(!model){layer.hidden=true;layer.dataset.dialog='';canvas.style.display='none';return;}
-  layer.hidden=false;canvas.style.display='block';
+  if(!model){layer.hidden=true;layer.style.display='none';layer.dataset.dialog='';canvas.style.display='none';return;}
+  // The layer is created with inline display:none; hidden alone does not
+  // undo it, so the overlay's DOM controls stayed inert while its canvas
+  // painted. Clearing the inline display is what makes them clickable.
+  layer.hidden=false;layer.style.display='';canvas.style.display='block';
   if(model.kind&&!containers[model.kind]){
    container(model.kind,model.kind==='history'?'replay-history-dialog':model.kind==='export'?'replay-export-dialog':'replay-export-progress');
   }

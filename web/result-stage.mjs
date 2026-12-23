@@ -96,11 +96,22 @@ export function resultActionLayout(w,h,mode,actions=[],{pixelRatio=1,coarse=fals
 export function hitResultButton(x,y,layout){
  return Math.abs(x-layout.cx)<=layout.halfX&&Math.abs(y-layout.cy)<=layout.halfY;
 }
+// Native Full stages are wider than tall, so the result's lower composition
+// (character art + counts + rank disc, authored down to y=475) runs past the
+// stage bottom in landscape. The header (y 0..57) stays full size; the lower
+// blocks scale vertically about y=57 just enough to fit. Scratch keeps the
+// original exactly, and tall native stages need no scaling.
+export function resultLowerFit(height, scoreDiameter, mode = 'native') {
+  if (mode !== 'native') return 1;
+  const bottom = Math.max(475, 360 + (Number.isFinite(scoreDiameter) ? scoreDiameter : 0) / 2);
+  return Math.min(1, (height - 57) / (bottom - 57));
+}
 export function drawResultStage(ctx,w,h,state,frame,{gameMs=0,reduced=false,mode='scratch',showJustPercent=false,justPercent='',replayActions=[],replayNotice='',uiStyle='nelaser',hudHover=null,hudFocus=null,pixelRatio=1,coarse=false}={}){
 
  const [characterY,angle,wingY,ax,ay,bx,by,cx,cy,dx,dy,scoreDiameter]=frame;
  const {width,height,sx,sy,px,py}=uiStageViewport(w,h,mode);
  const extraCenter=(width-480)/2,extraBottom=height-360;
+ const fit=resultLowerFit(height,scoreDiameter,mode);
  const flat=uiStyle==='nodenote';
  const text=flat?nodeText:drawStageText;
  setStageTextMode(ctx,mode);
@@ -111,7 +122,7 @@ export function drawResultStage(ctx,w,h,state,frame,{gameMs=0,reduced=false,mode
  // chrome: ink header band, ink window frame, #88ddff rank disc, system
  // font. The frame goes first so the art draws over its edges.
  if(flat)drawNodeWindowFrame(ctx,0,0,width,height);
- ctx.save();ctx.translate(extraCenter,extraBottom);
+ ctx.save();ctx.translate(0,57);ctx.scale(1,fit);ctx.translate(0,-57);ctx.translate(extraCenter,extraBottom);
  dot(ctx,240,360,230,WHITE);
  roundStroke(ctx,120,370,-120-extraCenter,wingY,200,WHITE);
  roundStroke(ctx,360,370,600+extraCenter,wingY,200,WHITE);
@@ -169,7 +180,7 @@ export function drawResultStage(ctx,w,h,state,frame,{gameMs=0,reduced=false,mode
   ctx.fillStyle=WHITE;ctx.fillRect(0,57+sourceHeight,width,22);
   text(ctx,replayNotice,width/2,68+sourceHeight,10,width-15,'center',flat?NODE_CHROME.ink:BLUE);
  }
- ctx.save();ctx.translate(0,extraBottom);
+ ctx.save();ctx.translate(0,57);ctx.scale(1,fit);ctx.translate(0,-57);ctx.translate(0,extraBottom);
  const judgeMode=state.judgeMode??'just',judgeColor=Boolean(state.judgeColor);
  const rows=resultCountRows(state.counts??[0,0,0],{judgeMode,njust:state.njust??0});
  for(const row of rows){
