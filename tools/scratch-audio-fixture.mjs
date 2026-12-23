@@ -84,7 +84,7 @@ export function phaseWaiter(page){
   try{
    const outcome=await page.waitForFunction(expected=>{
     if(document.querySelector('#boot-retry')?.hidden===false)return 'boot-failed';
-    if(document.body.dataset.phase===expected&&(expected!=='title'||!document.querySelector('#start').disabled))return 'ready';
+    if(document.body.dataset.phase===expected&&(expected!=='title'||document.body.dataset.titleReady==='true'))return 'ready';
     return false;
    },phase,{polling:25,timeout});
    try{

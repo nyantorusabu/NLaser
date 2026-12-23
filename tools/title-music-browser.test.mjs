@@ -7,6 +7,7 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {readFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
+import {titleVolumePoint,clickTitleStart} from './canvas-title-fixture.mjs';
 
 const deps=process.env.RELASER_BROWSER_DEPS,webkitPath=process.env.RELASER_WEBKIT_PATH;
 const exact=process.env.RELASER_TITLE_AUDIO_FIXTURE;
@@ -71,17 +72,16 @@ for(const engine of ['Chromium','WPE WebKit'])test(engine+' starts and fades the
   });
   await page.goto('http://127.0.0.1:'+srv.address().port);
   await phaseWaiter(page)('title',85_000);
-  const control=page.locator('[data-title-volume="music"] button');
-  await control.waitFor({state:'visible',timeout:25000});
+  const {x,y}=await titleVolumePoint(page,'music','pill');
   // Unlock through a real, trusted interaction, without leaving the title.
-  await control.click({position:{x:28,y:8}});
+  await page.mouse.click(x,y);
   await page.waitForFunction(()=>window.cues.length===1,null,{timeout:25000,polling:40});
   await page.setViewportSize({width:800,height:390});
   await page.emulateMedia({reducedMotion:'no-preference'});
   assert.equal(await page.evaluate(()=>matchMedia('(prefers-reduced-motion: reduce)').matches),false);
   await page.waitForTimeout(140);
   assert.equal(await page.evaluate(()=>window.cues.length),1);
-  await page.locator('#start').click({position:{x:310,y:205}});
+  await clickTitleStart(page);
   await page.waitForFunction(()=>document.body.dataset.phase==='songs'&&window.cues[0]?.ended,null,{timeout:12000,polling:35});
   const c=await page.evaluate(()=>window.cues[0]);
   assert.ok(c.duration>102&&c.duration<103,c.duration);
