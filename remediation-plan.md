@@ -3266,6 +3266,73 @@ that don't route the relay; the fixture-routed probe above boots
 fine), and the picker-adjacent failures are the same timeouts, not
 assertion mismatches.
 
+## Play exit returns to the difficulty screen — return path ships alone (2026-12-23 21:13 JST user report)
+
+User: "未だにプレイ中断したらMaps行くし". Play interrupt still
+returned to the Maps list instead of the difficulty screen. Shipped
+alone, ahead of the rest of the picker bundle (i-mark overlay, Canvas
+info dialog, left-rail rebuild, play/pause/result follow-ups still to
+follow). The live build at the time was `88d5928`, which is
+`f609206`'s parent, so the pin publishes exactly this commit on top
+of live — no rebase or cherry-pick was needed.
+
+What shipped (commit `f609206`, quality wave):
+- `restorePlayReturn()` in `web/app.mjs`: leaving play returns to
+  the difficulty screen for the song that was being played, with the
+  Maps scroll position preserved (`restorePickerLaunch` keeps the
+  saved scroll for the difficulty return).
+- All exit paths route through it: song end → result → exit,
+  mid-song back-arrow exit, pause → EXIT.
+- Back-press during the result-return animation is swallowed
+  (`leaveResult` guard) so it cannot fall through to Maps; a 1s
+  `suppressTouchClickUntil` flag guards the tap-through click across
+  the phase change (same class of defect as the `b906a00`
+  Settings-opening fix).
+- Pause options activate on pointerdown (`activatePauseOption`) so a
+  tap on RESUME/RETRY/EXIT fires even when the canvas hides
+  mid-press — the Gemini-reported "pause options do not execute on
+  click" defect.
+- `picker-stage.mjs`: 5 lines (scroll preservation on the difficulty
+  return).
+
+Evidence: `tools/picker-return-browser.test.mjs` +
+`tools/picker-exit-browser.test.mjs` on `f609206` — node pin
+"original exits a play to the difficulty screen by default" pass;
+Chromium portrait "returns to difficulty on every exit path, scroll
+preserved" pass (59s; the first joint run timed out at 32s and passed
+on isolated re-run — environmental, CPU contention with a concurrent
+full-suite run); Chromium landscape same pass (43.6s). The
+`nanido_out` loading-animation test times out on `f609206`
+(TimeoutError at `wait('songs')`); known test-only flake, fixed by
+follow-up commit `1f9a78b` (pump 2700 ms past the title intro after
+`titleReady` + fix exit pixel samples for the header) — not a product
+regression, no product code in that fix. Dist rebuilt without cargo
+(wasm unchanged) + ranked-score-build + pack-sfx + original-pack +
+`package.mjs` exit 0, APP-SYNC. Oracle cargo/build owed (ssh-2 down);
+the deploy-run build covers it.
+
+Publish evidence: NLaser `f609206` on origin
+`muse/remediation-1222`; NHub pin `feecdc4`, deploy run
+`51330894263` (workflow_dispatch, deploy=true) completed/success.
+Live: `ne-build.json` commit
+`feecdc411f9f4f56d2566da9433d39efe5f5a081`, gameCommit
+`f6092066e07e2646ac847a2a72b278a285b7e106`; `/play/013/` HTTP 200,
+legacy 013 HTTP 200 untouched. Live-browser confirmation of the
+published build still owed (parent to arrange).
+
+Standing rule from the user (2026-12-23 21:16 JST, recorded here so
+the bundle landing applies it): no added explanatory text that is not
+in the original, no reshaping of menu elements — the user called
+those outright regressions that break the original's form. When
+landing the bundle, drop any hunks that add non-original text or
+reshape menu elements beyond what the user explicitly asked (FILTER +
+sort to the left rail, difficulty header). Land the return path,
+i-mark overlay, scroll preservation, and the user-asked rail move.
+The Packs-screen removal is NOT in the bundle — it was written by the
+quality wave as `d662fae` (removes `showPacks`/`choosePack` and every
+packs-phase reference; the rail PACK chip opens the Pack manager
+directly).
+
 ## Quality wave item 6 — Map import imports the whole Pack (2026-12-23 19:18–20:xx JST, NOT published)
 
 User 19:18 JST: "なんでMapをインポートしたらPackが丸ごとインポートされるんだよ".
